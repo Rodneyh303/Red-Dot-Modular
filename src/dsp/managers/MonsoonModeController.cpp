@@ -23,6 +23,7 @@ static_assert((uint32_t)dotModular::SB_SANDS_Q == (1u << 13), "SB_SANDS_Q bit ou
 #include "MonsoonExpanderManager.hpp"
 #include "../VoiceResolver.hpp"   // CC_PROMPT_STRONG_TYPES: VoiceSlot minting (mono/slot)
 #include "../NoPreferenceFallbackCore.hpp"   // redDot::substituteUniformWeights — all-faders-down fallback
+#include "../QuantiserPartitionCore.hpp"     // redDot::foldPitchIntoRange — class-preserving quantiser CV fold
 
 using namespace rack;
 
@@ -478,13 +479,18 @@ void ModeController::beginQuantiserSource_(float cv2Voltage) {
     if (straits && straits->inputs[StraitsIds::QUANT_CV_INPUT].isConnected()) {
         // Per-voice: ch v feeds engine voice v (0 = mono). getPolyVoltage normals a mono cable to all.
         rack::engine::Input& in = straits->inputs[StraitsIds::QUANT_CV_INPUT];
+        // OCTAVE-FOLD, not clamp (the SEQ-3 green-C bug): a hard clamp parked every out-of-range
+        // CV exactly on a rail, and both rails are C's center — a 0–10 V sequencer row turned
+        // every step above 5 V into a C. Folding by whole octaves preserves the note class the
+        // CV names (7.3 V quantises like 4.3 V). In-range CVs are untouched (byte-identical).
         for (int v = 0; v < 16; ++v)
-            engine.quantiserCV[v] = clampv<float>(in.getPolyVoltage(v), 0.f, 5.f);
+            engine.quantiserCV[v] = redDot::foldPitchIntoRange(in.getPolyVoltage(v), 0.f, 5.f);
         return;
     }
 
     // Fallback: Monsoon's own mono CV2 — unison across all voices (the Q1b behaviour).
-    const float inCV = clampv<float>(cv2Voltage, 0.f, 5.f);
+    // Same octave-fold as the Straits path above (class-preserving, in-range untouched).
+    const float inCV = redDot::foldPitchIntoRange(cv2Voltage, 0.f, 5.f);
     for (int v = 0; v < 16; ++v) engine.quantiserCV[v] = inCV;
 }
 

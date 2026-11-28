@@ -31,8 +31,28 @@
 
 #include <cstddef>
 #include <array>
+#include <cmath>   // std::ceil — foldPitchIntoRange
 
 namespace redDot {
+
+// Pitch-class-preserving range fold (2026-11-28, the SEQ-3 green-C feel-test): shift v by WHOLE
+// octaves until it lies in [lo, hi]. The old hard clamp parked every out-of-range CV exactly ON a
+// rail — and both rails (0 V, 5 V) are C's center, so a 0–10 V sequencer row turned every step
+// above 5 V into a C regardless of the fader weights (a center always owns itself; weights only
+// shape the boundaries between neighbours). Folding preserves the note CLASS the CV names:
+// 7.3 V quantises like 4.3 V, -0.75 V like 0.25 V. In-range inputs pass through untouched
+// (byte-identical), and a non-finite input falls back to lo. Closed form, no loops.
+inline float foldPitchIntoRange(float v, float lo, float hi) {
+    if (!(v >= lo)) {                       // v < lo, or NaN (comparisons false)
+        if (!(v == v) || v - lo < -1e9f) return lo;   // NaN / absurd: safe floor
+        return v + std::ceil(lo - v);       // shift UP by whole octaves into range
+    }
+    if (v > hi) {
+        if (v - hi > 1e9f) return hi;       // absurd: safe ceiling
+        return v - std::ceil(v - hi);       // shift DOWN by whole octaves into range
+    }
+    return v;
+}
 
 struct QuantResult {
     int   index  = 0;     // index into the positions[]/weights[] arrays (the chosen active degree)

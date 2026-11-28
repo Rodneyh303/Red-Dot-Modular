@@ -384,6 +384,44 @@ int main() {
         });
     }
 
+    // ════ S9: class-preserving quantiser-CV fold (the SEQ-3 green-C bug) ═══════
+    // The old hard clamp parked every out-of-range CV exactly ON a rail, and BOTH rails
+    // (0 V, 5 V) are C's center — a 0–10 V sequencer row turned every step above 5 V into
+    // a C regardless of fader weights (a center always owns itself). foldPitchIntoRange
+    // shifts by WHOLE octaves instead: the note class the CV names survives.
+    SUITE("S9. foldPitchIntoRange: whole-octave fold, class preserved, in-range untouched");
+    {
+        TEST("in-range passthrough is bit-exact (byte-identity for every legal CV)", {
+            for (int k = 0; k <= 500; ++k) {
+                const float v = 5.f * (float)k / 500.f;
+                EXPECT(biteq(redDot::foldPitchIntoRange(v, 0.f, 5.f), v));
+            }
+        });
+        TEST("above range folds down by whole octaves (class preserved)", {
+            EXPECT(std::fabs(redDot::foldPitchIntoRange(7.3f, 0.f, 5.f) - 4.3f) < 1e-5f);
+            EXPECT(std::fabs(redDot::foldPitchIntoRange(5.2f, 0.f, 5.f) - 4.2f) < 1e-5f);
+            EXPECT(std::fabs(redDot::foldPitchIntoRange(10.f, 0.f, 5.f) - 5.f)  < 1e-5f);  // 10 V IS a C
+            EXPECT(std::fabs(redDot::foldPitchIntoRange(7.f,  0.f, 5.f) - 5.f)  < 1e-5f);  // 7 V IS a C
+        });
+        TEST("below range folds up by whole octaves (class preserved)", {
+            EXPECT(std::fabs(redDot::foldPitchIntoRange(-0.75f, 0.f, 5.f) - 0.25f) < 1e-5f);
+            EXPECT(std::fabs(redDot::foldPitchIntoRange(-3.1f,  0.f, 5.f) - 0.9f)  < 1e-5f);
+        });
+        TEST("THE BUG (red on the old clamp): 6.5 V with C faint quantises to F#, never C", {
+            // Weights: C faint 0.025, everything else 1 — Rodney's repro. Old conditioning:
+            // clamp(6.5)=5.0 -> C every time. New: fold(6.5)=4.5 -> between F@4.417 and
+            // F#@4.5: 4.5 sits ON F#'s center -> F#.
+            float pos[12], w[12];
+            for (int i = 0; i < 12; ++i) { pos[i] = i / 12.f; w[i] = 1.f; }
+            w[0] = 0.025f;
+            const float folded = redDot::foldPitchIntoRange(6.5f, 0.f, 5.f);
+            const auto q = redDot::weightedQuantize(pos, w, 12, folded, 0.f, 5.f);
+            EXPECT(q.index == 6);                       // F#, the class 6.5 V names
+            const auto qClamped = redDot::weightedQuantize(pos, w, 12, 5.f, 0.f, 5.f);
+            EXPECT(qClamped.index == 0);                // what the old clamp produced: C
+        });
+    }
+
     // ════ S8: structural gate — CV2 role clash in the poly patched-detection ═══
     // (MODE_COLLAPSE_6_TO_3 §"CV2 role clash") CV2 is a quantise-pitch source ONLY in
     // cv2Mode 5. The mono path always enforced this; the poly sites once didn't, so every
