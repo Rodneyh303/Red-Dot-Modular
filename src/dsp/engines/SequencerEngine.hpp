@@ -4,6 +4,7 @@
 #include "RhythmDecisionCore.hpp"   // RDM: MonoDecision + ParentView — the R-2 seam (plan §2)
 #include "PatternEngine.hpp"
 #include "../SpreadInterp.hpp"   // effectiveProbability's spread term (the a2ccb842 one-accessor design it subsumes was deleted by UI_TO_RESOLVER step 2)
+#include "../CycleModeCore.hpp"   // CC_PROMPT_UAS_CYCLE_PHRASE_MODE: resolveCycle — the Phrase/Custom window law
 #include "../gates/GateState.hpp"
 #ifdef MONSOON_PROFILE
 #include "../../MonsoonProfile.hpp"   // CC_PROMPT_cpu_section_profile: Suspect-A call counter (empty flag-off)
@@ -820,6 +821,18 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     int     macroVoiceLor_[LOR_ITEMS]               = {};   // the Macro (global) voice range
     LaneDir macroVoiceLorDir_                       = LaneDir::Forward;
     std::array<bool, kVoiceSlots> voiceLorLocalEast_ = {};   // false = follow Macro (default)
+    // CC_PROMPT_UAS_CYCLE_PHRASE_MODE — per-row cycle mode. false = Custom (own authored L/O/R, the
+    // pre-mode behaviour); true = Phrase (the voice window is LOCKED to the transport: O=0, R=the
+    // transport offset, L=the transport length; the authored L/O/R are ignored, direction stays
+    // free). UI NAMES (Rodney 2026-11-24): this flag true == the "Global" base mode; false == the
+    // "Cycle" base mode; the third UI mode "Absolute" is the separate abs1 mask kind (unaffected
+    // here). The ENGINE defaults to Custom so every existing test/golden is byte-identical; the
+    // MODULE sets Phrase/"Global" as the product default (at the default transport = cap it resolves
+    // to the same cap/0/0, so a fresh module is sound-identical until a global length is authored).
+    static_assert(dotModular::kPatternLengthCap == redDot::cycle::kMaxLen,
+                  "resolveCycle's kMaxLen must match the engine's pattern-length cap");
+    std::array<bool, kVoiceSlots> voicePhraseMode_ = {};   // per-voice (localEast rows)
+    bool macroPhraseMode_ = false;                          // the Macro (delegated) row
     // The per-voice map's output caches, re-derived with the lane walks each event (the
     // HOLDER law): voiceDriver_ = the 1-based frame tick the voice's LANES hang under —
     // the BOUNDED window-walk representative now (pass-through config: ((t+offset−1) mod
@@ -1173,6 +1186,18 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // edit lands immediately while unlocked) + the COMMITTED CV delta (the boundary
     // sample); the row invariants re-applied; the direction stays live (C3's slice).
     // effectiveVoiceLorLive is the BASE-only read (what the managers write).
+    // CC_PROMPT_UAS_CYCLE_PHRASE_MODE: Phrase mode replaces the authored window with the transport
+    // window (resolveCycle is the one law) — O=0, R=transport offset, L=transport length. Direction
+    // is untouched (Phrase locks only the window). Custom mode is a no-op (keep authored).
+    inline void phraseWindow_(int& L, int& O, int& R) const {
+        const auto c = redDot::cycle::resolveCycle(redDot::cycle::CycleMode::Phrase,
+                                                   cachedLength, cachedOffset, {});
+        L = c.L; O = c.O; R = c.R;
+    }
+    // The effective mode for a voice row follows the same delegation as its L/O/R.
+    inline bool voicePhraseEffective_(int v) const {
+        return (v >= 0 && v < kVoiceSlots && voiceLorLocalEast_[v]) ? voicePhraseMode_[v] : macroPhraseMode_;
+    }
     void effectiveVoiceLor(int v, int& L, int& O, int& R, LaneDir& d) const {
         if (v < 0 || v >= kVoiceSlots) { L = kPatternLengthCap; O = 0; R = 0; d = LaneDir::Forward; return; }   // (bucket 2) the out-of-range fallback = the identity values (the cap — was the literal 16, which read as a MAPPED row)
         if (voiceLorLocalEast_[v]) {
@@ -1186,6 +1211,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             R = macroVoiceLor_[LOR_ROT] + voiceLorCvMacro_[LOR_ROT];
             d = macroVoiceLorDir_;
         }
+        if (voicePhraseEffective_(v)) phraseWindow_(L, O, R);   // Phrase: lock the window to the transport
         lorRowClamp_(L, O, R);
     }
     void effectiveVoiceLorLive(int v, int& L, int& O, int& R, LaneDir& d) const {
@@ -1206,6 +1232,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         L = macroVoiceLor_[LOR_LEN] + voiceLorCvMacro_[LOR_LEN];
         O = macroVoiceLor_[LOR_OFF] + voiceLorCvMacro_[LOR_OFF];
         R = macroVoiceLor_[LOR_ROT] + voiceLorCvMacro_[LOR_ROT];
+        if (macroPhraseMode_) phraseWindow_(L, O, R);   // Phrase: lock the Macro-row window to the transport
         lorRowClamp_(L, O, R);
         d = macroVoiceLorDir_;
     }
@@ -1801,15 +1828,15 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             // exact legacy quantiserCV[vi]); byte-identical when caMelodySrc is identity.
             const int srcVi = pe.caInputCvSrcRow(vi);
             const int rvi = (srcVi < 0) ? 0 : (srcVi >= kVoiceSlots ? kVoiceSlots - 1 : srcVi);
-            float v = quantize(quantiserCV[rvi]);
-            float frac = v - std::floor(v);
+            // Structured quantise: the chosen degree comes back directly (no round(frac*12)
+            // round-trip — the latent micro-tuning mismatch), and stays consistent with volts.
+            const QuantPick q = quantizeResolve(quantiserCV[rvi]);
             // markSemi correctness (QMIX_LANE_PARITY §"one correctness rule"): the QUANTISED branch
             // names its degree in outSem, and the generated branch does so via genPitchLive — so the
             // caller's triggerNote/continueNote marks lastSemitone from WHICHEVER value the mux
             // picked. "What we picked" and "what CA/Lantern see" never drift.
-            outSem = pe.tuning.isDefault12TET ? (int(std::round(frac * 12.f)) % 12)
-                                              : pe.tuning.nearestDegree(frac);
-            return v;
+            outSem = q.semitone;
+            return q.volts;
         }
         if (quantiserPitchSource && (forceGenerated != octForceGenerated)) {
             // THE QMIX_OCTAVE MIXED ROWS — one axis generated, one external (see the truth
@@ -1818,21 +1845,28 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             const int vi = (voiceIdx.v < 0) ? 0 : (voiceIdx.v >= kVoiceSlots ? kVoiceSlots - 1 : voiceIdx.v);
             const int srcVi = pe.caInputCvSrcRow(vi);
             const int rvi = (srcVi < 0) ? 0 : (srcVi >= kVoiceSlots ? kVoiceSlots - 1 : srcVi);
-            const float vExt = quantize(quantiserCV[rvi]);
+            const QuantPick q = quantizeResolve(quantiserCV[rvi]);
             const PatternEngine::PitchSplit split = pe.genPitchSplit(input, r_semi, r_oct);
             if (forceGenerated) {
-                // Generated DEGREE rides the external CV's octave (floor = the whole-volt
-                // position the external pitch sits in). Failed pick -> genPitchLive's 0.f.
+                // Generated DEGREE rides the external note's OCTAVE. Octave-wrap ruling
+                // (2026-11-28): use the UNFOLDED octave (q.octave - q.wrapDelta) so an input
+                // just below the range bottom contributes the octave it actually pointed at,
+                // not the register the in-range fold parked the quantised note in; the final
+                // clamp catches true out-of-range. Mid-range wrapDelta = 0 → byte-identical.
+                // Failed pick -> 0.f.
                 if (!split.picked) { outSem = 0; return 0.f; }
                 outSem = split.sem;
-                return pe_clamp(std::floor(vExt) + split.degTerm, -5.f, 5.f);
+                return pe_clamp((float)(q.octave - q.wrapDelta) + split.degTerm, -5.f, 5.f);
             }
-            // External DEGREE rides the generated OCTAVE — the musical case. outSem from the
-            // external fraction (the both-external row's expression verbatim).
-            const float frac = vExt - std::floor(vExt);
-            outSem = pe.tuning.isDefault12TET ? (int(std::round(frac * 12.f)) % 12)
-                                              : pe.tuning.nearestDegree(frac);
-            return pe_clamp((split.octTerm + split.shiftTerm) + frac, -5.f, 5.f);
+            // External DEGREE rides the generated OCTAVE — the musical case. The external
+            // degree's within-octave position is volts - octave (= degreeVolts(q.semitone)),
+            // and its degree is q.semitone directly (no round-trip). Octave-wrap ruling
+            // (2026-11-28): subtract the fold so "just below the bottom C" sounds as the B
+            // just BELOW the generated register (frac - 1 = -0.083) rather than the B near
+            // its top — the memo moves the register by ±1 only when the wrap warranted it.
+            const float frac = q.volts - (float)q.octave;
+            outSem = q.semitone;
+            return pe_clamp((split.octTerm + split.shiftTerm) + (frac - (float)q.wrapDelta), -5.f, 5.f);
         }
         return pe.genPitchLive(outSem, input, r_semi, r_oct);
     }
@@ -1840,6 +1874,13 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     void reset();
     bool isStepInWindow(int idx) const;
     void setWindow(int length, int offset);
+    // CC_PROMPT_UAS_CYCLE_PHRASE_MODE — the per-row cycle-mode API (phrase=true -> Phrase/locked,
+    // false -> Custom/authored). voiceCyclePhrase reads through the Macro delegation.
+    void setMacroCyclePhrase(bool phrase)        { macroPhraseMode_ = phrase; }
+    bool macroCyclePhrase() const                { return macroPhraseMode_; }
+    void setVoiceCyclePhrase(int v, bool phrase) { if (v >= 0 && v < kVoiceSlots) voicePhraseMode_[v] = phrase; }
+    bool voiceCyclePhrase(int v) const           { return voicePhraseEffective_(v); }   // delegated read
+    bool voiceCyclePhraseRaw(int v) const        { return (v >= 0 && v < kVoiceSlots) && voicePhraseMode_[v]; }   // the row's own flag (persistence)
     // voiceMotion (PER-VOICE STEP-ADVANCE Stage 2, optional): the per-voice motion for
     // the per-voice prev pairs (exact walk-sign cues when voices diverged); nullptr =
     // uniform dir (every pre-existing caller). Positions are pure functions of the
@@ -1906,7 +1947,10 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     void updateWindow(float lenParam, float lenCv, bool lenPatched, float offParam, float offCv, bool offPatched);
     int computeNoteLengthIdx(int requestedIdx, int ppqnMask) const;
     int getNoteLenIdx(float baseNoteParam, const PatternInput& input, float r);
-    void rebuildScaleCache(const float weights[], int n);
+    // members[i] = is degree i in the governing scale set (membership is SCALE, weight is LOUDNESS).
+    // nullptr = all n. Used for the no-preference fallback: all weights down ⇒ uniform over members,
+    // so the quantiser snaps to the nearest note of the selected scale (fallback-ladder ruling).
+    void rebuildScaleCache(const float weights[], int n, const bool members[] = nullptr);
     // Degree name of a quantized pitch (Mode C/D flash LEDs). 12-TET default → legacy round(*12)%12;
     // custom tuning → nearest table degree. See the .cpp.
     int degreeOf(float pitchV) const;
@@ -2222,6 +2266,16 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // (executeModeC/D removed — MODE_COLLAPSE_6_TO_3: dead code; the controller routes C→A, D→B,
     //  and the quantiser is now the q-mix axis engaged per-step in the dispatch, not an engine mode.)
     float quantize(float vIn);
+    // The structured quantiser result (QUANTISER_WEIGHTED_PARTITION.md): the chosen degree,
+    // the octave the note landed in (wrap folded in), and the full voltage. The three qmix
+    // voicePitch rows read the component they need from this instead of re-deriving the
+    // degree via round(frac*12) and the octave via floor() — which removes the latent
+    // micro-tuning rounding mismatch and keeps the degree/octave/volts mutually consistent.
+    // wrapDelta: the octave fold the in-range remap applied (QuantResult::wrapDelta — 0 mid-range,
+    // +1 below-range winner folded up, -1 above-range folded down). Mixed rows apply its inverse so
+    // the unfolded intent survives the fold; the both-external row uses volts as-is (must stay in the pitch window [-4,+5]).
+    struct QuantPick { int semitone = 0; int octave = 0; float volts = 0.f; int wrapDelta = 0; };
+    QuantPick quantizeResolve(float vIn);
 
     // (CC_PROMPT_POLY_LEGATO_QUANTISER) THE ONE POLY PITCH-DRAW LAW: the onset
     // path AND the slide / re-articulate / mid-hold sites all draw through this,

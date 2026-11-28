@@ -325,6 +325,17 @@ namespace MonsoonIds {
         PHASE_SET_PARAM,
         SUBPHASE_SET_PARAM,
 
+        // ── Part B (CC_PROMPT_SCRUB32): per-stream MA DEPTH K (R/M/Q). IDs are FROZEN
+        //    here deliberately (saved patches carry param ids; geometry is provisional,
+        //    ids are not — the prompt's ruling). Integer K in [1, 64], default 64; the
+        //    widget snaps to the detent set {1, 16, 32, 64} (snapKToDetent). Latched every
+        //    control cycle, consumed at the DRAW boundary with slew (one window-param
+        //    consume), and the scrub budget re-clamps when a K commit shrinks the range
+        //    (the accepted jump — the readout shows it). ──
+        DEPTH_R_PARAM,
+        DEPTH_M_PARAM,
+        DEPTH_Q_PARAM,
+
         NUM_PARAMS
     };
 
@@ -1688,6 +1699,10 @@ struct Monsoon : Module {
 
     int& activeSemiCount = engine.activeSemiCount;
     float (&faderCache)[dotModular::TuningTable::MAXN] = engine.faderCache;
+    // Membership signature behind the quantiser-cache rebuild trigger (fallback-ladder ruling): the
+    // no-preference fallback set follows the governing scale membership, which can change with no
+    // fader movement. 0xFFFFFFFF = "never computed" so the first block always rebuilds.
+    uint32_t lastMembershipSig_ = 0xFFFFFFFFu;
 
     // --- Audio-rate parameter caches (updated in controlDivider) ---
     float cachedBpmParam = 120.f;
@@ -1741,6 +1756,12 @@ struct Monsoon : Module {
     // base + Causeway CV × att, clamped. Voice-1/mono q-mix level is QMIX_LEVEL_PARAM (getEffectiveMonoQmix).
     float getBasePolyQmix(int voiceIdx);
     float getEffectivePolyQmix(int voiceIdx);
+    // QUANTISER_WEIGHTED_PARTITION §"unpatched = pure generated": is THIS voice's quantiser
+    // pitch source actually patched (PORT presence, per channel — never the value)? The octave
+    // axis uses this to generate when unpatched, closing the leak where an octave-subpanel
+    // own/global claim (which bypasses the degree's patched-detection) pins a generated degree
+    // to octave 0 on an unplugged input. storageSlot 0 = mono (ch0); i>=1 = poly channel i.
+    bool qmixSourcePatched(int storageSlot);
     // Per-voice VARIATION/LEGATO, mirroring rest/accent. No Causeway VAR/LEG CV inputs yet.
     // VAR is BIPOLAR (CC_FIX_PER_VOICE_ADVANCE_WANDER — the same formula shape as the
     // mono gate-mode write: (2*knob - 1) under ONE clamp [-1,+1]; centre = stutter,
@@ -1794,6 +1815,7 @@ struct Monsoon : Module {
     void onReset() override;
     void onSampleRateChange(const SampleRateChangeEvent& e) override;
     int getNoteLenIdx_();
+    void onRemove(const RemoveEvent& e) override;   // epoch bump — deletion fires no slot event (L6)
     void onExpanderChange(const ExpanderChangeEvent& e) override;
     int computeNoteLengthIdx(int requestedIdx, int ppqnMask);
     void updateStepLEDs_(float sampleTime);
@@ -1905,6 +1927,7 @@ extern Model* modelStraitsEastSandsVisual;      // East visual DNA editor (voice
 extern Model* modelStraitsSandsMacroVisual;     // Macro visual DNA editor (global)
 extern Model* modelSandsDistributionExpander;   // the distribution sub-expander (dual role by host)
 extern Model* modelSandsMacroSendSubpanel;      // the Macro send subpanel (every Macro→East send, one snapped panel)
+extern Model* modelSandsFold;                   // the seamless-fold resize spike (SEAMLESS_FOLD_PLAN step 1: runtime-resizable, hosts the Sends band)
 extern Model* modelIntertropical;               // Intertropical scene sequencer
 extern Model* modelPhaseDistortion;             // the standalone phase-distortion module (PHASE_DISTRIBUTION_SPEC §13 — the B comparison build; 8 phase in/out, per-channel sets, the ONE shared primitive; the expander model A stays)
 extern Model* modelSandsPhaseDistSubpanel;      // the phase-distortion sets authoring subpanel (CC_PROMPT_PHASE_DISTORTION_PANEL TASK 1 — the §14 store's UI; edits the rack-wide-lowest-id expander's store, the SAME instance the Monsoons read)

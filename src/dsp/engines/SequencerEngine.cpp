@@ -1,6 +1,9 @@
 #include "SequencerEngine.hpp"
 #include "../SpreadInterp.hpp"   // Stage 2a: refreshPolyRandomCell -> applyPoly
 #include "../VoiceResolver.hpp"  // CC_PROMPT_STRONG_TYPES: VoiceSlot minting (mono/slot) for the typed accessors
+#include "../QuantiserPartitionCore.hpp"   // redDot::weightedQuantize — the weighted-partition quantiser
+#include "../NoPreferenceFallbackCore.hpp" // redDot::buildActiveDegreeSet — no-preference (all-faders-down) fallback
+#include <array>
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
@@ -506,7 +509,7 @@ bool SequencerEngine::advancePlayhead(int dir, const int8_t* voiceMotion) {
     pos_.advance(dir);
     tickHolders(dir, dir, voiceMotion);
 
-    const bool wrapped = (wasStarted && pos_.phrasePos() == 0);
+    const bool wrapped = (wasStarted && pos_.atPhraseEdge());
 
     writeLedger.noteWrite(WriteRole::ENGINE, WriteField::Wrapped); // STEP1 WriteLedger: wrapped (W1/W2) — confirms single ENGINE writer
 
@@ -836,7 +839,7 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
     int L, O, R; LaneDir d;
     effectiveVoiceLor(v, L, O, R, d);
     if (L == kPatternLengthCap && O == 0 && R == 0 && d == LaneDir::Forward)
-        return pos_.phrasePos() == 0;   // the identity row: the global phrase edge (its pass-through cycle IS the phrase)
+        return pos_.phrasePos() == 0;   // the identity row: the global phrase ENTRY (the COLUMN edge, not the free-running counter — so the commit lands on the live anchor after a window re-author; retire-reseed)
     if (L < 1) L = 1;
     const int lenG = std::max(1, cachedLength);
     if (voiceFrameReadsFullPhrase(v))
@@ -860,7 +863,13 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
     // wrapMod((dir>0 ? phrasePos : -phrasePos) + advanceOffset, lenG)); the fold =
     // walkFold (the WalkResolver<Policy> skeleton — the ONE laneTickFor+anchorBias
     // fold); the edge = walkEdge (the policy-declared direction-entry box-offset).
-    const int64_t vCoord = wrapMod(pos_.readCoord() + advanceOffset_[v], lenG);   // (TRUE-RETRACE) the same entry-anchored coordinate the read folds
+    // The commit EDGE rides the COLUMN (phrasePos, transport-signed), NOT readCoord: the
+    // edge must land on the live window anchor through a global re-author, while readCoord
+    // (netSteps) keeps its path-independent role for the READ only. These agree whenever the
+    // window is stable; decoupling them lets the in-window re-seed retire (the read and edge
+    // no longer need forcing into congruence). The reverse anchor still rides walkFold/walkEdge.
+    const int64_t sPosV_e = (pos_.direction() > 0) ? (int64_t)pos_.phrasePos() : -(int64_t)pos_.phrasePos();
+    const int64_t vCoord = wrapMod(sPosV_e + advanceOffset_[v], lenG);
     const int64_t wnow  = wrapMod(walkFold(d, vCoord + 1, L) + (int64_t)R, L);
     const int64_t wEdge = walkEdge(d, L);
     return wnow == wEdge;
@@ -938,7 +947,7 @@ void SequencerEngine::anchorTransport(int64_t tick1based) {
     // re-check in the next derive's edge loop.
     // (C1b Stage A) the re-entry commit is scope-gated too (no unlock flush here —
     // that belongs to the step event's advance head).
-    if (pos_.phrasePos() == 0 && lorLive_(false)) refreshVoiceLorLatches();
+    if (pos_.atPhraseEdge() && lorLive_(false)) refreshVoiceLorLatches();
     // (SLICE 5) the globalWalk_ seed line is DELETED — pos_.phaseClock(transportTick_)
     // yields wrapMod(tick−1, len_) on every read: the same value this seeded.
     const int64_t t0 = tick1based - 1;
@@ -1029,7 +1038,7 @@ void SequencerEngine::tickHolders(int transportMotion, int signMotion, const int
     // twin). Under lock the latch pends; at the unlock edge it flushes.
     const bool lorUnlockNowC1b = (lorPrevLocked_ && !locked);
     lorPrevLocked_ = locked;
-    if (lorCommitGate_(false, pos_.phrasePos() == 0, lorUnlockNowC1b)) refreshVoiceLorLatches();
+    if (lorCommitGate_(false, pos_.atPhraseEdge(), lorUnlockNowC1b)) refreshVoiceLorLatches();
     // (SLICE 5) the globalWalk_ increment line is DELETED — the congruence it maintained
     // (≡ (t−1) mod len) is pos_.phaseClock's closed form, read on demand.
     // ── the raw-clock congruences (config-independent; the RE-ANCHOR LAW on a walk-key
@@ -1226,7 +1235,7 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
     // phrase, so its lanes latch with the phrase edge. The refinement's negative
     // holds: a mapped voice's lanes do NOT latch at the phrase edge unless its
     // own frame is at its entry.
-    const bool atPhraseEdgeC1 = (pos_.phrasePos() == 0);
+    const bool atPhraseEdgeC1 = pos_.atPhraseEdge();
     // (C1b Stage A) idempotent re-check under the same gate — the unlock edge was
     // already consumed at the advance head this step event, so no flush here.
     if (atPhraseEdgeC1 && lorLive_(false)) refreshVoiceLorLatches();
@@ -1703,21 +1712,25 @@ int SequencerEngine::getNoteLenIdx(float baseNoteParam, const PatternInput& inpu
     return pe.varyNoteIndex(baseIdx, input, r);
 }
 
-void SequencerEngine::rebuildScaleCache(const float weights[], int n) {
+void SequencerEngine::rebuildScaleCache(const float weights[], int n, const bool members[]) {
     // The quantize() one-entry memo (lastQuantIn/Out) is keyed on the INPUT VOLTAGE only, so it must die
     // with the active-degree set: a held CV (a chord-pad / Scaler note) kept returning a degree whose
     // weight had just been zeroed — the quantised note (and its green flash) landed on a muted fader.
     lastQuantIn = -100.f;
-    activeSemiCount = 0;
+    // faderCache keeps the RAW (clamped) weights for the module-side dirty check — the no-preference
+    // substitution below never leaks back into it (faders are the STORE; this cache mirrors them).
+    std::array<float, dotModular::TuningTable::MAXN> clamped{};
     for (int s = 0; s < n; ++s) {
-        float w = pe_clamp<float>(weights[s], 0.f, 1.f);
-        faderCache[s] = w;
-        if (w > 0.f) {
-            activeSemiList[activeSemiCount] = s;
-            activeSemiWeight[activeSemiCount] = w;
-            ++activeSemiCount;
-        }
+        clamped[(size_t)s] = pe_clamp<float>(weights[s], 0.f, 1.f);
+        faderCache[s] = clamped[(size_t)s];
     }
+    // Weighted regime when any weight is up (byte-identical to the legacy w>0 filter); otherwise the
+    // no-preference fallback: uniform weight 1 over the MEMBERSHIP set (the selected scale / enabled[]
+    // mask), so quantizeResolve snaps to the nearest note of the selected scale through the same
+    // pairwise partition (uniform ⇒ midpoint boundaries ⇒ exact nearest-note). members == nullptr
+    // means all n degrees; an all-false members[] degrades to all n (FB6) — see NoPreferenceFallbackCore.
+    activeSemiCount = redDot::buildActiveDegreeSet(clamped.data(), members, n,
+                                                   activeSemiList, activeSemiWeight);
 }
 
 float SequencerEngine::getStepLightBrightness(int lightIdx) const {
@@ -3161,63 +3174,49 @@ int SequencerEngine::degreeOf(float pitchV) const {
 // high Vermona logic. The quantiser is now the q-mix axis (engaged per-step in the dispatch), so these
 // are gone.
 
+// The quantiser is now a WEIGHTED PARTITION of the input axis (the Vermona Mode-C
+// "fader = quantization range" semantics; docs/design/QUANTISER_WEIGHTED_PARTITION.md).
+// The old fixed-radius + weight-ignoring nearest fallback let a 1%-fader degree win every
+// CV for which it was merely nearest (~half a full sweep under qmix). The partition gives
+// each active degree a slice proportional to its fader, so a 1% degree sounds ~1%. For
+// UNIFORM weights every boundary is the midpoint => plain nearest-degree snapping, byte-
+// identical to the old quantize for the default 12-TET / equal-weight case (the goldens'
+// regime); only non-uniform weights change.
+SequencerEngine::QuantPick SequencerEngine::quantizeResolve(float vIn) {
+    QuantPick out;
+    // DEFENSIVE-ONLY cold path: rebuildScaleCache's no-preference fallback guarantees at least one
+    // active degree (uniform over the scale/tuning membership when all faders are down — the
+    // fallback-ladder ruling), so this is reachable only on a fresh/reset engine before the first
+    // rebuild. Raw clamp, never musical policy — that lives in the fallback set construction.
+    if (activeSemiCount == 0) {
+        out.volts    = pe_clamp<float>(vIn, redDot::kPitchWindowLo, redDot::kPitchWindowHi);
+        out.octave   = (int)std::floor(out.volts);
+        out.semitone = 0;
+        return out;
+    }
+    // Within-octave voltage of each active degree: the EXACT legacy s/12 at the 12-TET default
+    // (byte-identical), else the tuning's degreeVolts(s) so quantize snaps to the ACTUAL degrees.
+    std::array<float, dotModular::TuningTable::MAXN> pos{};
+    std::array<float, dotModular::TuningTable::MAXN> wt{};
+    for (int ai = 0; ai < activeSemiCount; ++ai) {
+        const int s = activeSemiList[ai];
+        pos[(size_t)ai] = pe.tuning.isDefault12TET ? (s / 12.f) : pe.tuning.degreeVolts(s);
+        wt [(size_t)ai] = activeSemiWeight[ai];
+    }
+    const redDot::QuantResult r = redDot::weightedQuantize(pos.data(), wt.data(), activeSemiCount,
+                                                           vIn, redDot::kPitchWindowLo,
+                                                           redDot::kPitchWindowHi);
+    out.semitone  = activeSemiList[r.index];
+    out.octave    = r.octave;
+    out.volts     = r.volts;   // already within the pitch window [-4,+5] by construction
+    out.wrapDelta = r.wrapDelta;
+    return out;
+}
+
 float SequencerEngine::quantize(float vIn) {
     if (std::abs(vIn - lastQuantIn) < 1e-6f) return lastQuantOut;
-    lastQuantIn = vIn;
-
-    // Cold/empty-scale path (no active degrees — a fresh or reset engine before a scale is
-    // set; effectively unreachable live, where a scale is always active). It MUST write
-    // lastQuantOut too, or the top-of-function memo (keyed on lastQuantIn, set just above)
-    // serves the stale reset value (0.0) to a repeated same input instead of the clamp.
-    if (activeSemiCount == 0) { lastQuantOut = pe_clamp(vIn, 0.f, 5.f); return lastQuantOut; }
-    int octave = (int)vIn;
-    float bestScore = -1.f;
-    float bestV = vIn;
-
-    // Within-octave voltage of a cached ACTIVE degree. At the 12-TET default (isDefault12TET) this is
-    // the EXACT legacy s/12 (byte-identical — the whole Mode C/D quantizer is unchanged for N=12,
-    // any Sikit-at-default, and Monsoon standalone). Under a custom tuning (Micro publishing non-
-    // default cents, or a Micro-24) it becomes the table's degreeVolts(s) so quantize snaps to the
-    // ACTUAL tuning degrees, not 12-TET semitone slots.
-    auto degV = [&](int s) -> float {
-        return pe.tuning.isDefault12TET ? (s / 12.f) : pe.tuning.degreeVolts(s);
-    };
-
-    for (int ai = 0; ai < activeSemiCount; ++ai) {
-        int s = activeSemiList[ai];
-        float w = activeSemiWeight[ai];
-        float radius = w * (1.f / 12.f);
-        for (int o = octave - 1; o <= octave + 1; ++o) {
-            float cand = o + degV(s);
-            // The output is clamped to [0,5] V below, so a candidate OUTSIDE that range is unreachable: if it won
-            // (e.g. B of octave -1 for a 0 V input) the clamp turned it into 0 V = degree C even with C muted —
-            // a muted C lit green for every voice on an unpatched (0 V) poly channel.
-            if (cand < 0.f || cand > 5.f) continue;
-            float dist = std::fabs(vIn - cand);
-            if (dist <= radius + 1e-4f) {
-                // Score = weight over (distance + one semitone). The old 1e-4 floor made an EXACT hit score ~w/1e-4,
-                // so a degree at weight 0.005 still beat a full-weight neighbour one semitone away for any CV sitting
-                // on it (every scale-quantised source, every 0 V channel). With the semitone floor the weight decides
-                // between claimants (a faint degree loses to a strong neighbour), distance only breaks near-ties, and
-                // uniform weights still pick the nearest degree exactly as before.
-                float score = w / (dist + 1.f / 12.f);
-                if (score > bestScore) { bestScore = score; bestV = cand; }
-            }
-        }
-    }
-    if (bestScore < 0.f) {
-        float minDist = 1e9f;
-        for (int ai = 0; ai < activeSemiCount; ++ai) {
-            int s = activeSemiList[ai];
-            for (int o = octave - 1; o <= octave + 1; ++o) {
-                float cand = o + degV(s);
-                if (cand < 0.f || cand > 5.f) continue;   // see above: only reachable (clamp-range) candidates
-                float dist = std::fabs(vIn - cand);
-                if (dist < minDist) { minDist = dist; bestV = cand; }
-            }
-        }
-    }
-    lastQuantOut = pe_clamp<float>(bestV, 0.f, 5.f);
+    lastQuantIn  = vIn;
+    lastQuantOut = quantizeResolve(vIn).volts;
     return lastQuantOut;
 }
 // Shared base index calculation with strand-specific phase and windowing

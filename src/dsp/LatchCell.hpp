@@ -78,10 +78,12 @@ struct LatchCell {
     // Read the committed value (what the engine consumes).
     const Value& read() const { return committed; }
 
-    // Peek the pending (staged) value — what the UI is currently editing/displaying. The
-    // engine never reads this to decide position; it is here only so a control whose editor
-    // does a read-modify-write of its own pending (the East dir cell cycles 0->1->2->3->0)
-    // can express that without a raw pending array escaping the cell.
+    // Peek the pending (staged) value — what the control is currently holding to commit at the
+    // next boundary (what the UI is editing/displaying). The engine never reads this to decide
+    // output/position; it is here for the few sites that legitimately need the LIVE value:
+    // persistence save, a mid-life "did it change?" guard, and a control whose editor does a
+    // read-modify-write of its own pending (the East dir cell cycles 0->1->2->3->0) — so that
+    // RMW stays expressible without a raw pending array escaping the cell.
     const Value& peek() const { return pending; }
 
     // Seed both stores (reset / identity push — pending and committed coincide).
