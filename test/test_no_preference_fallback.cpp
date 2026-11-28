@@ -52,6 +52,7 @@
 #include "QuantiserPartitionCore.hpp"
 #include "VoiceResolver.hpp"
 #include <iostream>
+#include <fstream>
 #include <string>
 #include <cmath>
 #include <cstring>
@@ -380,6 +381,27 @@ int main() {
                 EXPECT(a.octave == b.octave && a.wrapDelta == b.wrapDelta);
                 EXPECT(a.index == perm[b.index]);          // same DEGREE through the permutation
             }
+        });
+    }
+
+    // ════ S8: structural gate — CV2 role clash in the poly patched-detection ═══
+    // (MODE_COLLAPSE_6_TO_3 §"CV2 role clash") CV2 is a quantise-pitch source ONLY in
+    // cv2Mode 5. The mono path always enforced this; the poly sites once didn't, so every
+    // poly voice quantised the CV2 MODULATION voltage (idling near 0 V ⇒ constant green C —
+    // the 2026-11-28 feel-test bug). Gate: every `cachedCv2Connected) return` decision in
+    // Monsoon.cpp must carry the cv2Mode == 5 guard on the same line.
+    SUITE("S8. structural: CV2 counts as pitch source only in cv2Mode 5");
+    {
+        TEST("no bare `cachedCv2Connected) return` without cv2Mode == 5 in Monsoon.cpp", {
+            std::ifstream f("src/Monsoon.cpp");
+            EXPECT(f.good());
+            std::string line; int bare = 0, guarded = 0;
+            while (std::getline(f, line)) {
+                if (line.find("cachedCv2Connected) return") == std::string::npos) continue;
+                if (line.find("cv2Mode == 5") != std::string::npos) ++guarded; else ++bare;
+            }
+            EXPECT(bare == 0);
+            EXPECT(guarded >= 3);   // the 3 poly sites (the mono guard is inside a bool expr)
         });
     }
 

@@ -418,7 +418,11 @@ float Monsoon::getBasePolyQmix(int voiceIdx) {
         int ch = voiceIdx + 1;                       // INTENTIONAL cable-boundary +1 (not debt): ch0 = mono/V1; poly voice i (0=V2) → channel i+1
         return (ch < n) ? base : 0.f;                 // beyond source channels → generate
     }
-    if (cachedCv2Connected) return base;              // CV2 is mono → broadcasts to all voices
+    // CV2 ROLE CLASH (MODE_COLLAPSE_6_TO_3 §"CV2 role clash", mirrored from the MONO path):
+    // CV2 is a quantise-pitch source ONLY in cv2Mode 5 ("Quantiser in"). In modes 0..4 it is a
+    // modulation target — treating it as patched here made every poly voice quantise the
+    // MODULATION voltage (idling near 0 V ⇒ constant C, the green-C feel-test bug).
+    if (cv2Mode == 5 && cachedCv2Connected) return base;   // CV2 (quantiser mode) is mono → broadcasts
     return 0.f;                                       // nothing patched → generate
 }
 float Monsoon::getEffectivePolyQmix(int voiceIdx) {
@@ -450,7 +454,8 @@ float Monsoon::getEffectivePolyQmix(int voiceIdx) {
         int ch = voiceIdx + 1;                       // INTENTIONAL cable-boundary +1 (not debt): ch0 = mono/V1; poly voice i (0=V2) → channel i+1
         return (ch < n) ? eff : 0.f;                 // beyond source channels → generate
     }
-    if (cachedCv2Connected) return eff;              // CV2 is mono → broadcasts to all voices
+    // CV2 counts only in quantiser mode (cv2Mode 5) — see the role-clash note in getBasePolyQmix.
+    if (cv2Mode == 5 && cachedCv2Connected) return eff;   // CV2 (quantiser mode) is mono → broadcasts
     return 0.f;                                      // nothing patched → generate
 }
 // Voice-1 / MONO q-mix — apply the Causeway MONO_QMIX_ATT (+ global) to CV channel 0 of the q-mix
@@ -471,7 +476,7 @@ bool Monsoon::qmixSourcePatched(int storageSlot) {
         int n = std::max(1, straits->inputs[StraitsIds::QUANT_CV_INPUT].getChannels());
         return storageSlot < n;
     }
-    if (cachedCv2Connected) return true;   // CV2 is mono → broadcasts to every voice
+    if (cv2Mode == 5 && cachedCv2Connected) return true;   // CV2 counts only in quantiser mode (role clash)
     return false;                          // nothing patched → generate
 }
 
