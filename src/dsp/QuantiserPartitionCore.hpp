@@ -35,6 +35,17 @@
 
 namespace redDot {
 
+// THE INSTRUMENT'S PITCH WINDOW (ruling 2026-11-28): the quantiser accepts [-4 V, +5 V] and folds
+// outside it. Generation spans octaves 0..8 (octTerm = oct-4) = [-4, +5) for EVERY tuning, because
+// TuningTable stores within-octave positions in [0,1) with the root locked at 0 — octave-aligned
+// bounds, so no tuning pokes past them. The window is deliberately NOT derived from the octave-range
+// faders: degree and octave are separate axes (the mixed rows / Q-MIX OCT re-octave external
+// material); the quantiser reports the class+register the CV actually names. The +5 ceiling admits
+// exactly one note above generation's top register — the root of octave 9 (C9 at +5.000 in 12-TET).
+// The old window was [0,5] (C4..C9): an octave high and blind to the instrument's bottom 4 octaves.
+inline constexpr float kPitchWindowLo = -4.f;
+inline constexpr float kPitchWindowHi = +5.f;
+
 // Pitch-class-preserving range fold (2026-11-28, the SEQ-3 green-C feel-test): shift v by WHOLE
 // octaves until it lies in [lo, hi]. The old hard clamp parked every out-of-range CV exactly ON a
 // rail — and both rails (0 V, 5 V) are C's center, so a 0–10 V sequencer row turned every step

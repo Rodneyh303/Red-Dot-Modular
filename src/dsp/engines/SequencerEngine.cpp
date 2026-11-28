@@ -3187,7 +3187,7 @@ SequencerEngine::QuantPick SequencerEngine::quantizeResolve(float vIn) {
     // fallback-ladder ruling), so this is reachable only on a fresh/reset engine before the first
     // rebuild. Raw clamp, never musical policy — that lives in the fallback set construction.
     if (activeSemiCount == 0) {
-        out.volts    = pe_clamp<float>(vIn, 0.f, 5.f);
+        out.volts    = pe_clamp<float>(vIn, redDot::kPitchWindowLo, redDot::kPitchWindowHi);
         out.octave   = (int)std::floor(out.volts);
         out.semitone = 0;
         return out;
@@ -3202,10 +3202,11 @@ SequencerEngine::QuantPick SequencerEngine::quantizeResolve(float vIn) {
         wt [(size_t)ai] = activeSemiWeight[ai];
     }
     const redDot::QuantResult r = redDot::weightedQuantize(pos.data(), wt.data(), activeSemiCount,
-                                                           vIn, 0.f, 5.f);
+                                                           vIn, redDot::kPitchWindowLo,
+                                                           redDot::kPitchWindowHi);
     out.semitone  = activeSemiList[r.index];
     out.octave    = r.octave;
-    out.volts     = r.volts;   // already within [0,5] by construction
+    out.volts     = r.volts;   // already within the pitch window [-4,+5] by construction
     out.wrapDelta = r.wrapDelta;
     return out;
 }

@@ -484,13 +484,14 @@ void ModeController::beginQuantiserSource_(float cv2Voltage) {
         // every step above 5 V into a C. Folding by whole octaves preserves the note class the
         // CV names (7.3 V quantises like 4.3 V). In-range CVs are untouched (byte-identical).
         for (int v = 0; v < 16; ++v)
-            engine.quantiserCV[v] = redDot::foldPitchIntoRange(in.getPolyVoltage(v), 0.f, 5.f);
+            engine.quantiserCV[v] = redDot::foldPitchIntoRange(in.getPolyVoltage(v),
+                                                               redDot::kPitchWindowLo, redDot::kPitchWindowHi);
         return;
     }
 
     // Fallback: Monsoon's own mono CV2 — unison across all voices (the Q1b behaviour).
     // Same octave-fold as the Straits path above (class-preserving, in-range untouched).
-    const float inCV = redDot::foldPitchIntoRange(cv2Voltage, 0.f, 5.f);
+    const float inCV = redDot::foldPitchIntoRange(cv2Voltage, redDot::kPitchWindowLo, redDot::kPitchWindowHi);
     for (int v = 0; v < 16; ++v) engine.quantiserCV[v] = inCV;
 }
 

@@ -2242,7 +2242,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // micro-tuning rounding mismatch and keeps the degree/octave/volts mutually consistent.
     // wrapDelta: the octave fold the in-range remap applied (QuantResult::wrapDelta — 0 mid-range,
     // +1 below-range winner folded up, -1 above-range folded down). Mixed rows apply its inverse so
-    // the unfolded intent survives the fold; the both-external row uses volts as-is (must be 0..5).
+    // the unfolded intent survives the fold; the both-external row uses volts as-is (must stay in the pitch window [-4,+5]).
     struct QuantPick { int semitone = 0; int octave = 0; float volts = 0.f; int wrapDelta = 0; };
     QuantPick quantizeResolve(float vIn);
 

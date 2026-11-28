@@ -200,22 +200,29 @@ int main() {
                 EXPECT(biteq(eng.activeSemiWeight[i], 1.f));
             }
         });
-        TEST("quantizeResolve snaps to the NEAREST MAJOR note (retired: raw passthrough)", {
+        TEST("quantizeResolve snaps to the NEAREST MAJOR note across [-4,+5] (retired: raw passthrough)", {
+            // THE PITCH WINDOW (ruling 2026-11-28): [-4,+5], octaves 0..8 = the instrument's own
+            // range for every tuning (TuningTable degrees are within-octave [0,1)) — the old [0,5]
+            // was an octave high and blind to the bottom 4 octaves.
             float majPos[7]; for (int i = 0; i < 7; ++i) majPos[i] = maj[i] / 12.f;
-            bool sawNonInput = false;
+            bool sawNonInput = false, sawNegative = false;
             for (int k = 0; k <= 999; ++k) {
-                const float v = 5.f * ((float)k + 0.291f) / 1000.f;
+                const float v = redDot::kPitchWindowLo
+                              + 9.f * ((float)k + 0.291f) / 1000.f;
                 const auto q = eng.quantizeResolve(v);
                 // output is a member degree...
                 bool isMember = false;
                 for (int i = 0; i < 7; ++i) isMember = isMember || (q.semitone == maj[i]);
                 EXPECT(isMember);
-                // ...at the brute-force nearest member voltage
-                const float o = bruteNearestMember(majPos, 7, v, 0.f, 5.f);
+                // ...at the brute-force nearest member voltage within the window
+                const float o = bruteNearestMember(majPos, 7, v,
+                                                   redDot::kPitchWindowLo, redDot::kPitchWindowHi);
                 EXPECT(std::fabs(q.volts - o) < 1e-4f);
                 if (std::fabs(q.volts - v) > 1e-3f) sawNonInput = true;
+                if (q.volts < 0.f) sawNegative = true;
             }
             EXPECT(sawNonInput);   // it QUANTISES — raw passthrough would echo v
+            EXPECT(sawNegative);   // the window reaches below middle C (the old [0,5] never did)
         });
         TEST("all-zero + no members (nullptr) -> chromatic snap over all 12", {
             eng.rebuildScaleCache(zeros, 12, nullptr);
@@ -318,10 +325,12 @@ int main() {
         eng.quantiserPitchSource = true;
         for (int i = 0; i < SequencerEngine::kVoiceSlots; ++i) eng.quantiserCV[i] = 0.f;
 
-        // Active set: {B w=1, D w=0.01} — vIn=0.01 folds (wrapDelta +1, frac 0.917),
-        // vIn=0.50 stays mid-range (wrapDelta 0, SAME degree B, SAME frac 0.917):
-        // boundary B/D ~= 0.164 and the next boundary (D@0.167 .. B@0.917) sits at
-        // 0.167 + 0.75*(0.01/1.01) ~= 0.174, so 0.50 belongs to the in-range B.
+        // Active set: {B w=1, D w=0.01}, window [-4,+5]. vIn=-3.99 folds: the heavy B's
+        // below-window instance B@-4.083 owns the region (boundary to D@-3.833 at
+        // -4.083 + 0.25*(1/1.01) ~= -3.8355), folded up to -3.083 with wrapDelta +1.
+        // vIn=-3.5 stays mid-range: past the faint D's sliver (boundary D->B at
+        // -3.833 + 0.75*(0.01/1.01) ~= -3.826), so the in-window B@-3.083 wins with
+        // wrapDelta 0 — SAME degree B, SAME frac 0.917, same both-external volts.
         float w[12] = {};
         w[11] = 1.f; w[2] = 0.01f;
         eng.rebuildScaleCache(w, 12, nullptr);
@@ -334,9 +343,9 @@ int main() {
 
         TEST("deg EXT + oct GEN: folded CV sounds ONE OCTAVE BELOW the mid-range CV (B below the register)", {
             int s1 = -1, s2 = -1;
-            eng.quantiserCV[0] = 0.01f;                    // wrap case
+            eng.quantiserCV[0] = -3.99f;                   // wrap case (bottom window edge)
             const float vWrap = eng.voicePitch(mono, s1, in, rs, ro, false, true);
-            eng.quantiserCV[0] = 0.50f;                    // mid-range, same degree+frac
+            eng.quantiserCV[0] = -3.5f;                    // mid-range, same degree+frac
             const float vMid  = eng.voicePitch(mono, s2, in, rs, ro, false, true);
             EXPECT(s1 == 11 && s2 == 11);                  // both picked B
             EXPECT(std::fabs(vMid - (0.f + 11.f/12.f)) < 1e-5f);     // octTerm 0 + frac
@@ -345,20 +354,23 @@ int main() {
         });
         TEST("deg GEN + oct EXT: generated degree seats in the UNFOLDED octave (-1 at the bottom wrap)", {
             int s1 = -1, s2 = -1;
-            eng.quantiserCV[0] = 0.01f;
+            eng.quantiserCV[0] = -3.99f;
             const float vWrap = eng.voicePitch(mono, s1, in, rs, ro, true, false);
-            eng.quantiserCV[0] = 0.50f;
+            eng.quantiserCV[0] = -3.5f;
             const float vMid  = eng.voicePitch(mono, s2, in, rs, ro, true, false);
             EXPECT(s1 == 3 && s2 == 3);                    // generated degree names outSem
-            EXPECT(std::fabs(vMid - (0.f + 3.f/12.f)) < 1e-5f);      // q.octave 0 + degTerm
-            EXPECT(std::fabs((vMid - vWrap) - 1.f) < 1e-5f);         // unfolded octave: -1
+            EXPECT(std::fabs(vMid - (-4.f + 3.f/12.f)) < 1e-5f);     // q.octave -4 + degTerm
+            EXPECT(std::fabs((vMid - vWrap) - 1.f) < 1e-5f);         // unfolded octave: -5
         });
-        TEST("BOTH-EXTERNAL keeps the FOLDED absolute answer (must live in 0..5)", {
-            int s = -1;
-            eng.quantiserCV[0] = 0.01f;
-            const float v = eng.voicePitch(mono, s, in, rs, ro, false, false);
-            EXPECT(s == 11);
-            EXPECT(std::fabs(v - 11.f/12.f) < 1e-5f);      // folded B at 0.917, in range
+        TEST("BOTH-EXTERNAL keeps the FOLDED absolute answer (must live in the window)", {
+            int s1 = -1, s2 = -1;
+            eng.quantiserCV[0] = -3.99f;
+            const float vWrap = eng.voicePitch(mono, s1, in, rs, ro, false, false);
+            eng.quantiserCV[0] = -3.5f;
+            const float vMid  = eng.voicePitch(mono, s2, in, rs, ro, false, false);
+            EXPECT(s1 == 11 && s2 == 11);
+            EXPECT(std::fabs(vWrap - (-4.f + 11.f/12.f)) < 1e-5f);   // folded B at -3.083
+            EXPECT(std::fabs(vMid - vWrap) < 1e-5f);       // same absolute note both sides of the fold
         });
     }
 
@@ -406,6 +418,13 @@ int main() {
         TEST("below range folds up by whole octaves (class preserved)", {
             EXPECT(std::fabs(redDot::foldPitchIntoRange(-0.75f, 0.f, 5.f) - 0.25f) < 1e-5f);
             EXPECT(std::fabs(redDot::foldPitchIntoRange(-3.1f,  0.f, 5.f) - 0.9f)  < 1e-5f);
+        });
+        TEST("THE PITCH WINDOW is [-4,+5] (octaves 0..8, every tuning within-octave [0,1))", {
+            EXPECT(biteq(redDot::kPitchWindowLo, -4.f) && biteq(redDot::kPitchWindowHi, 5.f));
+            // in-window bipolar CV passes untouched; just-below folds up one octave, class kept
+            EXPECT(biteq(redDot::foldPitchIntoRange(-3.99f, redDot::kPitchWindowLo, redDot::kPitchWindowHi), -3.99f));
+            EXPECT(std::fabs(redDot::foldPitchIntoRange(-4.75f, redDot::kPitchWindowLo, redDot::kPitchWindowHi)
+                             - (-3.75f)) < 1e-5f);
         });
         TEST("THE BUG (red on the old clamp): 6.5 V with C faint quantises to F#, never C", {
             // Weights: C faint 0.025, everything else 1 — Rodney's repro. Old conditioning:

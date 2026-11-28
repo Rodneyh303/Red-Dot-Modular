@@ -58,6 +58,29 @@ unreachable dumb safety net — musical policy lives in the set construction, ne
   assume 1200¢). Non-octave periods (Bohlen-Pierce tritave .scl) would need a period
   parameter on the partition — a separate, future decision.
 
+## The pitch window: [−4 V, +5 V] (ruling 2026-11-28, same thread)
+
+Generation already spans octaves 0..8 (`octTerm = oct−4`, faders configured 0..8, defaults
+2/5): **C0..B8, −4 V to +4.92 V**, centred on middle C (panel octave 4 = 0 V = C4, the Rack
+standard) — and that is the *maximum* clean span under the ±5 V output clamp (octave 9's
+upper degrees would clamp onto a pitch rail). Tuning-independent: TuningTable degrees are
+within-octave [0,1) with the root locked at 0, so every tuning's octave-n degrees fit
+[n, n+1); only non-octave periods (future) could break the alignment.
+
+The quantiser window (`redDot::kPitchWindowLo/Hi`) is now the same **[−4, +5]** — the old
+hardcoded [0, 5] was an octave high and blind to the instrument's bottom four octaves. CV
+outside the window is **octave-folded** (`foldPitchIntoRange`), never clamped: a hard clamp
+parked every out-of-range CV exactly on a rail, and both rails are a root/C center — a
+0–10 V SEQ-3 row turned every step above 5 V into a C regardless of fader weights (a center
+always owns itself; weights only shape boundaries; only mute evicts). Folding preserves the
+note class the CV names; in-window CV passes through bit-exact.
+
+Deliberately NOT fader-derived: degree and octave are separate axes — re-octaving external
+material is the job of the generated-octave mixed row and Q-MIX OCT, so the quantiser
+reports the class+register the CV actually names. The +5 ceiling admits exactly one note
+above generation's top register (the octave-9 root, C9 at +5.000 in 12-TET); if feel-test
+dislikes it, cap at octave 8's last degree.
+
 ## The octave-wrap memo (`QuantResult::wrapDelta`)
 
 The margin enumeration lets a wrap-neighbour instance win near the range edges; the in-range
