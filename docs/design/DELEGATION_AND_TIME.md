@@ -1,0 +1,160 @@
+# Delegation and time
+
+**Status: thought experiment. Nothing here is implemented.** Recorded 2026-11-29 so the
+reasoning is not lost; the conclusions are Rodney's, the measurements and the code citations
+are from this session.
+
+The question: when a probability lane is delegated to Macro, what exactly does it take from
+Macro? Today it takes the *values* and keeps its voice's *time*. That split is what this doc
+is about.
+
+---
+
+## 1. What prompted it
+
+A Macro-delegated probability lane inside an East-owned voice is animated on the Macro panel
+by Macro's frame and on the East panel by the voice's frame. Two views of one lane, and only
+one of them is what you hear — the East one, because that is where the engine takes the lane's
+tick from.
+
+Three things were established on the way, each worth keeping:
+
+- **The asymmetry predates the voice base mode.** `laneSeed`'s `Poly` arm has seeded lanes from
+  `frameT0[v]` with `voiceLorIdentity(v)` since `4f712f0d` (14 Nov). So an East-owned voice with
+  a Macro-delegated lane already hung that lane off the East voice's frame. The base mode only
+  widened the disagreement from *different window values* to *a different time regime*.
+- **The display already assumes owner-routing.** When the macro lane holder was retired in
+  `af5065bf`, the recorded decision was option (a): "the macro ROW's own frame is the canonical
+  macro position", with no per-voice pick. The Macro panel draws on the macro frame today.
+- **So the defect is precise**: a delegated lane takes its values from one row and its time from
+  another. Everything else follows from that one inconsistency.
+
+## 2. The ownership state that exists today
+
+| Switch | Granularity | Where |
+|---|---|---|
+| `voiceLorLocalEast_[v]` | per voice | engine — the voice LOR row, and (new) the base mode |
+| `maskLocalEast_[v]` | per voice | engine — the output mask |
+| `varlegLocalEast_[v][lane]` | per voice **and lane** (VAR, LEG) | engine |
+| `ownerIsEast(v, lane)` | per voice **and lane** (all 7) | editor state, resolved at the control tier |
+
+Per-lane delegation is therefore not a new idea: VAR and LEG already carry it inside the engine,
+and `ownerIsEast` already carries it for every lane at the control tier. What per-lane
+delegation does *not* carry today is time.
+
+---
+
+## 3. The model: lane delegation only
+
+Set voice-lane delegation aside, so each voice has its own voice lane and only the probability
+lanes are ownable. A lane then takes **everything** from its owner.
+
+| What the lane uses | Macro-delegated lane | East-owned lane |
+|---|---|---|
+| L / O / R | Macro's | the voice's own |
+| Spread | Macro's | the voice's own |
+| Warp | Macro's | the voice's own |
+| Modulation (CV) | Macro's | the voice's own |
+| Lane direction | Macro's | the voice's own |
+| Frame it walks in | Macro's voice lane | that voice's voice lane |
+| Base mode governing that frame | Macro's | that voice's |
+| Rotation it aligns to | Macro's voice-lane rotation | that voice's voice-lane rotation |
+| Edge its modulation commits at | Macro's | that voice's |
+| Step advance it rides | Macro's | that voice's (`advanceOffset_[v]`) |
+| Drawn identically on both panels | yes | yes |
+
+### The rules, stated carefully
+
+1. Every probability lane has exactly one owner: Macro, or its East voice.
+2. A lane takes all of the above from that owner. One source, no composition.
+3. **Rotation alignment holds within an owner, and what "align" means depends on that owner's
+   base mode** — see §4. It is not a single per-lap guarantee.
+4. A lane's modulation commits at its owner's rotation, so a voice with mixed ownership has two
+   modulation cadences.
+5. **A lane rides its owner's step advance.** Not "no advance": a Macro-delegated lane rides
+   Macro's, an East-owned lane rides its voice's. Under the current plumbing Macro's is the
+   transport's, and `advanceOffset_[0] ≡ 0` by the mono-slot invariant, so today that reads as
+   zero — but the rule is "the owner's", and it stays correct if Macro ever gains one.
+6. With no East attached, everything is Macro's and shares Macro's frame. Nothing to reconcile.
+7. Mixed ownership inside a voice is a usable configuration. Its lanes align per owner, not per
+   voice. Rodney: "I asked for it WITHIN ONE OWNER … delegated lanes would no longer follow the
+   east voice playhead; rather the macro voice playhead. That's OK because it would be
+   understood."
+
+## 4. What "aligns" means, per base mode
+
+Rule 3 is not one guarantee. Each mode aligns differently, and Drift barely aligns at all.
+
+| Owner's base mode | When that owner's lanes sit on their rotation cells |
+|---|---|
+| **Phrase** | every lap, when the owner's voice lane is on its rotation |
+| **Custom** | every lap of the owner's authored cycle, same law |
+| **Drift** | at reset only. Afterwards the lanes free-run and recoincide by arithmetic at the lcm of their lengths |
+
+Measured for Drift (transport 10@2, lane A len 7 rot 2, lane B len 5 rot 3): both lanes sit on
+their rotations at t = 1, 36 and 71 — that is reset, then every lcm(7,5) = 35. Between those
+points they are on their own rotations at their own periods (A every 7, B every 5) and not
+together.
+
+So a mixed-ownership voice whose Macro is in Drift and whose own mode is Phrase has delegated
+lanes that align once at reset and then drift, beside owned lanes that re-align every lap. Both
+correct, visibly different.
+
+## 5. Lane-delegation-only: pros and cons
+
+| For | Against |
+|---|---|
+| One owner per lane, values and time from the same place. The inconsistency in §1 disappears by construction. | Mixed ownership inside a voice means two time regimes in that voice. Playheads within it do not line up with each other. |
+| "Delegated to Macro" regains its old meaning: plays like Macro, identical on both panels. | Two modulation cadences inside one voice — a delegated lane latches at Macro's edge, its sibling at the voice's. Likely to read as a timing fault before it reads as a feature. |
+| Degenerates correctly: no East attached, everything Macro's, one frame. | A voice's note stream and some of its lanes can sit in different modes (Drift voice, Phrase-delegated lanes). Expressible, but hard to explain. |
+| The Macro panel stops contradicting the engine — the display already routes by owner. | Needs a macro-side lane anchor path again. The retirement removed the parallel *tracker*; `macroFrameT0_` (hpp:497) survives, so this is routing rather than rebuilding. |
+| Per-lane granularity already exists (`ownerIsEast`, `varlegLocalEast_`), so the concept is not new to the codebase. | Three things must be routed per lane instead of per voice: the frame value, the identity test, and the commit gate. All three are currently per voice by construction. |
+| Each lane becomes independently reasonable: look at its owner and you know everything about it. | More independent timing sources means more ways for a patch to sound wrong without an obvious cause. |
+
+---
+
+## 6. Putting voice-lane delegation back
+
+| For | Against |
+|---|---|
+| The voice's own read needs an owner too. Without it every voice must author its own window and mode, so "all voices share one cycle" — presumably a common setup — becomes impossible. | Two ownership levels multiply the configurations: per voice × per lane, and the base mode rides the voice level. The confusing cases are exactly the mixed ones. |
+| One gesture makes a whole voice follow Macro, instead of setting eight things. | The UI has to express two different ownership ideas at once, and today it does not say which lanes are inert for a delegated voice. |
+| It already exists and is persisted; removing it breaks saved patches. | It is what made the base mode's delegation ambiguous in the first place (this session's bug). |
+
+### Ways to cut the complexity
+
+| Option | What it does | Cost |
+|---|---|---|
+| **A. One principle, per element** | Stop calling it two levels. There is one rule — each element takes everything from its owner — and eight ownable elements per voice (the voice lane plus seven probability lanes). The voice lane is just the element that happens to define the voice's own read. | None in the model; the switch *count* stays the same, only the explanation gets simpler. |
+| **B. Default-inherit** | A voice's lanes default to the voice lane's owner. Per-lane ownership becomes an override rather than an independent choice. The common case is one switch. | A lane's effective owner is then derived, so the UI must show the inherited value distinctly from an explicit one. |
+| **C. Forbid the mixed case** | A Macro-delegated lane inside an East-owned voice lane is disallowed, or warned about. | Removes capability, including the case Rodney just said he wants usable. Probably wrong for that reason. |
+| **D. Show the frame, not just the owner** | Keep the model and fix legibility: tint or mark each lane's playhead by the frame it walks in, so a mixed voice reads as mixed instead of broken. | UI work only. Does not reduce the state space, just stops it being invisible. |
+| **E. Grey what is inert** | A delegated voice's base-mode entries and a Drift row's L/O/R do nothing today and still look live. Grey them. | UI work only; already on the list from this session. |
+
+B with D and E looks like the practical combination: one switch in the common case, overrides
+where wanted, and the mixed case legible rather than mysterious. A is free and worth adopting as
+the way the whole thing is described.
+
+---
+
+## 7. If it is ever built
+
+Routing, not new machinery:
+
+- `laneSeed` (SequencerEngine.cpp ~1200) chooses `frameValue` and `identity` by the lane's owner
+  instead of by voice — `macroFrameT0_` / `macroRowIdentity()` for a delegated lane,
+  `frameT0[v]` / `voiceLorIdentity(v)` for an owned one. `advOff` follows the same choice.
+- The LOR CV latch gates on the owner's edge rather than `voiceFrameEdgeLive_(v)`, so
+  `refreshLaneLatchesForVoice` needs splitting by owner.
+- `laneFrameSlide(voice)` becomes `laneFrameSlide(owner)`.
+- The lane phase holders are already per voice and lane (`lanePhaseV_`), so they only need
+  anchoring differently, not duplicating.
+
+Untouched: the rotation-sync law itself, the commit-at-rotation law, the three base modes, and
+every value path (spread, warp, modulation) that already resolves per lane at the control tier.
+
+## 8. Open
+
+- Voice-lane delegation's own semantics under §6 — still deliberately set aside.
+- Whether the mask (`maskLocalEast_`, per voice) should follow the same per-element principle.
+- Whether Macro should ever have a step advance of its own, which rule 5 would then carry.
