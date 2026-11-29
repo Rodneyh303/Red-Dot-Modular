@@ -1321,7 +1321,14 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // read forward / the RIGHT extreme read reverse — the UAS core, mirrored).
         // Forward byte-identical (edge 0); abs1 (MASK_DYNAMIC) keeps the raw value.
         // macroFrameRead_ (the strip read) stays wnow-based — untouched.
-        const int64_t macroLaneAnchor = abs1Read ? wnow : wnow - walkEdge(md, L);
+        // (LEFT-EDGE EXPERIMENT 2026-11-29) alternative to the rotation anchor: drop the
+        // direction-dependent walkEdge entirely and hang the lanes off wnow itself, so a
+        // lane's rotation-hit sits on the window's LEFT extreme in BOTH directions. This is
+        // the PRE-walkEdge behaviour. Direction-symmetric like the rotation anchor (so the
+        // reverse +1 misalignment goes away either way); differs from it only when the VOICE
+        // has a non-zero rotation - at R_voice == 0 the two are identical. Trade: the voice's
+        // rotation no longer propagates to the lanes (they key off window geometry instead).
+        const int64_t macroLaneAnchor = wnow;
         macroFrameT0    = macroLaneAnchor;   // every Macro lane's mapped seed (the laneSeed twin)
         macroFrameT0_   = macroLaneAnchor;   // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the display view's authority (macroLaneDisplay re-derives off this)
         macroFrameRead_ = frameReadCell(wnow, O, kMaskRing);   // ONE law: the frame value folded into the window (no offG — see frameReadCell)
@@ -1473,7 +1480,8 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // feel-test). frameT0 feeds ONLY the lane seeds (laneSeed's mapped arm):
         // the strip read (voiceRead_), the sign cues, the commit edge and
         // voiceFrameEdgeLive_ all read wnow/pos_, untouched.
-        frameT0[v]   = (int)(abs1Read ? wnow : wnow - walkEdge(vd, L));
+        // (LEFT-EDGE EXPERIMENT) voice-frame twin of the macro anchor above.
+        frameT0[v]   = (int)wnow;
     }
     // ── the lane walks (the positions every reader consumes + the UI sign cues) ──
     auto laneRecomp = [&](LaneDir d, int len, int64_t t0rep, int motionNorm, int& tickOut, int& signOut) {
