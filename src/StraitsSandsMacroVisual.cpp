@@ -658,9 +658,9 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                     auto cycleKind = [m]() -> float {
                         return (m->getMaskMacroPatternBits() == dotModular::kMaskLenMask) ? 0.f : 2.f;
                     };
-                    auto setAll = [m](bool phrase, float kind) {
-                        m->engine.setMacroCyclePhrase(phrase);
-                        for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v) m->engine.setVoiceCyclePhrase(v, phrase);
+                    auto setAll = [m](SequencerEngine::CycleMode mode, float kind) {
+                        m->engine.setMacroCycleMode(mode);
+                        for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v) m->engine.setVoiceCycleMode(v, mode);
                         const float oldK = m->getMaskMacroKind();
                         if (oldK != kind) {
                             m->setMaskMacroKind(kind);
@@ -670,14 +670,17 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                     };
                     const int kind = (int)std::lround(m->getMaskMacroKind());
                     sub->addChild(createCheckMenuItem("Global — window follows the global phrase", "",
-                        [m, kind]() { return m->engine.macroCyclePhrase() && kind != 1; },
-                        [setAll, cycleKind]() { setAll(true, cycleKind()); }));
+                        [m, kind]() { return m->engine.macroCycleMode() == SequencerEngine::CycleMode::Phrase && kind != 1; },
+                        [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Phrase, cycleKind()); }));
                     sub->addChild(createCheckMenuItem("Cycle — read cycles within the LOR", "",
-                        [m, kind]() { return !m->engine.macroCyclePhrase() && kind != 1; },
-                        [setAll, cycleKind]() { setAll(false, cycleKind()); }));
+                        [m, kind]() { return m->engine.macroCycleMode() == SequencerEngine::CycleMode::Custom && kind != 1; },
+                        [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Custom, cycleKind()); }));
+                    sub->addChild(createCheckMenuItem("Follow — as Global, but lanes free-run (polymeter)", "",
+                        [m, kind]() { return m->engine.macroCycleMode() == SequencerEngine::CycleMode::Follow && kind != 1; },
+                        [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Follow, cycleKind()); }));
                     sub->addChild(createCheckMenuItem("Absolute — full-phrase read, plays the LOR only", "",
                         [kind]() { return kind == 1; },
-                        [setAll]() { setAll(false, 1.f); }));
+                        [setAll]() { setAll(SequencerEngine::CycleMode::Custom, 1.f); }));
                 }));
             // (follow-R retired 2026-11-21: the painted pattern is static in global-step space)
             menu->addChild(new MenuSeparator);

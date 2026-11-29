@@ -33,6 +33,14 @@ static int gcd(int a, int b) { return b ? gcd(b, a % b) : a; }
 
 static void run(int G, int La, int Lb, int offG = 0) {
     SequencerEngine e; e.reset(); e.numPolyVoices = 2;
+    // (THREE-WAY 2026-11-29d) the free-run regime is now the FOLLOW mode, asked for
+    // explicitly, instead of being implied by leaving the row at (cap,0,0,Forward). The law
+    // this suite pins is unchanged - only the way the rig selects it. Rodney's ruling:
+    // Follow keeps the A7 demo (phase and realign at the lcm); Phrase/Custom re-anchor every
+    // lap, which is what the 3-in-8 tresillo needs.
+    e.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+    for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+        e.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
     const auto v = VoiceResolver::slot(2);
     const int A = SequencerEngine::PL_MELODY, B = SequencerEngine::PL_REST;
     e.polyLenERef(v, LaneId{A}) = La;

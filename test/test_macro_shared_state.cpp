@@ -132,8 +132,14 @@ int main() {
         SequencerEngine eng;
         eng.reset();
         eng.numPolyVoices = 15;
-        // The reset seeds the voice rows; the identity sentinel must be the CAP:
-        // voiceLorIdentity uses the full-window values (cap/0/0/Fwd).
+        // (THREE-WAY 2026-11-29d) identity is now the FOLLOW MODE, not a set of magic values.
+        // The row still carries the cap values below (they are what Follow resolves to), but
+        // what makes it a pass-through is the mode. Everything this gate then pins - no range
+        // restriction, reads spanning the global window, surviving a mid-play length change -
+        // is unchanged.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         bool ok = true;
         {
             // author the Macro row at the identity values via the CAP constant:
@@ -148,6 +154,12 @@ int main() {
         // reads cover [0,16); change the global length to the cap mid-play —
         // the reads then span [0,32) (the window does not depend on the global
         // length).
+        // (THREE-WAY 2026-11-29d) a GENUINE 16-window is a CUSTOM row: in Follow the row's
+        // L is inert (the transport is the window), so the mode has to say which this is.
+        // That is the gate's own point, now said in modes instead of in magic values.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Custom);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Custom);
         eng.macroVoiceLor_[SequencerEngine::LOR_LEN] = 16;   // the pre-fix sentinel: NOT identity after the fix — a genuine 16-window
         bool seen[32] = {};
         for (int t = 0; t < 32; ++t) {
@@ -157,7 +169,10 @@ int main() {
             seen[rp] = true;
         }
         for (int c = 0; c < 16; ++c) ok = ok && seen[c];      // all its cells
-        // back to IDENTITY (the cap row) — the full window, at any global length.
+        // back to IDENTITY — the FOLLOW mode: the full window, at any global length.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.macroVoiceLor_[SequencerEngine::LOR_LEN] = CAP;
         eng.updateWindow((float)CAP, 0.f, false, 0.f, 0.f, false);
         bool seen2[32] = {};
@@ -177,9 +192,12 @@ int main() {
         std::string hpp, cpp;
         bool ok = slurpFile("src/dsp/engines/SequencerEngine.hpp", hpp)
                && slurpFile("src/dsp/engines/SequencerEngine.cpp", cpp);
-        // voiceLorIdentity spells the constant, not the literal.
-        ok = ok && hpp.find("L == kPatternLengthCap && O == 0 && R == 0") != std::string::npos;
+        // (THREE-WAY 2026-11-29d) the pin is RE-AIMED: there is no value sentinel left to
+        // spell, because identity is the MODE. So assert the mode test is what decides, and
+        // that NEITHER the literal-16 nor the cap-value identity test has come back.
+        ok = ok && hpp.find("CycleMode::Follow && d == LaneDir::Forward") != std::string::npos;
         ok = ok && hpp.find("L == 16 && O == 0 && R == 0") == std::string::npos;   // the identity literal is gone
+        ok = ok && hpp.find("L == kPatternLengthCap && O == 0 && R == 0") == std::string::npos;   // and so is the cap-value sentinel
         // the pass-through checks keep the DEFAULT-PATTERN arm VERBATIM (the RAW-TICK
         // POLYMETER LAW — Rodney's correction: this 16 is not the identity sentinel;
         // a len-7 lane free-runs (t−1)%7 against the 16 pattern). An authored

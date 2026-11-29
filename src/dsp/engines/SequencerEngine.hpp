@@ -800,8 +800,17 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // to the same cap/0/0, so a fresh module is sound-identical until a global length is authored).
     static_assert(dotModular::kPatternLengthCap == redDot::cycle::kMaxLen,
                   "resolveCycle's kMaxLen must match the engine's pattern-length cap");
-    std::array<bool, kVoiceSlots> voicePhraseMode_ = {};   // per-voice (localEast rows)
-    bool macroPhraseMode_ = false;                          // the Macro (delegated) row
+    // (THREE-WAY 2026-11-29d) the per-row cycle MODE. The engine default is CUSTOM, which is
+    // what a bare engine did before: an authored window takes effect. Follow is no longer
+    // implied by leaving the values at (cap,0,0,Forward) - a row must ASK for it, which is the
+    // whole point of making it a mode. Monsoon.cpp opts every row into Phrase at construction,
+    // the product default. Custom = 1 is also the zero-init-safe choice to avoid: a default-
+    // constructed array would otherwise read as Phrase (0) and silently lock rows to the
+    // transport, so the modes are set explicitly below.
+    std::array<redDot::cycle::CycleMode, kVoiceSlots> voiceCycleMode_ =
+        [] { std::array<redDot::cycle::CycleMode, kVoiceSlots> a{};
+             for (auto& m : a) m = redDot::cycle::CycleMode::Custom; return a; }();
+    redDot::cycle::CycleMode macroCycleMode_ = redDot::cycle::CycleMode::Custom;
     // The per-voice map's output caches, re-derived with the lane walks each event (the
     // HOLDER law): voiceDriver_ = the 1-based frame tick the voice's LANES hang under —
     // the BOUNDED window-walk representative now (pass-through config: ((t+offset−1) mod
@@ -1158,18 +1167,20 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // CC_PROMPT_UAS_CYCLE_PHRASE_MODE: Phrase mode replaces the authored window with the transport
     // window (resolveCycle is the one law) — O=0, R=transport offset, L=transport length. Direction
     // is untouched (Phrase locks only the window). Custom mode is a no-op (keep authored).
-    inline void phraseWindow_(int& L, int& O, int& R) const {
+    inline void phraseWindow_(int& L, int& O, int& R, redDot::cycle::CycleMode mode) const {
         // The incoming L/O/R are the row's AUTHORED (+CV) values. Phrase overrides L and O
         // with the transport's; R passes through resolveCycle as the authored cycle so the
         // user's phase survives (FREED 2026-11-29b) - which also means R CV modulation keeps
         // working in Phrase mode.
-        const auto c = redDot::cycle::resolveCycle(redDot::cycle::CycleMode::Phrase,
-                                                   cachedLength, cachedOffset, {L, O, R});
+        const auto c = redDot::cycle::resolveCycle(mode, cachedLength, cachedOffset, {L, O, R});
         L = c.L; O = c.O; R = c.R;
     }
     // The effective mode for a voice row follows the same delegation as its L/O/R.
+    inline redDot::cycle::CycleMode voiceCycleModeEffective_(int v) const {
+        return (v >= 0 && v < kVoiceSlots && voiceLorLocalEast_[v]) ? voiceCycleMode_[v] : macroCycleMode_;
+    }
     inline bool voicePhraseEffective_(int v) const {
-        return (v >= 0 && v < kVoiceSlots && voiceLorLocalEast_[v]) ? voicePhraseMode_[v] : macroPhraseMode_;
+        return voiceCycleModeEffective_(v) == redDot::cycle::CycleMode::Phrase;
     }
     void effectiveVoiceLor(int v, int& L, int& O, int& R, LaneDir& d) const {
         if (v < 0 || v >= kVoiceSlots) { L = kPatternLengthCap; O = 0; R = 0; d = LaneDir::Forward; return; }   // (bucket 2) the out-of-range fallback = the identity values (the cap — was the literal 16, which read as a MAPPED row)
@@ -1184,7 +1195,13 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             R = macroVoiceLor_[LOR_ROT] + voiceLorCvMacro_[LOR_ROT];
             d = macroVoiceLorDir_;
         }
-        if (voicePhraseEffective_(v)) phraseWindow_(L, O, R);   // Phrase: lock the window to the transport
+        // Only PHRASE rewrites the window. A FOLLOW row's L/O/R are INERT - the row is a
+        // pass-through, so nothing on the audio path reads them, and leaving them authored
+        // keeps Follow byte-identical to the old value sentinel. (Display still shows the
+        // authored values in Follow; the controls are greyed there, and showing the
+        // transport's window instead is a separate UI change.)
+        if (voiceCycleModeEffective_(v) == redDot::cycle::CycleMode::Phrase)
+            phraseWindow_(L, O, R, redDot::cycle::CycleMode::Phrase);
         lorRowClamp_(L, O, R);
     }
     void effectiveVoiceLorLive(int v, int& L, int& O, int& R, LaneDir& d) const {
@@ -1205,7 +1222,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         L = macroVoiceLor_[LOR_LEN] + voiceLorCvMacro_[LOR_LEN];
         O = macroVoiceLor_[LOR_OFF] + voiceLorCvMacro_[LOR_OFF];
         R = macroVoiceLor_[LOR_ROT] + voiceLorCvMacro_[LOR_ROT];
-        if (macroPhraseMode_) phraseWindow_(L, O, R);   // Phrase: lock the Macro-row window to the transport
+        if (macroCycleMode_ == redDot::cycle::CycleMode::Phrase)
+            phraseWindow_(L, O, R, redDot::cycle::CycleMode::Phrase);   // Follow: inert (see effectiveVoiceLor)
         lorRowClamp_(L, O, R);
         d = macroVoiceLorDir_;
     }
@@ -1219,9 +1237,22 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // CC_PROMPT_MACRO_RESOLVER_AND_IDENTITY): the identity sentinel is
     // kPatternLengthCap — the FULL voice window, independent of the global
     // pattern length (was the literal 16, the 16→32 migration leftover).
+    // (ROTATION-SYNC take 2 follow-up, 2026-11-29d) THE IDENTITY SENTINEL'S SCOPE.
+    // "A cap-length row at O=0 R=0 forward imposes no restriction, so pass through to
+    // the global" is true only against an UNRESTRICTED GLOBAL. Against a WINDOWED
+    // transport (16@8, say) that row is a 32-step cycle running against a 16-step
+    // transport - a real restriction - and the sentinel silently turned it into a
+    // pass-through: the voice walked the GLOBAL range and entered at the GLOBAL OFFSET
+    // instead of its own rotation cell. Rodney's feel-test: "cycle length 32 and
+    // rotation at step 1 cycles over the global transport range instead of hitting
+    // rotation when transport is at its start step"; L=31 or rotation at step 2 behaved
+    // correctly, which is the tell - the sentinel was a ONE-POINT HOLE in an otherwise
+    // continuous parameter space, so turning the rotation knob one notch changed the
+    // KIND of row rather than its phase. Identity now also requires the global to
+    // impose nothing, i.e. the row's window to COINCIDE with the transport's.
     bool voiceLorIdentity(int v) const {
         int L, O, R; LaneDir d; effectiveVoiceLor(v, L, O, R, d);
-        return L == kPatternLengthCap && O == 0 && R == 0 && d == LaneDir::Forward;
+        return voiceCycleModeEffective_(v) == CycleMode::Follow && d == LaneDir::Forward;
     }
     // (CC_FIX_MACRO_LANE_SEED Part 2) the MACRO ROW's own identity test —
     // voiceLorIdentity's twin reading the shared row DIRECTLY (the Macro lanes and
@@ -1231,7 +1262,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // accessor's outputs, bit-identical.
     bool macroRowIdentity() const {
         int L, O, R; LaneDir d; effectiveMacroRowLor(L, O, R, d);
-        return L == kPatternLengthCap && O == 0 && R == 0 && d == LaneDir::Forward;
+        return macroCycleMode_ == CycleMode::Follow && d == LaneDir::Forward;
     }
     // Store accessors (the manager/UI author these; tests author them rack-free).
     // dotModular::VoiceSlot spelled out: the VoiceSlot alias is declared further below.
@@ -1440,7 +1471,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // construction). A per-voice refinement (follow voicePhraseEffective_ of the driving voice,
     // for localEast rows opted back to Custom) is a noted follow-up, not built yet.
     int laneFrameSlide() const {
-        if (!macroPhraseMode_) return 0;
+        if (macroCycleMode_ != redDot::cycle::CycleMode::Phrase) return 0;   // Phrase only
         int m = cachedOffset % kMaskRing; if (m < 0) m += kMaskRing;
         return m;
     }
@@ -1869,11 +1900,20 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     void setWindow(int length, int offset);
     // CC_PROMPT_UAS_CYCLE_PHRASE_MODE — the per-row cycle-mode API (phrase=true -> Phrase/locked,
     // false -> Custom/authored). voiceCyclePhrase reads through the Macro delegation.
-    void setMacroCyclePhrase(bool phrase)        { macroPhraseMode_ = phrase; }
-    bool macroCyclePhrase() const                { return macroPhraseMode_; }
-    void setVoiceCyclePhrase(int v, bool phrase) { if (v >= 0 && v < kVoiceSlots) voicePhraseMode_[v] = phrase; }
+    // THE MODE API (three-way). The bool forms are kept so existing callers and saved
+    // patches keep working: true -> Phrase, false -> Custom. They cannot express Follow,
+    // so new callers should use the mode forms.
+    using CycleMode = redDot::cycle::CycleMode;
+    void setMacroCycleMode(CycleMode m)          { macroCycleMode_ = m; }
+    CycleMode macroCycleMode() const             { return macroCycleMode_; }
+    void setVoiceCycleMode(int v, CycleMode m)   { if (v >= 0 && v < kVoiceSlots) voiceCycleMode_[v] = m; }
+    CycleMode voiceCycleModeRaw(int v) const     { return (v >= 0 && v < kVoiceSlots) ? voiceCycleMode_[v] : CycleMode::Follow; }
+    CycleMode voiceCycleMode(int v) const        { return voiceCycleModeEffective_(v); }   // delegated read
+    void setMacroCyclePhrase(bool phrase)        { macroCycleMode_ = phrase ? CycleMode::Phrase : CycleMode::Custom; }
+    bool macroCyclePhrase() const                { return macroCycleMode_ == CycleMode::Phrase; }
+    void setVoiceCyclePhrase(int v, bool phrase) { if (v >= 0 && v < kVoiceSlots) voiceCycleMode_[v] = phrase ? CycleMode::Phrase : CycleMode::Custom; }
     bool voiceCyclePhrase(int v) const           { return voicePhraseEffective_(v); }   // delegated read
-    bool voiceCyclePhraseRaw(int v) const        { return (v >= 0 && v < kVoiceSlots) && voicePhraseMode_[v]; }   // the row's own flag (persistence)
+    bool voiceCyclePhraseRaw(int v) const        { return voiceCycleModeRaw(v) == CycleMode::Phrase; }   // the row's own flag (persistence)
     // voiceMotion (PER-VOICE STEP-ADVANCE Stage 2, optional): the per-voice motion for
     // the per-voice prev pairs (exact walk-sign cues when voices diverged); nullptr =
     // uniform dir (every pre-existing caller). Positions are pure functions of the

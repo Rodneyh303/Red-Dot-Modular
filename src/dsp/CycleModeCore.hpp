@@ -38,7 +38,22 @@
 
 namespace redDot { namespace cycle {
 
-enum class CycleMode { Phrase = 0, Custom = 1 };
+// (THREE-WAY, 2026-11-29d - Rodney's ruling) FOLLOW joins Phrase and Custom. The values of
+// Phrase and Custom are UNCHANGED so saved patches keep loading as themselves.
+//   Follow - the row has NO cycle of its own: the transport is the cycle. The row's L, O and R
+//            are inert (R forced to 0), the lanes FREE-RUN against the transport, and nothing
+//            re-anchors them between resets. This is the regime the CANONICAL_CLAIM A7 demo
+//            needs ("length-7 melody vs length-5 rhythm in a 16 global; watch it phase and
+//            realign"): a non-dividing lane keeps counting across the lap, so each lap enters
+//            the lane at a different point. It was previously reachable only by leaving a row
+//            at the magic values (cap, 0, 0, Forward) - a one-point hole in the parameter
+//            space that made "32 steps, rotation at step 1" behave unlike 31 steps or
+//            rotation at step 2. Now it is a MODE, so the values mean what they say.
+//   Phrase - the transport is the cycle, but the row re-anchors every lap and the user owns
+//            the phase through R. A non-dividing lane is cut off at the lap and restarted
+//            (3-in-8 gives 3,3,2 - the tresillo).
+//   Custom - an authored cycle. No sentinel: (32, rotation step 1) is a cycle like any other.
+enum class CycleMode { Phrase = 0, Custom = 1, Follow = 2 };
 
 // A resolved (or authored) voice-lane cycle window.
 struct Cycle {
@@ -72,7 +87,17 @@ inline int normRot(int r, int l) {
 // its authored values. Phrase IGNORES `authored` entirely — that is the point.
 inline Cycle resolveCycle(CycleMode mode, int transportLen, int transportOff, const Cycle& authored) {
     Cycle out;
-    if (mode == CycleMode::Phrase) {
+    if (mode == CycleMode::Follow) {
+        // A Follow row contributes NOTHING: the transport is the cycle and the row's values
+        // are inert. They are passed through unchanged rather than rewritten, because the
+        // pass-through happens upstream (the engine skips the row's frame entirely for this
+        // mode), and rewriting them here would change what display and tests read for no
+        // gain. "Phrase with rotation zero, minus the per-lap re-anchor" describes the
+        // BEHAVIOUR of a Follow row, not a rewrite of its stored window.
+        out.L = clampLen(authored.L);
+        out.O = authored.O;
+        out.R = normRot(authored.R, out.L);
+    } else if (mode == CycleMode::Phrase) {
         out.L = clampLen(transportLen);          // follows the transport, live
         out.O = normOff(transportOff);            // the transport offset SLIDES the window, 1:1
         out.R = normRot(authored.R, out.L);       // FREED (2026-11-29b, Rodney): R is the USER'S
@@ -96,6 +121,9 @@ inline bool isIdentityCycle(CycleMode mode, const Cycle& resolved, bool forward)
     // (REVISED 2026-11-29) Phrase now locks R at 0 and carries the transport offset in O, so
     // testing R alone would call EVERY forward Phrase row an identity - including an offset
     // row, which reads a shifted slice and is emphatically not a pass-through. Both must be 0.
+    // (THREE-WAY 2026-11-29d) Follow is the pass-through mode by definition, so it is an
+    // identity whatever the transport offset is - there is no row window to disagree with.
+    if (mode == CycleMode::Follow) return forward;
     return mode == CycleMode::Phrase && resolved.O == 0 && resolved.R == 0 && forward;
 }
 

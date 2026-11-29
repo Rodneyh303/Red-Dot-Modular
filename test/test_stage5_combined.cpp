@@ -840,6 +840,12 @@ int main() {
         // window does (it used to read the full phrase, which hid that). Neutralize that one
         // voice in BOTH twins so the pass-through claim stays about what it is about.
         for (MarchCtx* cc : { &c1, &c2 }) {
+            // (THREE-WAY 2026-11-29d) the "cap-arm pass-through" this gate is about is the
+            // FOLLOW mode now, asked for rather than implied by the row's values. Both twins
+            // get it, so the equivalence claim is unchanged.
+            cc->eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+            for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+                cc->eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
             const auto vd = dm::VoiceResolver::slot(kDynVoice);
             cc->eng.maskKind_[vd.v] = SequencerEngine::MASK_CYCLE;
             cc->eng.voiceLorRef(vd, SequencerEngine::LOR_LEN) = dm::kPatternLengthCap;

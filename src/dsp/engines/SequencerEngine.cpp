@@ -836,8 +836,9 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
     if (v < 0 || v >= kVoiceSlots) return false;
     int L, O, R; LaneDir d;
     effectiveVoiceLor(v, L, O, R, d);
-    if (L == kPatternLengthCap && O == 0 && R == 0 && d == LaneDir::Forward)
-        return pos_.phrasePos() == 0;   // the identity row: the global phrase ENTRY (the COLUMN edge, not the free-running counter — so the commit lands on the live anchor after a window re-author; retire-reseed)
+    if (voiceLorIdentity(v))
+        return pos_.phrasePos() == 0;   // FOLLOW: the row has no cycle, so the commit rides the
+                                        // global phrase entry (unchanged from the old sentinel): the global phrase ENTRY (the COLUMN edge, not the free-running counter — so the commit lands on the live anchor after a window re-author; retire-reseed)
     if (L < 1) L = 1;
     const int lenG = std::max(1, cachedLength);
     if (voiceFrameReadsFullPhrase(v))

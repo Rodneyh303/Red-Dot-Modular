@@ -57,6 +57,15 @@ static void seed(SequencerEngine& eng, int nVoices, bool mappedRows) {
     PhiloxRng rng; rng.seed64(12345u);
     eng.reset();
     eng.numPolyVoices = nVoices;
+    // (THREE-WAY 2026-11-29d) "identity-delegated" (the !mappedRows arm, per the comment
+    // above) is the FOLLOW mode now - the anchor is the global phrase entry. The mapped arm
+    // authors its own L=8 frame, so it stays CUSTOM.
+    {
+        const auto m = mappedRows ? SequencerEngine::CycleMode::Custom
+                                  : SequencerEngine::CycleMode::Follow;
+        eng.setMacroCycleMode(m);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv) eng.setVoiceCycleMode(vv, m);
+    }
     for (int i = 0; i < 16; ++i) {
         eng.pe.melodyRandom[i]=rng.nextFloat(); eng.pe.octaveRandom[i]=rng.nextFloat();
         eng.pe.qmixRandom[i]=rng.nextFloat();   eng.pe.rhythmRandom[i]=rng.nextFloat();
