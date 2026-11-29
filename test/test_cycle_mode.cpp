@@ -33,7 +33,7 @@ int main() {
         Cycle eff = resolveCycle(CycleMode::Phrase, 16, 0, authored);
         CHECK(eff.L == 16, "Phrase L follows the transport length (16), not the cap");
         CHECK(eff.O == 0,  "Phrase O == the transport offset (0 here)");
-        CHECK(eff.R == 0,  "Phrase R is LOCKED at 0 (R belongs to the lane-sync anchor)");
+        CHECK(eff.R == 5,  "Phrase R = the AUTHORED rotation (FREED 2026-11-29b): the user's phase survives Phrase");
         for (int s = 0; s < 16; ++s)
             CHECK(readIndex(s, eff.L, eff.R) == readIndex(s + 16, eff.L, eff.R),
                   "16-step pattern repeats every lap");

@@ -33,13 +33,13 @@ int main() {
     });
 
     // T2 — Phrase: the window follows the transport (L=len, O=0, R=offset); authored IGNORED.
-    TEST("Phrase: Macro-row window follows the transport (16,0,0), authored (24,3,5) ignored", {
+    TEST("Phrase: Macro row follows the transport geometry (L,O); authored R survives (FREED)", {
         E e; e.reset();
         e.updateWindow(16.f, 0.f, false, 0.f, 0.f, false);
         e.macroVoiceLor_[E::LOR_LEN] = 24; e.macroVoiceLor_[E::LOR_OFF] = 3; e.macroVoiceLor_[E::LOR_ROT] = 5;
         e.setMacroCyclePhrase(true);
         int L, O, R; E::LaneDir d; e.effectiveMacroRowLor(L, O, R, d);
-        EXPECT(L == 16 && O == 0 && R == 0);
+        EXPECT(L == 16 && O == 0 && R == 5);   // L/O from transport; R = authored 5 (freed 2026-11-29b)
     });
 
     // T3 — Phrase: the voice ROTATION follows the transport OFFSET (Rodney's rule).
@@ -69,7 +69,7 @@ int main() {
         e.macroVoiceLor_[E::LOR_LEN] = 24; e.macroVoiceLor_[E::LOR_OFF] = 6; e.macroVoiceLor_[E::LOR_ROT] = 7;
         e.setMacroCyclePhrase(true);                            // voice 0 delegates -> inherits Phrase
         int L, O, R; E::LaneDir d; e.effectiveVoiceLor(0, L, O, R, d);
-        EXPECT(L == 12 && O == 2 && R == 0);                    // follows transport, not authored (24,6,7)
+        EXPECT(L == 12 && O == 2 && R == 7);                    // L/O follow transport; authored R=7 survives (freed)
     });
 
     std::cout << std::string(50, '=') << "\n"

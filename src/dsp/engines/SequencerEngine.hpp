@@ -1159,8 +1159,12 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // window (resolveCycle is the one law) — O=0, R=transport offset, L=transport length. Direction
     // is untouched (Phrase locks only the window). Custom mode is a no-op (keep authored).
     inline void phraseWindow_(int& L, int& O, int& R) const {
+        // The incoming L/O/R are the row's AUTHORED (+CV) values. Phrase overrides L and O
+        // with the transport's; R passes through resolveCycle as the authored cycle so the
+        // user's phase survives (FREED 2026-11-29b) - which also means R CV modulation keeps
+        // working in Phrase mode.
         const auto c = redDot::cycle::resolveCycle(redDot::cycle::CycleMode::Phrase,
-                                                   cachedLength, cachedOffset, {});
+                                                   cachedLength, cachedOffset, {L, O, R});
         L = c.L; O = c.O; R = c.R;
     }
     // The effective mode for a voice row follows the same delegation as its L/O/R.

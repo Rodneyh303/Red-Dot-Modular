@@ -894,8 +894,10 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             // the overlay (kind 2 = cycle + overlay).
             // CC_PROMPT_UAS_CYCLE_PHRASE_MODE — the per-voice 3-way base mode (the East twin of the
             // Sands Macro selector; names: Rodney 2026-11-24).
-            //   Global:   this voice's window follows the GLOBAL phrase (O=0, R=transport offset,
-            //             L=transport length) — takes effect when the voice is Independent (East).
+            //   Global:   this voice's window follows the GLOBAL phrase (L=transport length,
+            //             O=transport offset; R stays the USER'S — freed 2026-11-29b, it sets the
+            //             voice's phase and where the lanes sync) — takes effect when the voice
+            //             is Independent (East).
             //   Cycle:    the read cycles within this voice's own authored LOR window.
             //   Absolute: full-phrase read / abs1 (mask kind 1).
             // Global and Cycle share the mask kind (0, or 2 when painted) and differ ONLY by the

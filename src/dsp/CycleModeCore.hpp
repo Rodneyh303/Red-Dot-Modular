@@ -8,8 +8,11 @@
 //
 // THE LAW (pure, so it is proven here once and the engine just CALLS it):
 //   Cycle::Phrase (DEFAULT) — the voice cycle is LOCKED to the global phrase. The user can
-//     set NONE of L/O/R: L = the transport pattern length (live), O = the transport OFFSET
-//     1:1, R = 0 (locked). The defining property is unchanged — at its first step the voice
+//     set L or O: L = the transport pattern length (live), O = the transport OFFSET 1:1.
+//     R is FREE (2026-11-29b): it is the user's phase/sync control - it rotates where in the
+//     cycle the phrase starts, and under rotation-anchored lanes it chooses WHERE the lanes
+//     sync to the voice (offset = R_lane - R_voice). Defaults 0, which reproduces the locked
+//     behaviour exactly. The defining property is unchanged — at its first step the voice
 //     reads the cell at the global offset — but it is now carried by O, not R.
 //     (REVISED 2026-11-29, Rodney: "global transport should change what's read".) Two reasons
 //     the offset moved from R to O:
@@ -72,7 +75,10 @@ inline Cycle resolveCycle(CycleMode mode, int transportLen, int transportOff, co
     if (mode == CycleMode::Phrase) {
         out.L = clampLen(transportLen);          // follows the transport, live
         out.O = normOff(transportOff);            // the transport offset SLIDES the window, 1:1
-        out.R = 0;                                // locked (R belongs to the lane-sync anchor)
+        out.R = normRot(authored.R, out.L);       // FREED (2026-11-29b, Rodney): R is the USER'S
+                                                  // phase/sync control even in Phrase - the
+                                                  // transport owns the geometry (L, O), the user
+                                                  // owns the phase. Defaults 0 = old behaviour.
     } else {
         out.L = clampLen(authored.L);
         out.O = authored.O;
