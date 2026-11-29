@@ -202,10 +202,53 @@ Routing, not new machinery:
 Untouched: the rotation-sync law itself, the commit-at-rotation law, the three base modes, and
 every value path (spread, warp, modulation) that already resolves per lane at the control tier.
 
+## 7.1 Where the row state lives (noted 2026-11-29f, not to do now)
+
+Rodney: "we can and should move macro voice code to be associated with macro module … and not
+wastefully running and persisting work when macro is not even attached, not to do now but to
+note. then we can clean up the UI (meaningless context menu options when macro is not even
+attached)."
+
+**What is true today.** Both voice rows live in the Monsoon module, not in the expanders.
+`Monsoon.cpp:1986` pushes `editor.voiceLorMacro` / `voiceLorMacroDir` **and**
+`editor.voiceLorEast` / `voiceLorEastDir` / `voiceLorLocalEast` in one call every control block,
+gated only on the LOR lock. Both are persisted by the host (`editorVoiceLorMacro`,
+`editorVoiceLorEast`). So East is in the same position as Macro — neither is gated on its
+expander being present, and the push's own comment says so: "Runs here … so the authoring works
+with or without any expander attached."
+
+The lane-level halves differ, which is where the confusion came from: Macro's global **lane**
+LOR and spread are published by `publishGlobalProduce_`, which opens `if (!macroVis) return;`.
+So with no Macro panel attached, Macro's *voice range* still drives delegated voices while
+Macro's *lane* values do not reach the engine at all. That is why the per-lane ownership icons
+show the padlock (they read `macroVis && !eastOwnsLane(lane)`) while the voice-range and
+base-mode menu entries are offered freely. Both halves of the UI are honest about different
+rows; nothing says they are different rows.
+
+**Not a straight win, so it needs deciding rather than just doing.**
+
+| Rows stay in the host (today) | Rows move to the expanders |
+|---|---|
+| Values survive detaching and re-attaching a panel, and can be pre-configured before the panel exists — a deliberate feature, see the "pre-configure East's values before claiming" alpha-dimming at StraitsEastSandsVisual.cpp:43. | Deleting a panel deletes its rows, which is what a user would expect, and no state exists for a module that is not there. |
+| One push per control block of a few small arrays — the CPU cost of the "waste" is negligible; the real cost is conceptual. | The menus can then be honest: no Macro attached means no Macro options, matching the padlocked lane icons. |
+| Patches carry rows for panels they do not have. | Adjacency in Rack breaks whenever modules are dragged, so rows would go unreachable (not lost) more often than users expect. |
+
+The UI cleanup is worth doing **either way**, and does not depend on moving the state: annotate
+or grey the Macro options when no Macro panel is attached, so a user cannot pick "Follow Macro
+(global range)" and then find the East range controls dead with nothing explaining why.
+
+A note on vocabulary, since it caused real confusion in this session: **"Macro" is a row in the
+host module; "the Macro panel" is an expander that edits it.** They are not the same thing, and
+the row outlives the panel. The same holds for East. Several puzzles in this doc dissolve once
+that distinction is held.
+
 ## 8. Open
 
 - **Unify the VAR/LEG delegation structure (§2.1).** Worth doing on its own merits, whatever is
   decided about the model here, and worth doing *first* if the model is built.
+- **Move the voice rows to their expanders, or decide not to (§7.1).** Noted, not scheduled.
+  The UI half of it - annotating or greying Macro options with no Macro panel attached - is
+  worth doing on its own and does not wait on the decision.
 - Voice-lane delegation's own semantics under §6 — still deliberately set aside.
 - Whether the mask (`maskLocalEast_`, per voice) should follow the same per-element principle.
 - Whether Macro should ever have a step advance of its own, which rule 5 would then carry.
