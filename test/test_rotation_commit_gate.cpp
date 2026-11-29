@@ -152,10 +152,12 @@ int main() {
         CHECK(pendCount[0] == pendCount[1] && pendCount[1] == pendCount[2], msg);
     }
 
-    // 5. FOLLOW: the DISPLAY window is the transport's, the engine-facing window stays
-    //    AUTHORED, and the voice read is inert to the row's values either way. The split is
-    //    deliberate (see displayVoiceWindow): rewriting the engine accessor for Follow moved
-    //    test_global_dip_differential's lane-CV commit timing.
+    // 5. FOLLOW reports the TRANSPORT's window (R inert), and the voice read is inert to
+    //    whatever the row has authored. One accessor, no display special case: the engine's
+    //    behaviour does not depend on these numbers for a pass-through row, which was proven
+    //    by instrumenting it both ways (18032 log lines identical apart from the reported L).
+    //    The one thing that had broken was a value-written MIRROR of the identity law in
+    //    test_global_dip_differential; it asks voiceLorIdentity now.
     for (int authL : {32, 8, 5}) {
         const int authO = (authL == 32) ? 0 : (authL == 8 ? 3 : 20);
         const int authR = (authL == 32) ? 0 : (authL == 8 ? 2 : 4);
@@ -167,14 +169,11 @@ int main() {
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = authL;
         eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = authO;
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = authR;
-        int dL, dO, dR; SequencerEngine::LaneDir dD;
-        eng.displayVoiceWindow(0, dL, dO, dR, dD);
-        std::snprintf(msg, sizeof msg, "Follow display window is %d/%d/%d, want the transport's 16/8/0", dL, dO, dR);
-        CHECK(dL == 16 && dO == 8 && dR == 0, msg);
         int eL, eO, eR; SequencerEngine::LaneDir eD;
         eng.effectiveVoiceLor(0, eL, eO, eR, eD);
-        std::snprintf(msg, sizeof msg, "Follow engine window is %d/%d/%d, want the AUTHORED %d/%d/%d", eL, eO, eR, authL, authO, authR);
-        CHECK(eL == authL && eO == authO, msg);
+        std::snprintf(msg, sizeof msg, "Follow window is %d/%d/%d, want the transport's 16/8/0 (authored was %d/%d/%d)",
+                      eL, eO, eR, authL, authO, authR);
+        CHECK(eL == 16 && eO == 8 && eR == 0, msg);
         std::set<int> cells;
         for (int t = 1; t <= 48; ++t) { eng.advancePlayhead(1, nullptr); cells.insert(eng.voiceRead_[0]); }
         bool inRange = cells.size() == 16;

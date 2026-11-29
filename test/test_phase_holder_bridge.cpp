@@ -102,7 +102,7 @@ int main() {
         {
             int L, O, R; LaneDir vd;
             eng.effectiveVoiceLor(0, L, O, R, vd);
-            const bool identity = (L == dotModular::kPatternLengthCap && O == 0 && R == 0 && vd == LaneDir::Forward);
+            const bool identity = eng.voiceLorIdentity(0);   // (2026-11-29d) ASK the engine: identity is the Follow MODE, not a set of values
             if (!identity) {   // the maintenance runs only on mapped rows
                 if (L < 1) L = 1;
                 const int per = SequencerEngine::walkPeriod(vd, L);

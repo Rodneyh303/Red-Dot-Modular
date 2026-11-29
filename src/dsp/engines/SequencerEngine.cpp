@@ -1137,9 +1137,16 @@ void SequencerEngine::tickHolders(int transportMotion, int signMotion, const int
         // the global length is a multiple of the walk period (the standard rigs),
         // re-anchoring at every live phrasePos==0 under a shorter or non-dividing
         // global — a dip leaves no residue.
-        int eL, eO, eR; LaneDir eD;
-        effectiveVoiceLor(v, eL, eO, eR, eD);
-        const bool vIdentityRow = (eL == kPatternLengthCap && eO == 0 && eR == 0 && eD == LaneDir::Forward);
+        // (THREE-WAY 2026-11-29d) this was a THIRD, INLINE copy of the identity test, written
+        // out in VALUES (eL == cap && eO == 0 && eR == 0 && Forward) instead of calling
+        // voiceLorIdentity. It agreed with the other two only while identity WAS those values.
+        // Once identity became the Follow MODE it stopped agreeing: a Follow row authored at
+        // anything other than cap/0/0 read as a "mapped row" here and advanced its frame phase,
+        // though it is a pass-through with no frame. That is what moved
+        // test_global_dip_differential's lane-CV commit timing when the Follow window was
+        // resolved to the transport's (eL became 16, so the cap compare failed) - the test was
+        // right and the duplicate was the bug. ONE definition now.
+        const bool vIdentityRow = voiceLorIdentity(v);
         const bool vLaneEdgeC1b = voiceFrameEdgeLive_(v);
         // (REMAINING BUGS 5) the TRUE frame edge is the lane sticky's reconnect
         // point — clear it on the same pass the commit runs, so the held-off pend

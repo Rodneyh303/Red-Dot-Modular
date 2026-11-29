@@ -94,9 +94,13 @@ inline Cycle resolveCycle(CycleMode mode, int transportLen, int transportOff, co
         // mode), and rewriting them here would change what display and tests read for no
         // gain. "Phrase with rotation zero, minus the per-lap re-anchor" describes the
         // BEHAVIOUR of a Follow row, not a rewrite of its stored window.
-        out.L = clampLen(authored.L);
-        out.O = authored.O;
-        out.R = normRot(authored.R, out.L);
+        // The transport IS the window: a Follow row reports what it reads, with R inert.
+        // What makes it Follow rather than Phrase is upstream - the engine takes the
+        // pass-through path for this mode, so the lanes hang off the raw tick and never
+        // re-anchor at the lap.
+        out.L = clampLen(transportLen);
+        out.O = normOff(transportOff);
+        out.R = 0;
     } else if (mode == CycleMode::Phrase) {
         out.L = clampLen(transportLen);          // follows the transport, live
         out.O = normOff(transportOff);            // the transport offset SLIDES the window, 1:1

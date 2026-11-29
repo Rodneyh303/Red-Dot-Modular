@@ -1988,7 +1988,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             // bug). The painted overlay renders on top via setRangeMask below (the
             // composed gate: the base AND the pattern).
             int L, O, R; SequencerEngine::LaneDir vd;
-            eng.displayVoiceWindow(v, L, O, R, vd);   // Follow draws the transport's window
+            eng.effectiveVoiceLor(v, L, O, R, vd);
             (void)vd;   // the direction CUE comes from the engine's walk-sign cache, not the row's setting
             const bool independent = (monsoon->getVoiceLorLocalEast(v) != 0.f);
             const auto vslot = dotModular::VoiceResolver::slot(v + 1);   // slot() is VOICE-NUMBER based

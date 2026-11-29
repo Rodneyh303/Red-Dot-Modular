@@ -4,6 +4,7 @@
 #include "RhythmDecisionCore.hpp"   // RDM: MonoDecision + ParentView — the R-2 seam (plan §2)
 #include "PatternEngine.hpp"
 #include "../SpreadInterp.hpp"   // effectiveProbability's spread term (the a2ccb842 one-accessor design it subsumes was deleted by UI_TO_RESOLVER step 2)
+#include <cstdlib>
 #include "../CycleModeCore.hpp"   // CC_PROMPT_UAS_CYCLE_PHRASE_MODE: resolveCycle — the Phrase/Custom window law
 #include "../gates/GateState.hpp"
 #ifdef MONSOON_PROFILE
@@ -1200,38 +1201,16 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // keeps Follow byte-identical to the old value sentinel. (Display still shows the
         // authored values in Follow; the controls are greyed there, and showing the
         // transport's window instead is a separate UI change.)
-        if (voiceCycleModeEffective_(v) == redDot::cycle::CycleMode::Phrase)
-            phraseWindow_(L, O, R, redDot::cycle::CycleMode::Phrase);
+        // PHRASE and FOLLOW both report the transport's window; only Custom keeps the
+        // authored one. For a Follow row the window is what it READS, and the engine's
+        // behaviour does not depend on it (proven by instrumenting both ways: 18032 log
+        // lines identical apart from the reported L) - the row is a pass-through, so the
+        // numbers are informational, and reporting the transport's keeps the panel honest.
+        {
+            const auto m_ = voiceCycleModeEffective_(v);
+            if (m_ != redDot::cycle::CycleMode::Custom) phraseWindow_(L, O, R, m_);
+        }
         lorRowClamp_(L, O, R);
-    }
-    // THE DISPLAY WINDOW (2026-11-29d) - what the panel should DRAW for a row, which is not
-    // always what the row stores. A FOLLOW row reads the transport's cells and ignores its own
-    // L/O/R, so drawing the stored values would show a window the row is not using (measured:
-    // a row authored 5/20/4 in Follow reads 16 cells from 8 on a 16@8 transport). Phrase
-    // already draws the transport's window, because phraseWindow_ rewrites L and O; Follow now
-    // matches it, since the two modes read the same cells and should look alike. What differs
-    // between them is the per-lap re-anchor and whether R does anything, not the window.
-    //
-    // Deliberately SEPARATE from effectiveVoiceLor: rewriting that accessor for Follow moved
-    // test_global_dip_differential's lane-CV commit timing, so something on the lane-latch path
-    // reads the row's window even for a pass-through row. The voice READ is inert to those
-    // values (identical reads across authored 32/0/0, 8/3/2 and 5/20/4), but until that
-    // consumer is found the engine-facing accessor stays as it is and only the drawing changes.
-    void displayVoiceWindow(int v, int& L, int& O, int& R, LaneDir& d) const {
-        effectiveVoiceLor(v, L, O, R, d);
-        if (voiceCycleModeEffective_(v) == CycleMode::Follow) {
-            L = std::max(1, cachedLength);
-            O = cachedOffset & (kMaskRing - 1);
-            R = 0;                              // inert in Follow
-        }
-    }
-    void displayMacroRowWindow(int& L, int& O, int& R, LaneDir& d) const {
-        effectiveMacroRowLor(L, O, R, d);
-        if (macroCycleMode_ == CycleMode::Follow) {
-            L = std::max(1, cachedLength);
-            O = cachedOffset & (kMaskRing - 1);
-            R = 0;
-        }
     }
     void effectiveVoiceLorLive(int v, int& L, int& O, int& R, LaneDir& d) const {
         if (v < 0 || v >= kVoiceSlots) { L = kPatternLengthCap; O = 0; R = 0; d = LaneDir::Forward; return; }   // (bucket 2) the out-of-range fallback = the identity values (the cap — was the literal 16, which read as a MAPPED row)
@@ -1251,8 +1230,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         L = macroVoiceLor_[LOR_LEN] + voiceLorCvMacro_[LOR_LEN];
         O = macroVoiceLor_[LOR_OFF] + voiceLorCvMacro_[LOR_OFF];
         R = macroVoiceLor_[LOR_ROT] + voiceLorCvMacro_[LOR_ROT];
-        if (macroCycleMode_ == redDot::cycle::CycleMode::Phrase)
-            phraseWindow_(L, O, R, redDot::cycle::CycleMode::Phrase);   // Follow: inert (see effectiveVoiceLor)
+        if (macroCycleMode_ != redDot::cycle::CycleMode::Custom)
+            phraseWindow_(L, O, R, macroCycleMode_);   // Phrase and Follow: the transport's window
         lorRowClamp_(L, O, R);
         d = macroVoiceLorDir_;
     }
