@@ -233,6 +233,14 @@ rows; nothing says they are different rows.
 | One push per control block of a few small arrays — the CPU cost of the "waste" is negligible; the real cost is conceptual. | The menus can then be honest: no Macro attached means no Macro options, matching the padlocked lane icons. |
 | Patches carry rows for panels they do not have. | Adjacency in Rack breaks whenever modules are dragged, so rows would go unreachable (not lost) more often than users expect. |
 
+**The refinement that settles it** (Rodney, same day): the two halves separate. Keep the editor
+state in the host, so pre-configuring before a panel exists still works, but do not run or push
+the Macro/East voice work when the panel is not attached - with Drift as the default nothing
+needs those rows in that state. That is why the default matters here and not only in §3:
+Drift needs nothing from the voice lane, Phrase needs rotation and direction, Custom needs
+L/O/R and direction, so **Drift is the only mode that is fully defined without a panel to see
+or edit the row with**. The product default moved to Drift on 2026-11-29f for that reason.
+
 The UI cleanup is worth doing **either way**, and does not depend on moving the state: annotate
 or grey the Macro options when no Macro panel is attached, so a user cannot pick "Follow Macro
 (global range)" and then find the East range controls dead with nothing explaining why.
