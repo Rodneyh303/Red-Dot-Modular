@@ -1258,9 +1258,16 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // continuous parameter space, so turning the rotation knob one notch changed the
     // KIND of row rather than its phase. Identity now also requires the global to
     // impose nothing, i.e. the row's window to COINCIDE with the transport's.
+    // (2026-11-29f - Rodney: "Drift (Follow) should behave the same in forward and reverse
+    // mode, only sync at reset.") NO DIRECTION TEST. The old `d == Forward` was a leftover
+    // from when identity was a value test and Forward was one of the magic values; carried
+    // across to the mode test it made a reverse Drift row fall through to the frame path and
+    // RE-ANCHOR every lap, so Drift silently stopped drifting in reverse. A Drift row has no
+    // cycle of its own, so its direction is as inert as its L/O/R: the voice follows the
+    // transport, including the transport's direction. Measured before the change: forward
+    // free-ran, the other three re-anchored, and all four ignored the row's L/O/R.
     bool voiceLorIdentity(int v) const {
-        int L, O, R; LaneDir d; effectiveVoiceLor(v, L, O, R, d);
-        return voiceCycleModeEffective_(v) == CycleMode::Follow && d == LaneDir::Forward;
+        return voiceCycleModeEffective_(v) == CycleMode::Follow;
     }
     // (CC_FIX_MACRO_LANE_SEED Part 2) the MACRO ROW's own identity test —
     // voiceLorIdentity's twin reading the shared row DIRECTLY (the Macro lanes and
@@ -1269,8 +1276,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // (C0) now reads through effectiveMacroRowLor — the same four compares on the
     // accessor's outputs, bit-identical.
     bool macroRowIdentity() const {
-        int L, O, R; LaneDir d; effectiveMacroRowLor(L, O, R, d);
-        return macroCycleMode_ == CycleMode::Follow && d == LaneDir::Forward;
+        return macroCycleMode_ == CycleMode::Follow;   // no direction test - see voiceLorIdentity
     }
     // Store accessors (the manager/UI author these; tests author them rack-free).
     // dotModular::VoiceSlot spelled out: the VoiceSlot alias is declared further below.

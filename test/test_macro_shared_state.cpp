@@ -195,7 +195,10 @@ int main() {
         // (THREE-WAY 2026-11-29d) the pin is RE-AIMED: there is no value sentinel left to
         // spell, because identity is the MODE. So assert the mode test is what decides, and
         // that NEITHER the literal-16 nor the cap-value identity test has come back.
-        ok = ok && hpp.find("CycleMode::Follow && d == LaneDir::Forward") != std::string::npos;
+        // (2026-11-29f) the direction test is GONE too: a Drift row ignores the voice lane
+        // entirely, direction included, so identity is the mode and nothing else.
+        ok = ok && hpp.find("voiceCycleModeEffective_(v) == CycleMode::Follow;") != std::string::npos;
+        ok = ok && hpp.find("CycleMode::Follow && d == LaneDir::Forward") == std::string::npos;
         ok = ok && hpp.find("L == 16 && O == 0 && R == 0") == std::string::npos;   // the identity literal is gone
         ok = ok && hpp.find("L == kPatternLengthCap && O == 0 && R == 0") == std::string::npos;   // and so is the cap-value sentinel
         // the pass-through checks keep the DEFAULT-PATTERN arm VERBATIM (the RAW-TICK

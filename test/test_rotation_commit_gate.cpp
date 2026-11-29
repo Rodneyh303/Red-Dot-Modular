@@ -22,6 +22,7 @@
 // Compile: see test/run_all.sh ("test_rotation_commit_gate").
 #include <cstdio>
 #include <set>
+#include <vector>
 #include "engines/SequencerEngine.hpp"
 #include "VoiceResolver.hpp"
 
@@ -255,6 +256,57 @@ int main() {
         CHECK(eng.voiceCycleMode(VD) == SequencerEngine::CycleMode::Follow, msg);
         std::snprintf(msg, sizeof msg, "the East-owned voice was dragged into Drift");
         CHECK(eng.voiceCycleMode(VE) == SequencerEngine::CycleMode::Custom, msg);
+    }
+
+    // 8. DRIFT IGNORES THE VOICE LANE ENTIRELY (Rodney 2026-11-29f: "Drift (Follow) should
+    //    behave the same in forward and reverse mode, only sync at reset"). All four
+    //    directions and any authored L/O/R give the SAME lane stream and the SAME voice
+    //    reads. Before the fix, voiceLorIdentity required Forward, so the other three
+    //    directions fell through to the frame path and re-anchored every lap.
+    {
+        const int STRAND = dotModular::STRAND_RHYTHM;
+        const SequencerEngine::LaneDir DIRS[4] = {
+            SequencerEngine::LaneDir::Forward,  SequencerEngine::LaneDir::Reverse,
+            SequencerEngine::LaneDir::Pendulum, SequencerEngine::LaneDir::PingPong };
+        const char* DN4[4] = { "Forward", "Reverse", "Pendulum", "PingPong" };
+        const int rows[2][3] = { {32, 0, 0}, {5, 20, 4} };   // identity-looking, and garbage
+        std::vector<int> refLane, refRead;
+        for (int di = 0; di < 4; ++di)
+        for (int ri = 0; ri < 2; ++ri) {
+            SequencerEngine eng; eng.reset();
+            eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+            for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+                eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
+            eng.updateWindow(16.f, 0.f, false, 0.f, 0.f, false);
+            eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = rows[ri][0];
+            eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = rows[ri][1];
+            eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = rows[ri][2];
+            eng.macroVoiceLorDirRef() = DIRS[di];
+            eng.lorRef(STRAND, SequencerEngine::LOR_LEN) = 7;
+            eng.lorRef(STRAND, SequencerEngine::LOR_OFF) = 0;
+            eng.lorRef(STRAND, SequencerEngine::LOR_ROT) = 0;
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d is not an identity row",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
+            CHECK(eng.voiceLorIdentity(0), msg);
+            std::vector<int> lane, read;
+            bool freeRun = true;
+            for (int t = 1; t <= 48; ++t) {
+                eng.advancePlayhead(1, nullptr);
+                lane.push_back(eng.laneTick_[STRAND]);
+                read.push_back(eng.voiceRead_[0]);
+                freeRun = freeRun && (eng.laneTick_[STRAND] == (t - 1) % 7);
+            }
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: the len-7 lane did not free-run",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
+            CHECK(freeRun, msg);
+            if (refLane.empty()) { refLane = lane; refRead = read; }
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: lane stream differs from Forward's",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
+            CHECK(lane == refLane, msg);
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: voice reads differ from Forward's",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
+            CHECK(read == refRead, msg);
+        }
     }
 
     std::printf(g_fail ? "RESULT: %d FAILURE(S)\n" : "RESULT: PASS\n", g_fail);
