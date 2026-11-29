@@ -35,12 +35,39 @@ Three things were established on the way, each worth keeping:
 |---|---|---|
 | `voiceLorLocalEast_[v]` | per voice | engine — the voice LOR row, and (new) the base mode |
 | `maskLocalEast_[v]` | per voice | engine — the output mask |
-| `varlegLocalEast_[v][lane]` | per voice **and lane** (VAR, LEG) | engine |
+| `varlegLocalEast_[v][lane]` | per voice **and lane**, but only 2 lanes (VAR, LEG) | engine — see §2.1, it is not an instance of the general case |
 | `ownerIsEast(v, lane)` | per voice **and lane** (all 7) | editor state, resolved at the control tier |
 
-Per-lane delegation is therefore not a new idea: VAR and LEG already carry it inside the engine,
-and `ownerIsEast` already carries it for every lane at the control tier. What per-lane
-delegation does *not* carry today is time.
+The general case is `ownerIsEast(v, lane)`: all seven lanes, delegating to Macro, resolved at
+the control tier into the per-voice value stores. Position always comes from the voice. What
+per-lane delegation does *not* carry today is time.
+
+### 2.1 The VAR/LEG residue — unify the structure
+
+`varlegLocalEast_[v][2]` looks at first like a precedent for per-lane delegation inside the
+engine. It is not. It is a residue of VAR and LEG being added to delegation later
+(EAST_EXTRA_LANES §4d), and it differs from the general case in three ways:
+
+- **Shape.** Two lanes with their own array, where all seven lanes are delegable.
+- **Target.** It delegates to **mono / V1**, not to Macro. So the codebase currently has two
+  different delegation targets with no shared vocabulary.
+- **What it delegates.** Not values — **position**. `varlegDelegated` gates early returns that
+  hand back mono's lane step outright:
+
+  ```cpp
+  if (varlegDelegated(bank, 0)) return getVariationStep();   // MONO's variation step
+  if (varlegDelegated(bank, 1)) return getLegatoStep();      // MONO's legato step
+  ```
+
+  That is the very thing the general case does *not* do, and the thing this doc is about.
+
+**Note to act on, independent of anything else here:** unify these into one per-(voice, lane)
+delegation structure covering all seven lanes, with the target named explicitly rather than
+implied by which array it lives in. Two benefits beyond tidiness. VAR and LEG stop being
+special, so a reader stops inferring a general rule from them — which is exactly the mistake
+made while writing this doc, citing VAR/LEG as the precedent when it is the leftover. And if the
+model in §3 is ever built, position-routing has one home instead of landing beside an older
+mechanism that already routes position for two lanes to a different row.
 
 ---
 
@@ -108,7 +135,8 @@ correct, visibly different.
 | "Delegated to Macro" regains its old meaning: plays like Macro, identical on both panels. | Two modulation cadences inside one voice — a delegated lane latches at Macro's edge, its sibling at the voice's. Likely to read as a timing fault before it reads as a feature. |
 | Degenerates correctly: no East attached, everything Macro's, one frame. | A voice's note stream and some of its lanes can sit in different modes (Drift voice, Phrase-delegated lanes). Expressible, but hard to explain. |
 | The Macro panel stops contradicting the engine — the display already routes by owner. | Needs a macro-side lane anchor path again. The retirement removed the parallel *tracker*; `macroFrameT0_` (hpp:497) survives, so this is routing rather than rebuilding. |
-| Per-lane granularity already exists (`ownerIsEast`, `varlegLocalEast_`), so the concept is not new to the codebase. | Three things must be routed per lane instead of per voice: the frame value, the identity test, and the commit gate. All three are currently per voice by construction. |
+| Per-lane granularity already exists at the editor level (`ownerIsEast(v, lane)`, all seven lanes), so the user-facing concept is not new. | Three things must be routed per lane instead of per voice: the frame value, the identity test, and the commit gate. All three are currently per voice by construction. |
+| | It would land beside the VAR/LEG mechanism (§2.1), which already routes position for two lanes to a different target. Unify that first or the engine ends up with two position-delegation systems. |
 | Each lane becomes independently reasonable: look at its owner and you know everything about it. | More independent timing sources means more ways for a patch to sound wrong without an obvious cause. |
 
 ---
@@ -155,6 +183,10 @@ every value path (spread, warp, modulation) that already resolves per lane at th
 
 ## 8. Open
 
+- **Unify the VAR/LEG delegation structure (§2.1).** Worth doing on its own merits, whatever is
+  decided about the model here, and worth doing *first* if the model is built.
 - Voice-lane delegation's own semantics under §6 — still deliberately set aside.
 - Whether the mask (`maskLocalEast_`, per voice) should follow the same per-element principle.
 - Whether Macro should ever have a step advance of its own, which rule 5 would then carry.
+- Whether delegation-to-mono (VAR/LEG's target) should survive the unification at all, or
+  collapse into delegation-to-Macro with mono treated as an ordinary voice.
