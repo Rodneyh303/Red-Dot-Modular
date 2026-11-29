@@ -183,7 +183,21 @@ the whole voice Macro-timed; what stays per-voice is the *values* of its East-ow
 | Macro | Macro | Macro's | Macro's |
 
 Only row 2 produces two times inside one voice. Rows 3 and 4 are uniformly Macro-timed, row 1
-uniformly voice-timed.
+uniformly voice-timed. Rows 3 and 4 also need no display work: East draws a voice from its
+EFFECTIVE voice row, which under delegation already returns Macro's values, so a delegated
+voice is drawn on Macro's window on both panels today. Row 2 is the only one the display has
+to change for.
+
+**"Macro-timed" means Macro's window law, not an identical position to Macro.** A delegated
+voice's frame is Macro's L/O/R/direction/mode evaluated at *that voice's* clock, and the voice's
+clock carries its own `advanceOffset_[v]`. So a voice that has stepped independently keeps that
+step even while delegated: its read and its East-owned lanes sit at Macro's window offset by its
+own advance, while a Macro-owned lane in the same voice sits in Macro's frame proper (Macro's
+advance, which is zero) - the rule 5 consequence, seen from the other side. Latent rather than
+live today: the per-voice advance plumbing ships locked with every offset at 0
+(`advanceOffset_[0] == 0` by the mono-slot invariant, and the decision loops are gated off), so
+a delegated voice's frame is currently identical to Macro's. Worth stating because the plumbing
+exists and the distinction would appear the day it is unlocked.
 
 ### 6.2 What it buys that nothing else does
 
