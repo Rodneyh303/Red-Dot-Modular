@@ -221,6 +221,42 @@ int main() {
         }
     }
 
+    // 7. MODE DELEGATION (Rodney's ruling 2026-11-29e): "we need to be able to drive Macro
+    //    with its own choices and east with its own choices for the modes as we can for LOR
+    //    and spread and warp ... mode should delegate with LOR ... macro should mean
+    //    everything macro including macros own mode choice - which for macro is common to
+    //    all voices." So: the mode rides voiceLorLocalEast_, exactly as the LOR row does;
+    //    setting Macro's mode never writes a voice's own; a delegated voice follows Macro and
+    //    an East-owned voice does not. (The Macro base-mode MENU used to write every voice's
+    //    mode, destroying the East choices - that was the bug. The menu is Rack-only, so what
+    //    is pinned here is the delegation law the menu now relies on.)
+    {
+        SequencerEngine eng; eng.reset();
+        const int VD = 2, VE = 3;                       // VD delegates, VE owns its row
+        eng.setVoiceLorLocalEast(dotModular::VoiceResolver::slot(VD + 1), false);
+        eng.setVoiceLorLocalEast(dotModular::VoiceResolver::slot(VE + 1), true);
+        // both voices privately choose Custom
+        eng.setVoiceCycleMode(VD, SequencerEngine::CycleMode::Custom);
+        eng.setVoiceCycleMode(VE, SequencerEngine::CycleMode::Custom);
+        // Macro moves to Phrase. It must NOT touch either voice's stored choice.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Phrase);
+        std::snprintf(msg, sizeof msg, "Macro's mode overwrote the delegated voice's stored mode");
+        CHECK(eng.voiceCycleModeRaw(VD) == SequencerEngine::CycleMode::Custom, msg);
+        std::snprintf(msg, sizeof msg, "Macro's mode overwrote the East-owned voice's stored mode");
+        CHECK(eng.voiceCycleModeRaw(VE) == SequencerEngine::CycleMode::Custom, msg);
+        // the EFFECTIVE mode delegates with the LOR row
+        std::snprintf(msg, sizeof msg, "the delegated voice does not follow Macro's mode");
+        CHECK(eng.voiceCycleMode(VD) == SequencerEngine::CycleMode::Phrase, msg);
+        std::snprintf(msg, sizeof msg, "the East-owned voice was dragged to Macro's mode");
+        CHECK(eng.voiceCycleMode(VE) == SequencerEngine::CycleMode::Custom, msg);
+        // Macro in Drift reaches the delegated voice and not the owning one
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        std::snprintf(msg, sizeof msg, "the delegated voice does not follow Macro into Drift");
+        CHECK(eng.voiceCycleMode(VD) == SequencerEngine::CycleMode::Follow, msg);
+        std::snprintf(msg, sizeof msg, "the East-owned voice was dragged into Drift");
+        CHECK(eng.voiceCycleMode(VE) == SequencerEngine::CycleMode::Custom, msg);
+    }
+
     std::printf(g_fail ? "RESULT: %d FAILURE(S)\n" : "RESULT: PASS\n", g_fail);
     return g_fail ? 1 : 0;
 }

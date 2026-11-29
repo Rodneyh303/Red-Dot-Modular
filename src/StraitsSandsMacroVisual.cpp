@@ -658,9 +658,15 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                     auto cycleKind = [m]() -> float {
                         return (m->getMaskMacroPatternBits() == dotModular::kMaskLenMask) ? 0.f : 2.f;
                     };
+                    // (2026-11-29e, Rodney's ruling) MACRO SETS ONLY MACRO. This used to write
+                    // every voice's mode as well, which silently destroyed the per-voice East
+                    // choices - the same bug as a Macro LOR edit stomping East's rows would be.
+                    // Macro's mode now reaches the voices that DELEGATE to it, through
+                    // voiceCycleModeEffective_ (voiceLorLocalEast_ ? the voice's : Macro's), so
+                    // "Macro means everything Macro, common to all voices" still holds for the
+                    // delegated ones, and an East-owned voice keeps its own.
                     auto setAll = [m](SequencerEngine::CycleMode mode, float kind) {
                         m->engine.setMacroCycleMode(mode);
-                        for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v) m->engine.setVoiceCycleMode(v, mode);
                         const float oldK = m->getMaskMacroKind();
                         if (oldK != kind) {
                             m->setMaskMacroKind(kind);
