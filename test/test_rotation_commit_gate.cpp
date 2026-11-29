@@ -183,6 +183,44 @@ int main() {
         CHECK(inRange, msg);
     }
 
+    // 6. THE SLIDE FOLLOWS THE OWNING VOICE, not the global Macro row (Rodney: "macro and
+    //    east can follow different modes"). A lane hangs off its voice's frame, so the voice's
+    //    mode decides whether its window slides with the transport offset. Keyed on the Macro
+    //    mode this was wrong in BOTH directions, which is what this pins.
+    {
+        const int STRAND = dotModular::STRAND_RHYTHM;
+        // (a) Macro in Custom, the MONO voice East-owned and in Phrase -> the slide applies.
+        {
+            SequencerEngine eng; eng.reset();
+            eng.setMacroCycleMode(SequencerEngine::CycleMode::Custom);
+            eng.setVoiceLorLocalEast(dotModular::kMonoVoiceSlot, true);
+            eng.setVoiceCycleMode(dotModular::kMonoVoiceSlot.v, SequencerEngine::CycleMode::Phrase);
+            eng.updateWindow(16.f, 0.f, false, 8.f, 0.f, false);
+            eng.lorRef(STRAND, SequencerEngine::LOR_LEN) = 8;
+            eng.lorRef(STRAND, SequencerEngine::LOR_OFF) = 2;
+            eng.lorRef(STRAND, SequencerEngine::LOR_ROT) = 0;
+            int l, o, r; SequencerEngine::LaneDir d;
+            eng.effectiveMonoLaneLor(STRAND, l, o, r, d);
+            std::snprintf(msg, sizeof msg, "voice Phrase under a Custom Macro: lane O is %d, want 2+8=10 (the slide must apply)", o);
+            CHECK(o == 10, msg);
+        }
+        // (b) Macro in Phrase, the MONO voice East-owned and in Custom -> no slide.
+        {
+            SequencerEngine eng; eng.reset();
+            eng.setMacroCycleMode(SequencerEngine::CycleMode::Phrase);
+            eng.setVoiceLorLocalEast(dotModular::kMonoVoiceSlot, true);
+            eng.setVoiceCycleMode(dotModular::kMonoVoiceSlot.v, SequencerEngine::CycleMode::Custom);
+            eng.updateWindow(16.f, 0.f, false, 8.f, 0.f, false);
+            eng.lorRef(STRAND, SequencerEngine::LOR_LEN) = 8;
+            eng.lorRef(STRAND, SequencerEngine::LOR_OFF) = 2;
+            eng.lorRef(STRAND, SequencerEngine::LOR_ROT) = 0;
+            int l, o, r; SequencerEngine::LaneDir d;
+            eng.effectiveMonoLaneLor(STRAND, l, o, r, d);
+            std::snprintf(msg, sizeof msg, "voice Custom under a Phrase Macro: lane O is %d, want the authored 2 (no slide)", o);
+            CHECK(o == 2, msg);
+        }
+    }
+
     std::printf(g_fail ? "RESULT: %d FAILURE(S)\n" : "RESULT: PASS\n", g_fail);
     return g_fail ? 1 : 0;
 }

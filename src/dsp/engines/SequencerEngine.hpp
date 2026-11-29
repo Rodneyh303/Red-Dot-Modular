@@ -1478,8 +1478,14 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // v1 governor: the GLOBAL macro Phrase flag (the product default; Monsoon.cpp opts in at
     // construction). A per-voice refinement (follow voicePhraseEffective_ of the driving voice,
     // for localEast rows opted back to Custom) is a noted follow-up, not built yet.
-    int laneFrameSlide() const {
-        if (macroCycleMode_ != redDot::cycle::CycleMode::Phrase) return 0;   // Phrase only
+    // (PER-VOICE 2026-11-29e - Rodney: "macro and east can follow different modes") the slide
+    // follows the OWNING VOICE's mode, not the global Macro one. A lane hangs off its voice's
+    // frame, so the voice's mode decides its anchoring; lane LOR ownership (Macro row vs the
+    // voice's own store) decides the window VALUES and nothing else. Keyed on the Macro mode
+    // this was wrong both ways: an East-owned voice in Phrase under a Custom Macro got no
+    // slide, and a voice in Custom under a Phrase Macro got a slide it should not have.
+    int laneFrameSlide(int voice) const {
+        if (voiceCycleModeEffective_(voice) != redDot::cycle::CycleMode::Phrase) return 0;
         int m = cachedOffset % kMaskRing; if (m < 0) m += kMaskRing;
         return m;
     }
@@ -1489,7 +1495,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         O = lor(s, LOR_OFF) + laneLorCv_[0][s][LOR_OFF];
         R = lor(s, LOR_ROT) + laneLorCv_[0][s][LOR_ROT];
         lorRowClamp_(L, O, R);
-        O = (O + laneFrameSlide()) & (kMaskRing - 1);   // Phrase: the frame slide (0 in Custom)
+        O = (O + laneFrameSlide(dotModular::kMonoVoiceSlot.v)) & (kMaskRing - 1);   // Phrase: the frame slide
         d = (strand >= 0 && strand < dotModular::NUM_STRANDS) ? laneDir_[strand] : LaneDir::Forward;
     }
     void effectiveMonoLaneLorLive(int strand, int& L, int& O, int& R, LaneDir& d) const {
@@ -1510,7 +1516,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         O = polyLOR(bank, LaneId{el}, LOR_OFF) + laneLorCv_[vv][el][LOR_OFF];
         R = polyLOR(bank, LaneId{el}, LOR_ROT) + laneLorCv_[vv][el][LOR_ROT];
         lorRowClamp_(L, O, R);
-        O = (O + laneFrameSlide()) & (kMaskRing - 1);   // Phrase: the frame slide (0 in Custom)
+        O = (O + laneFrameSlide(bank.v)) & (kMaskRing - 1);   // Phrase: the frame slide
         d = (bank.v >= 0 && bank.v < kVoiceSlots && el >= 0 && el < dotModular::NUM_STRANDS)
             ? laneDirV_[bank.v][el] : LaneDir::Forward;
     }
@@ -1536,7 +1542,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         O = polyLOR(bank, LaneId{el}, LOR_OFF) + laneLorCvPend_[vv][el][LOR_OFF];
         R = polyLOR(bank, LaneId{el}, LOR_ROT) + laneLorCvPend_[vv][el][LOR_ROT];
         lorRowClamp_(L, O, R);
-        O = (O + laneFrameSlide()) & (kMaskRing - 1);   // preview rides the same frame
+        O = (O + laneFrameSlide(bank.v)) & (kMaskRing - 1);   // preview rides the same frame
         d = (bank.v >= 0 && bank.v < kVoiceSlots && el >= 0 && el < dotModular::NUM_STRANDS)
             ? laneDirV_[bank.v][el] : LaneDir::Forward;
     }
@@ -1546,7 +1552,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         O = lor(s, LOR_OFF) + laneLorCvPend_[0][s][LOR_OFF];
         R = lor(s, LOR_ROT) + laneLorCvPend_[0][s][LOR_ROT];
         lorRowClamp_(L, O, R);
-        O = (O + laneFrameSlide()) & (kMaskRing - 1);   // preview rides the same frame
+        O = (O + laneFrameSlide(dotModular::kMonoVoiceSlot.v)) & (kMaskRing - 1);   // preview rides the same frame
         d = (strand >= 0 && strand < dotModular::NUM_STRANDS) ? laneDir_[strand] : LaneDir::Forward;
     }
     void effectiveVoicePreview(int v, int& L, int& O, int& R, LaneDir& d) const {

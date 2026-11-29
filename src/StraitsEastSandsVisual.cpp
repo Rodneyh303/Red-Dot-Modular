@@ -1799,7 +1799,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 int mLen = monsoon->engine.strandLen(l);
                 // (PHRASE FRAME SLIDE) draw the window where it is READ: the authored O plus the
                 // Phrase-mode frame slide (0 in Custom), matching the effective resolvers.
-                int mOff = (monsoon->engine.strandOff(l) + monsoon->engine.laneFrameSlide()) & 31;
+                int mOff = (monsoon->engine.strandOff(l) + monsoon->engine.laneFrameSlide(dotModular::kMonoVoiceSlot.v)) & 31;
                 int mRot = monsoon->engine.strandRot(l);
                 visualEditor->currentState.lanes[l].setDisplayLOR(std::max(1,mLen), mOff, mRot);
                 int ph1130 = eng.started() ? eng.laneTick_[l] : -1;
