@@ -162,13 +162,93 @@ correct, visibly different.
 
 ---
 
-## 6. Putting voice-lane delegation back
+## 6. Voice-lane delegation — what it means and what it buys
 
-| For | Against |
-|---|---|
-| The voice's own read needs an owner too. Without it every voice must author its own window and mode, so "all voices share one cycle" — presumably a common setup — becomes impossible. | Two ownership levels multiply the configurations: per voice × per lane, and the base mode rides the voice level. The confusing cases are exactly the mixed ones. |
-| One gesture makes a whole voice follow Macro, instead of setting eight things. | The UI has to express two different ownership ideas at once, and today it does not say which lanes are inert for a delegated voice. |
-| It already exists and is persisted; removing it breaks saved patches. | It is what made the base mode's delegation ambiguous in the first place (this session's bug). |
+**Ruled 2026-11-30 (Rodney).** Voice-lane delegation stays: an East voice's voice lane may
+follow Macro. There are **no voice-to-voice references** — Macro is the only shared frame. And
+the mixed case (§6.3) is a configuration to support, not to discourage.
+
+### 6.1 What it means
+
+The voice's own read — its note stream — uses Macro's voice lane: window, rotation, direction
+and base mode, instead of its own. Because an East-owned lane walks *its voice's* frame, and
+that frame is now Macro's, the voice's own lanes come along. So delegating the voice lane makes
+the whole voice Macro-timed; what stays per-voice is the *values* of its East-owned lanes.
+
+| Voice lane | Lane | Time it walks | Values it uses |
+|---|---|---|---|
+| East's own | East | the voice's | East's |
+| East's own | Macro | **Macro's** | Macro's |
+| Macro | East | Macro's | **East's** |
+| Macro | Macro | Macro's | Macro's |
+
+Only row 2 produces two times inside one voice. Rows 3 and 4 are uniformly Macro-timed, row 1
+uniformly voice-timed.
+
+### 6.2 What it buys that nothing else does
+
+Two things, and neither is reachable through lane delegation:
+
+1. **A shared authored cycle.** A 12-step window at offset 5, rotated 3, reversed, across every
+   voice. Phrase only shares the *transport's* window (L and O from the transport, R and
+   direction per voice), and Custom is per-voice, so without voice-lane delegation that row
+   would be authored sixteen times and modulated in sixteen places.
+2. **Macro's timing with East's content** — row 3. Every voice rhythmically locked while each
+   keeps its own LOR, spread, warp, modulation and sends. Delegating the lanes instead would
+   bring Macro's values along with Macro's time, so this configuration would be unreachable.
+   This is the ensemble case, and it is probably the most used of the four.
+
+### 6.3 The confusing one: East voice lane, Macro-delegated lane (row 2)
+
+Rodney: "what does get confusing is east owned voice lane with macro delegated probability lane
+… both are macro LOR but one is macro timing and one east timing. since the probability lane is
+delegated it would be the macro version of the visual display that the engine gets."
+
+That is the row to get right in the UI, and building §3 **inverts which panel is wrong**:
+
+| | Today | Under §3 |
+|---|---|---|
+| What the engine plays | Macro's values on the **voice's** frame | Macro's values on **Macro's** frame |
+| Macro panel shows | Macro's values on Macro's frame — *wrong* | Macro's values on Macro's frame — *right* |
+| East panel shows | Macro's values on the voice's frame — *right* | Macro's values on the voice's frame — *wrong* |
+
+So the fix is not only in the engine. Once a delegated lane walks Macro's frame, the East panel
+must draw that lane on Macro's frame too, or mark it as not being in this voice's time. Each
+panel is honest today about a different row; afterwards they must both be honest about the
+owner.
+
+Supporting row 2 buys something the other rows cannot: the ensemble axis works **inside** a
+voice. A voice whose REST lane is Macro-timed while its MELODY lane runs on its own frame has
+its rhythm locked to the ensemble and its pitch content drifting against it.
+
+### 6.4 Timing as an ensemble axis
+
+Rodney's framing. Before the voice lane, voices were connected by *content* — correlation
+structure and intensity, warp, spread — and time was common to all of them. Time is now
+independently assignable, so the two compose:
+
+| | same content | different content |
+|---|---|---|
+| **same time** | unison | correlated voices with individual probability fields — the classic ensemble (row 3) |
+| **different time** | canon and phasing — the same material entering at different points | full independence |
+
+What is shared, and by which mechanism:
+
+- **Probabilities** — correlated voice to voice at lane level (correlation structure and intensity).
+- **Timing** — only through Macro delegation. Not voice to voice.
+- **Modulation** — through sends.
+- **Possible addition**: voice-lane modulation added to sends, so voice-lane values could be
+  shared that way too. Not designed; noted.
+
+### 6.5 Why no voice-to-voice references
+
+A voice pointing at another voice is a pointer with fifteen possible values rather than a
+boolean, and the targets may themselves be pointing elsewhere. Chains and cycles become possible
+(V5 follows V2 follows V5), so there would have to be detection and a defined behaviour when a
+user makes one, and "whose time is this voice in" would stop being answerable from one switch.
+The only musical argument for it is a lead voice that others lock to, and Macro's row can be set
+to match that voice instead. Macro being the only shared frame is what keeps the rule to one
+sentence: *each lane walks the frame of its owner's voice lane.*
 
 ### Ways to cut the complexity
 
@@ -182,7 +262,8 @@ correct, visibly different.
 
 B with D and E looks like the practical combination: one switch in the common case, overrides
 where wanted, and the mixed case legible rather than mysterious. A is free and worth adopting as
-the way the whole thing is described.
+the way the whole thing is described — with §6 settled, "two levels of delegation" is a
+misdescription: there is one rule and eight ownable elements per voice.
 
 ---
 
@@ -257,7 +338,11 @@ that distinction is held.
 - **Move the voice rows to their expanders, or decide not to (§7.1).** Noted, not scheduled.
   The UI half of it - annotating or greying Macro options with no Macro panel attached - is
   worth doing on its own and does not wait on the decision.
-- Voice-lane delegation's own semantics under §6 — still deliberately set aside.
+- ~~Voice-lane delegation's own semantics~~ — settled in §6 on 2026-11-30.
+- CANONICAL_CLAIM.md describes axis 1 as "global pattern length + per-lane LOR + direction",
+  written when time was common to every voice. If timing becomes an ensemble axis (§6.4) that
+  description is narrower than what the instrument does, and the claims are what the demos are
+  built from. Worth revisiting when those docs are next touched.
 - Whether the mask (`maskLocalEast_`, per voice) should follow the same per-element principle.
 - Whether Macro should ever have a step advance of its own, which rule 5 would then carry.
 - ~~Why VAR/LEG delegate position at all~~ — answered in §2.1: it is the residue of the
