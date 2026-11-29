@@ -72,6 +72,16 @@ voice mirrors V1's VAR/LEG position. `varlegDeleg` is also user-facing, written 
 visual. So unifying this changes default behaviour for VAR and LEG on every poly voice; it is
 not a cleanup that can ride along silently, and it needs a feel-test of its own.
 
+**Why it exists, from Rodney (history, not a constraint).** VAR and LEG were mono-only to begin
+with: they were not part of the polyphonic picture in the Vermona MeloDicer inspiration and its
+MEX3 poly expander. The worry about making them poly was chaos, and correlation and spread
+solved that. The mono delegation is the residue of the intermediate state between mono-only and
+full poly; the intermediate state itself is history. So **nothing is being protected** — there
+is no hidden purpose to find a new home for before the structure is replaced. What is left is
+only the behaviour change noted above, and the question of what the default should be once VAR
+and LEG are ordinary lanes (most likely the same as the other five: each voice its own, with
+ownership switchable, rather than mirror-mono).
+
 **Note to act on, independent of anything else here:** unify these into one per-(voice, lane)
 delegation structure covering all seven lanes, with the target named explicitly rather than
 implied by which array it lives in. Two benefits beyond tidiness. VAR and LEG stop being
@@ -199,5 +209,7 @@ every value path (spread, warp, modulation) that already resolves per lane at th
 - Voice-lane delegation's own semantics under §6 — still deliberately set aside.
 - Whether the mask (`maskLocalEast_`, per voice) should follow the same per-element principle.
 - Whether Macro should ever have a step advance of its own, which rule 5 would then carry.
-- Whether delegation-to-mono (VAR/LEG's target) should survive the unification at all, or
-  collapse into delegation-to-Macro with mono treated as an ordinary voice.
+- ~~Why VAR/LEG delegate position at all~~ — answered in §2.1: it is the residue of the
+  mono-only era, nothing is protected. Delegation-to-mono should not survive the unification;
+  mono becomes an ordinary voice and VAR/LEG ordinary lanes. The remaining question is only the
+  default after that, and the feel-test of changing it.
