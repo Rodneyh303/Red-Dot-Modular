@@ -1204,6 +1204,35 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             phraseWindow_(L, O, R, redDot::cycle::CycleMode::Phrase);
         lorRowClamp_(L, O, R);
     }
+    // THE DISPLAY WINDOW (2026-11-29d) - what the panel should DRAW for a row, which is not
+    // always what the row stores. A FOLLOW row reads the transport's cells and ignores its own
+    // L/O/R, so drawing the stored values would show a window the row is not using (measured:
+    // a row authored 5/20/4 in Follow reads 16 cells from 8 on a 16@8 transport). Phrase
+    // already draws the transport's window, because phraseWindow_ rewrites L and O; Follow now
+    // matches it, since the two modes read the same cells and should look alike. What differs
+    // between them is the per-lap re-anchor and whether R does anything, not the window.
+    //
+    // Deliberately SEPARATE from effectiveVoiceLor: rewriting that accessor for Follow moved
+    // test_global_dip_differential's lane-CV commit timing, so something on the lane-latch path
+    // reads the row's window even for a pass-through row. The voice READ is inert to those
+    // values (identical reads across authored 32/0/0, 8/3/2 and 5/20/4), but until that
+    // consumer is found the engine-facing accessor stays as it is and only the drawing changes.
+    void displayVoiceWindow(int v, int& L, int& O, int& R, LaneDir& d) const {
+        effectiveVoiceLor(v, L, O, R, d);
+        if (voiceCycleModeEffective_(v) == CycleMode::Follow) {
+            L = std::max(1, cachedLength);
+            O = cachedOffset & (kMaskRing - 1);
+            R = 0;                              // inert in Follow
+        }
+    }
+    void displayMacroRowWindow(int& L, int& O, int& R, LaneDir& d) const {
+        effectiveMacroRowLor(L, O, R, d);
+        if (macroCycleMode_ == CycleMode::Follow) {
+            L = std::max(1, cachedLength);
+            O = cachedOffset & (kMaskRing - 1);
+            R = 0;
+        }
+    }
     void effectiveVoiceLorLive(int v, int& L, int& O, int& R, LaneDir& d) const {
         if (v < 0 || v >= kVoiceSlots) { L = kPatternLengthCap; O = 0; R = 0; d = LaneDir::Forward; return; }   // (bucket 2) the out-of-range fallback = the identity values (the cap — was the literal 16, which read as a MAPPED row)
         if (voiceLorLocalEast_[v]) {

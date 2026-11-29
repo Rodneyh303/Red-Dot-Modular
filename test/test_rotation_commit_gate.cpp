@@ -152,6 +152,38 @@ int main() {
         CHECK(pendCount[0] == pendCount[1] && pendCount[1] == pendCount[2], msg);
     }
 
+    // 5. FOLLOW: the DISPLAY window is the transport's, the engine-facing window stays
+    //    AUTHORED, and the voice read is inert to the row's values either way. The split is
+    //    deliberate (see displayVoiceWindow): rewriting the engine accessor for Follow moved
+    //    test_global_dip_differential's lane-CV commit timing.
+    for (int authL : {32, 8, 5}) {
+        const int authO = (authL == 32) ? 0 : (authL == 8 ? 3 : 20);
+        const int authR = (authL == 32) ? 0 : (authL == 8 ? 2 : 4);
+        SequencerEngine eng; eng.reset();
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
+        eng.updateWindow(16.f, 0.f, false, 8.f, 0.f, false);     // transport 16@8
+        eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = authL;
+        eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = authO;
+        eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = authR;
+        int dL, dO, dR; SequencerEngine::LaneDir dD;
+        eng.displayVoiceWindow(0, dL, dO, dR, dD);
+        std::snprintf(msg, sizeof msg, "Follow display window is %d/%d/%d, want the transport's 16/8/0", dL, dO, dR);
+        CHECK(dL == 16 && dO == 8 && dR == 0, msg);
+        int eL, eO, eR; SequencerEngine::LaneDir eD;
+        eng.effectiveVoiceLor(0, eL, eO, eR, eD);
+        std::snprintf(msg, sizeof msg, "Follow engine window is %d/%d/%d, want the AUTHORED %d/%d/%d", eL, eO, eR, authL, authO, authR);
+        CHECK(eL == authL && eO == authO, msg);
+        std::set<int> cells;
+        for (int t = 1; t <= 48; ++t) { eng.advancePlayhead(1, nullptr); cells.insert(eng.voiceRead_[0]); }
+        bool inRange = cells.size() == 16;
+        for (int c : cells) inRange = inRange && c >= 8 && c <= 23;
+        std::snprintf(msg, sizeof msg, "Follow read is not inert to the row's values: authored %d/%d/%d read %zu cells",
+                      authL, authO, authR, cells.size());
+        CHECK(inRange, msg);
+    }
+
     std::printf(g_fail ? "RESULT: %d FAILURE(S)\n" : "RESULT: PASS\n", g_fail);
     return g_fail ? 1 : 0;
 }

@@ -1136,7 +1136,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             int mL = 16, mO = 0, mR = 0;
             {
                 int ml_, mo_, mr_; SequencerEngine::LaneDir md_;
-                se->effectiveMacroRowLor(ml_, mo_, mr_, md_);
+                se->displayMacroRowWindow(ml_, mo_, mr_, md_);   // Follow draws the transport's window
                 mL = std::max(1, ml_); mO = mo_; mR = mr_;
             }
             // The read cell: the SHARED Macro frame's read cell + walk sign
