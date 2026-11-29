@@ -61,6 +61,17 @@ engine. It is not. It is a residue of VAR and LEG being added to delegation late
 
   That is the very thing the general case does *not* do, and the thing this doc is about.
 
+**It is live, not dead.** Worth stating, because "vestigial" invites the assumption that it can
+be deleted freely. Rodney's reading of the origin is right — the target is mono, the store
+`varlegDeleg[30]` is 15 poly voices × 2 lanes with no mono slice, and its comment says "mono
+cannot delegate to itself", which only means something when mono was its own Sands module. But
+the mechanism runs every block: the push is `getVarlegDeleg(v, lane) > 0.5f || ownerIsEast(v,
+PL_VARIATION)` (the `mmOwn` guard beside it is the module itself, so it is effectively always
+true), both inputs default to off, so `varlegDelegated` is **true by default** and every poly
+voice mirrors V1's VAR/LEG position. `varlegDeleg` is also user-facing, written from the East
+visual. So unifying this changes default behaviour for VAR and LEG on every poly voice; it is
+not a cleanup that can ride along silently, and it needs a feel-test of its own.
+
 **Note to act on, independent of anything else here:** unify these into one per-(voice, lane)
 delegation structure covering all seven lanes, with the target named explicitly rather than
 implied by which array it lives in. Two benefits beyond tidiness. VAR and LEG stop being
