@@ -1321,7 +1321,16 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // read forward / the RIGHT extreme read reverse — the UAS core, mirrored).
         // Forward byte-identical (edge 0); abs1 (MASK_DYNAMIC) keeps the raw value.
         // macroFrameRead_ (the strip read) stays wnow-based — untouched.
-        const int64_t macroLaneAnchor = abs1Read ? wnow : wnow - walkEdge(md, L);
+        // (ROTATION-ALIGNMENT EXPERIMENT 2026-11-29) the lanes hang off the voice's ROTATION,
+        // not its entry EDGE. walkEdge is direction-dependent (0 forward, L-1 reverse), so the
+        // lane's rotation-hit tracked a cell that MOVED with direction - the measured symptom
+        // being the probability playheads sitting exactly one step behind the voice strip in
+        // reverse (offset = R_lane forward, R_lane + 1 reverse). The rotation cell O+R is a
+        // FIXED position, identical in both directions, so anchoring there is direction-
+        // symmetric by construction and the playheads coincide either way. Forward is NOT
+        // byte-identical any more (edge 0 vs rho), which is the point: rotation now means the
+        // same thing in both directions. abs1 (MASK_DYNAMIC) keeps the raw value.
+        const int64_t macroLaneAnchor = abs1Read ? wnow : wnow - rho;
         macroFrameT0    = macroLaneAnchor;   // every Macro lane's mapped seed (the laneSeed twin)
         macroFrameT0_   = macroLaneAnchor;   // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the display view's authority (macroLaneDisplay re-derives off this)
         macroFrameRead_ = frameReadCell(wnow, O, kMaskRing);   // ONE law: the frame value folded into the window (no offG — see frameReadCell)
@@ -1473,7 +1482,9 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // feel-test). frameT0 feeds ONLY the lane seeds (laneSeed's mapped arm):
         // the strip read (voiceRead_), the sign cues, the commit edge and
         // voiceFrameEdgeLive_ all read wnow/pos_, untouched.
-        frameT0[v]   = (int)(abs1Read ? wnow : wnow - walkEdge(vd, L));
+        // (ROTATION-ALIGNMENT EXPERIMENT) the voice-frame twin of the macro anchor above:
+        // the lanes hang off the voice's ROTATION cell, not its direction-dependent entry edge.
+        frameT0[v]   = (int)(abs1Read ? wnow : wnow - rho);
     }
     // ── the lane walks (the positions every reader consumes + the UI sign cues) ──
     auto laneRecomp = [&](LaneDir d, int len, int64_t t0rep, int motionNorm, int& tickOut, int& signOut) {
