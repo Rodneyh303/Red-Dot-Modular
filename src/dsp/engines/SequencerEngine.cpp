@@ -1330,7 +1330,7 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // symmetric by construction and the playheads coincide either way. Forward is NOT
         // byte-identical any more (edge 0 vs rho), which is the point: rotation now means the
         // same thing in both directions. abs1 (MASK_DYNAMIC) keeps the raw value.
-        const int64_t macroLaneAnchor = abs1Read ? wnow : wnow - rho;
+        const int64_t macroLaneAnchor = abs1Read ? wnow : wnow + (int64_t)O - rho;
         macroFrameT0    = macroLaneAnchor;   // every Macro lane's mapped seed (the laneSeed twin)
         macroFrameT0_   = macroLaneAnchor;   // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the display view's authority (macroLaneDisplay re-derives off this)
         macroFrameRead_ = frameReadCell(wnow, O, kMaskRing);   // ONE law: the frame value folded into the window (no offG — see frameReadCell)
@@ -1484,7 +1484,7 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // voiceFrameEdgeLive_ all read wnow/pos_, untouched.
         // (ROTATION-ALIGNMENT EXPERIMENT) the voice-frame twin of the macro anchor above:
         // the lanes hang off the voice's ROTATION cell, not its direction-dependent entry edge.
-        frameT0[v]   = (int)(abs1Read ? wnow : wnow - rho);
+        frameT0[v]   = (int)(abs1Read ? wnow : wnow + (int64_t)O - rho);
     }
     // ── the lane walks (the positions every reader consumes + the UI sign cues) ──
     auto laneRecomp = [&](LaneDir d, int len, int64_t t0rep, int motionNorm, int& tickOut, int& signOut) {

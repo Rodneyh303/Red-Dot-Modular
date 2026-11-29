@@ -43,12 +43,12 @@ int main() {
     });
 
     // T3 — Phrase: the voice ROTATION follows the transport OFFSET (Rodney's rule).
-    TEST("Phrase: R follows the transport offset (offset 5 -> R=5)", {
+    TEST("Phrase: O follows the transport offset (offset 5 -> O=5, R locked 0)", {
         E e; e.reset();
         e.updateWindow(16.f, 0.f, false, 5.f, 0.f, false);     // transport offset 5
         e.setMacroCyclePhrase(true);
         int L, O, R; E::LaneDir d; e.effectiveMacroRowLor(L, O, R, d);
-        EXPECT(L == 16 && O == 0 && R == 5);
+        EXPECT(L == 16 && O == 5 && R == 0);   // (REVISED 2026-11-29) offset rides O, R locked at 0
     });
 
     // T4 — default-config equivalence: Phrase at the default transport (cap) == the old default
@@ -69,7 +69,7 @@ int main() {
         e.macroVoiceLor_[E::LOR_LEN] = 24; e.macroVoiceLor_[E::LOR_OFF] = 6; e.macroVoiceLor_[E::LOR_ROT] = 7;
         e.setMacroCyclePhrase(true);                            // voice 0 delegates -> inherits Phrase
         int L, O, R; E::LaneDir d; e.effectiveVoiceLor(0, L, O, R, d);
-        EXPECT(L == 12 && O == 0 && R == 2);                    // follows transport, not authored (24,6,7)
+        EXPECT(L == 12 && O == 2 && R == 0);                    // follows transport, not authored (24,6,7)
     });
 
     std::cout << std::string(50, '=') << "\n"

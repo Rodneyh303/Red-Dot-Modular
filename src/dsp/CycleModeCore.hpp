@@ -8,11 +8,21 @@
 //
 // THE LAW (pure, so it is proven here once and the engine just CALLS it):
 //   Cycle::Phrase (DEFAULT) — the voice cycle is LOCKED to the global phrase. The user can
-//     set NONE of L/O/R: L = the transport pattern length (live), O = 0, R = the transport
-//     OFFSET 1:1. Rodney's rationale: a lane's R sets where the pattern wraps when the voice
-//     is at its first step, so O=0 / L=transport / R=transport-offset reproduces pre-UAS
-//     lane behaviour BY CONSTRUCTION (every lane was always at the global offset at global
-//     step 0) — no special-case path.
+//     set NONE of L/O/R: L = the transport pattern length (live), O = the transport OFFSET
+//     1:1, R = 0 (locked). The defining property is unchanged — at its first step the voice
+//     reads the cell at the global offset — but it is now carried by O, not R.
+//     (REVISED 2026-11-29, Rodney: "global transport should change what's read".) Two reasons
+//     the offset moved from R to O:
+//       a) ROTATION ALIGNMENT. R is now the control that chooses WHERE the probability lanes
+//          sync to the voice (the lanes anchor on the voice's rotation cell, not its entry
+//          edge). Pinning R to the transport offset made the global OFFSET knob silently drag
+//          every lane against the voice. Locking Phrase's R at 0 keeps the sync point at the
+//          window's left edge and leaves R free as the sync control in Custom mode.
+//       b) WHAT THE OFFSET MEANS. O slides the read window over the ring, so the offset
+//          selects a different slice of the 32 probability cells; the old R form rotated
+//          WITHIN the same L cells. At L == ring the two are byte-identical (measured); they
+//          diverge only for a pattern shorter than the ring, where sliding is the intended
+//          reading of "the global transport changes what's read".
 //   Cycle::Custom — today's behaviour: own L/O/R authorable (polymeter, longer-than-pattern
 //     draw windows). Opt-in.
 //
@@ -40,6 +50,12 @@ constexpr int kMinLen = 1;
 constexpr int kMaxLen = 32;
 
 inline int clampLen(int l) { return std::min(std::max(l, kMinLen), kMaxLen); }
+// A window start is a position on the RING (not within the window); normalise to [0, kMaxLen).
+inline int normOff(int o) {
+    int m = o % kMaxLen;
+    if (m < 0) m += kMaxLen;   // negative-safe (a negative transport offset still normalises)
+    return m;
+}
 // A rotation is only meaningful modulo the window length; normalise to [0, L).
 inline int normRot(int r, int l) {
     const int L = clampLen(l);
@@ -55,8 +71,8 @@ inline Cycle resolveCycle(CycleMode mode, int transportLen, int transportOff, co
     Cycle out;
     if (mode == CycleMode::Phrase) {
         out.L = clampLen(transportLen);          // follows the transport, live
-        out.O = 0;                                // locked
-        out.R = normRot(transportOff, out.L);     // the transport offset, 1:1
+        out.O = normOff(transportOff);            // the transport offset SLIDES the window, 1:1
+        out.R = 0;                                // locked (R belongs to the lane-sync anchor)
     } else {
         out.L = clampLen(authored.L);
         out.O = authored.O;
@@ -71,7 +87,10 @@ inline Cycle resolveCycle(CycleMode mode, int transportLen, int transportOff, co
 // Custom keeps the old-style test on its OWN authored values (a Custom row that happens to
 // match the phrase is NOT the pass-through identity — the mode is the thing).
 inline bool isIdentityCycle(CycleMode mode, const Cycle& resolved, bool forward) {
-    return mode == CycleMode::Phrase && resolved.R == 0 && forward;
+    // (REVISED 2026-11-29) Phrase now locks R at 0 and carries the transport offset in O, so
+    // testing R alone would call EVERY forward Phrase row an identity - including an offset
+    // row, which reads a shifted slice and is emphatically not a pass-through. Both must be 0.
+    return mode == CycleMode::Phrase && resolved.O == 0 && resolved.R == 0 && forward;
 }
 
 // ── THE READ LAW (the rotate-WITHIN-the-phrase oracle) ───────────────────────

@@ -32,8 +32,8 @@ int main() {
         Cycle authored{32, 7, 5};                       // junk authored values — Phrase must ignore them
         Cycle eff = resolveCycle(CycleMode::Phrase, 16, 0, authored);
         CHECK(eff.L == 16, "Phrase L follows the transport length (16), not the cap");
-        CHECK(eff.O == 0,  "Phrase O is locked at 0");
-        CHECK(eff.R == 0,  "Phrase R = transport offset (0 here)");
+        CHECK(eff.O == 0,  "Phrase O == the transport offset (0 here)");
+        CHECK(eff.R == 0,  "Phrase R is LOCKED at 0 (R belongs to the lane-sync anchor)");
         for (int s = 0; s < 16; ++s)
             CHECK(readIndex(s, eff.L, eff.R) == readIndex(s + 16, eff.L, eff.R),
                   "16-step pattern repeats every lap");
@@ -50,7 +50,7 @@ int main() {
         Cycle junk{3, 9, 11};
         for (int tl : {1, 7, 12, 16, 31, 32}) {
             Cycle eff = resolveCycle(CycleMode::Phrase, tl, 0, junk);
-            CHECK(eff.L == tl && eff.O == 0, "Phrase tracks transport length live, O locked");
+            CHECK(eff.L == tl && eff.O == 0, "Phrase tracks transport length live; O == offset (0 here)");
         }
         // out-of-range transport lengths clamp, never crash or go negative
         CHECK(resolveCycle(CycleMode::Phrase, 0,   0, junk).L == 1,  "transport len 0 clamps to 1");
@@ -58,23 +58,29 @@ int main() {
         CHECK(resolveCycle(CycleMode::Phrase, -5,  0, junk).L == 1,  "negative transport len clamps");
     }
 
-    // 3. Phrase R = the transport OFFSET 1:1, normalised into [0,L) — and the rationale's
-    //    defining property: AT THE FIRST STEP the voice reads the cell at the global offset.
+    // 3. (REVISED 2026-11-29) Phrase O = the transport OFFSET 1:1, ring-normalised, and R is
+    //    LOCKED at 0. The rationale's defining property is UNCHANGED — at the first step the
+    //    voice reads the cell at the global offset — but it is now carried by O, not R, so that
+    //    the global offset no longer drags the probability lanes (which anchor on the voice's
+    //    rotation cell). R stays free as the lane-sync control in Custom mode.
     {
         Cycle junk{32, 0, 0};
         for (int L : {4, 7, 16, 32}) {
             for (int off = -3; off <= L + 3; ++off) {
                 Cycle eff = resolveCycle(CycleMode::Phrase, L, off, junk);
-                int wantR = off % L; if (wantR < 0) wantR += L;
-                CHECK(eff.R == wantR, "Phrase R == transport offset mod L (negative-safe)");
-                CHECK(readIndex(0, eff.L, eff.R) == wantR,
-                      "first step reads the cell AT the global offset");
+                int wantO = off % 32; if (wantO < 0) wantO += 32;
+                CHECK(eff.O == wantO, "Phrase O == transport offset, ring-normalised (negative-safe)");
+                CHECK(eff.R == 0,     "Phrase R is LOCKED at 0 whatever the transport offset");
+                CHECK(readIndex(0, eff.L, eff.R) + eff.O == wantO,
+                      "first step STILL reads the cell AT the global offset (now via O)");
             }
         }
     }
 
-    // 4. The offset ROTATES WITHIN the phrase (same probabilities, shifted start) — it does
-    //    NOT slide over a bigger ring. Oracle: a full lap is a PERMUTATION of 0..L-1 for ANY R.
+    // 4. A ROTATION (R) rotates WITHIN the window — same probabilities, shifted start — and
+    //    never slides over a bigger ring. Oracle: a full lap is a PERMUTATION of 0..L-1 for ANY R.
+    //    (This is the law for R itself, which Custom mode authors. The TRANSPORT offset no longer
+    //    rides R: as of 2026-11-29 it rides O, which DOES slide the window over the ring.)
     {
         for (int L : {5, 16, 32}) {
             for (int R = 0; R < L; ++R) {
