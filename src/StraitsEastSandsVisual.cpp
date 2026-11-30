@@ -317,7 +317,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         visualEditor->onRangeEdit = [this](int L, int O, int R) {
             auto* m = getMonsoon(); if (!m) return;
             const int v = selectedVoice;
-            if (m->getVoiceLorLocalEast(v) == 0.f) return;   // follow-Macro: authored on Macro
+            if (elementOwnedByMacroTopo(v, dotModular::Element::voiceLane())) return;   // Macro-owned: authored on Macro
             m->setVoiceLorEast(v, 0, (float)L);
             m->setVoiceLorEast(v, 1, (float)O);
             m->setVoiceLorEast(v, 2, (float)R);
@@ -325,7 +325,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         visualEditor->onRangeCommit = [this](const int before[3], const int after[3]) {
             auto* m = getMonsoon(); if (!m) return;
             const int v = selectedVoice;
-            if (m->getVoiceLorLocalEast(v) == 0.f) return;
+            if (elementOwnedByMacroTopo(v, dotModular::Element::voiceLane())) return;
             const int b0=before[0],b1=before[1],b2=before[2];
             const int a0=after[0], a1=after[1], a2=after[2];
             redDot::applyAndPushStoreEdit<Monsoon>(m, "Voice range edit",
@@ -351,7 +351,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         visualEditor->onMaskToggle = [this](int cell, bool play) {
             auto* m = getMonsoon(); if (!m) return;
             const int v = selectedVoice;
-            if (m->getMaskLocalEastMask(v) == 0.f) return;   // follow-Macro: paint on Macro's strip
+            if (elementOwnedByMacroTopo(v, dotModular::Element::mask())) return;   // Macro-owned: paint on Macro's strip
             if (!maskStroke_.active) {                        // capture the stroke's BEFORE state
                 maskStroke_.active = true;
                 maskStroke_.kind   = (int)std::lround(m->getMaskEastKind(v));
@@ -370,7 +370,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             const int v = selectedVoice;
             if (!maskStroke_.active) return;
             maskStroke_.active = false;
-            if (m->getMaskLocalEastMask(v) == 0.f) return;
+            if (elementOwnedByMacroTopo(v, dotModular::Element::mask())) return;
             const uint64_t afterBits = m->getMaskEastPatternBits(v);   // the DECIDED uint64
             if ((int)std::lround(m->getMaskEastKind(v)) == maskStroke_.kind && afterBits == maskStroke_.bits)
                 return;   // nothing changed
@@ -506,8 +506,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                             (float)(oldV & 3), (float)(newV & 3));
                     };
                     w->lockWhen = [this]() {
-                        Monsoon* m = getMonsoon();
-                        return m && m->getVoiceLorLocalEast(currentSlot()) == 0.f;
+                        return elementOwnedByMacroTopo(currentSlot(), dotModular::Element::voiceLane());
                     };
                 }
             );
@@ -838,7 +837,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         menu->addChild(createMenuLabel(
             std::string("Voice range (voice ") + std::to_string(v + 1) + ")"));
         menu->addChild(new MenuSeparator);
-        const bool independent = (m->getVoiceLorLocalEast(v) != 0.f);
+        const bool independent = !elementOwnedByMacroTopo(v, dotModular::Element::voiceLane());
         menu->addChild(createCheckMenuItem("Follow Macro (global range)", "",
             [m, v]() { return m->getVoiceLorLocalEast(v) == 0.f; },
             [m, v]() { m->setVoiceLorLocalEast(v, 0.f); }));
@@ -861,7 +860,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         // follow-Macro voice reads the Macro tier's mask (the delegation discipline;
         // break free with the switch above). Painting: click the strip cells when the
         // kind is Painted (the strip renders lit=play / dim=mute).
-        const bool maskIndependent = (m->getMaskLocalEastMask(v) != 0.f);
+        const bool maskIndependent = !elementOwnedByMacroTopo(v, dotModular::Element::mask());
         // The mask-delegation switch is ALWAYS shown (it is how a follow-Macro-mask
         // voice claims its own mask); the row's own kind/pattern items need the claim.
         menu->addChild(new MenuSeparator);
@@ -1219,6 +1218,29 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
     // Topology-backed lane ownership for the CURRENT tab, used by laneEditBlockedFn and the
     // spread-arc lockWhen lambdas so all East lock predicates read one authority.
     // engLane in (unified lane order — identity, no conversion).
+    // The ELEMENT twin of laneOwnedByMacroTopo (UAS 2026-11-30): is this voice's VOICE LANE
+    // or MASK owned by Macro, so East must not author it? Same no-Macro escape, and for the
+    // same reason the lane helper has one — a raw `getVoiceLorLocalEast(v) == 0.f` read
+    // ignores PRESENCE, so with no Macro panel attached it reports follow-Macro (the store
+    // default is 0) and the control goes dead with nothing to delegate TO. That is exactly
+    // the defect the lane helper's comment records for the V1 spread knob: "input swallowed
+    // before setSpread -> no write -> no effect". The voice-lane and mask gates had never
+    // been given the escape.
+    //
+    // voiceSlot-indexed (0 = V1 ... 15 = V16), matching the stores and SandsTopology.
+    bool elementOwnedByMacroTopo(int voiceSlot, dotModular::Element e) {
+        // Derived from the tier matrix (VoiceLaneTypes.hpp): topology can only answer for an
+        // element that HAS a row in SandsTopology::Inputs. All three kinds do today, so no
+        // element is silently unanswerable here — and if a future kind arrives without one,
+        // this fires rather than quietly reporting East-owned.
+        static_assert(dotModular::ownershipTiersOf(dotModular::Element::Kind::ProbLane).inTopologyRow
+                   && dotModular::ownershipTiersOf(dotModular::Element::Kind::VoiceLane).inTopologyRow
+                   && dotModular::ownershipTiersOf(dotModular::Element::Kind::Mask).inTopologyRow,
+                      "elementOwnedByMacroTopo assumes every element kind has a topology row");
+        Monsoon* m = getMonsoon();
+        if (!m || !m->expanderManager.cachedMacroSandsVisual) return false;
+        return buildTopo().owner(voiceSlot, e) == dotModular::SandsTopology::Role::MACRO;
+    }
     bool laneOwnedByMacroTopo(int engLane) {
         // No Macro → nothing is Macro-owned → knob unlocked (East owns everything solo).
         // Without this, V1's owner defaults to MACRO in the topology (getMonoMacroOwn
@@ -1486,7 +1508,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 uint8_t d = (uint8_t)(n - vlorDirModSeen[src]);
                 if (!d) continue;
                 if (!vdBcast || ch == 15) vlorDirModSeen[src] = n;
-                const bool localEast = (m->getVoiceLorLocalEast(ch) != 0.f);
+                const bool localEast = !elementOwnedByMacroTopo(ch, dotModular::Element::voiceLane());
                 const int cur = (int)std::lround(math::clamp(
                     localEast ? m->getVoiceLorEastDir(ch) : m->getVoiceLorMacroDir(), 0.f, 3.f));
                 const int nxt = (cur + d) % 4;
@@ -1931,7 +1953,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             int L, O, R; SequencerEngine::LaneDir vd;
             eng.effectiveVoiceLor(v, L, O, R, vd);
             (void)vd;   // the direction CUE comes from the engine's walk-sign cache, not the row's setting
-            const bool independent = (monsoon->getVoiceLorLocalEast(v) != 0.f);
+            const bool independent = !elementOwnedByMacroTopo(v, dotModular::Element::voiceLane());
             const auto vslot = dotModular::VoiceResolver::slot(v + 1);   // slot() is VOICE-NUMBER based
             const int rp = eng.started() ? eng.voiceReadPosition(vslot) : -1;
             const int sg = eng.voiceReadSign(vslot);
