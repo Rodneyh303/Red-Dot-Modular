@@ -991,12 +991,12 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     bool voiceFrameReadsFullPhrase(int v) const {
         if (!kRangeBaseReadsFullPhrase) return false;
         if (v < 0 || v >= kVoiceSlots) return false;
-        return (maskLocalEast_[v] ? maskKind_[v] : maskMacroKind_) == MASK_DYNAMIC;
+        return (eastOwnsElement(v, dotModular::Element::mask()) ? maskKind_[v] : maskMacroKind_) == MASK_DYNAMIC;
     }
     // The range BASE is active for this voice (the output gate mutes outside [O,O+L)).
     bool voiceBaseIsRange(int v) const {
         if (v < 0 || v >= kVoiceSlots) return false;
-        return (maskLocalEast_[v] ? maskKind_[v] : maskMacroKind_) == MASK_DYNAMIC;
+        return (eastOwnsElement(v, dotModular::Element::mask()) ? maskKind_[v] : maskMacroKind_) == MASK_DYNAMIC;
     }
     // The painted overlay as authored. STATIC: fixed to global-step positions,
     // independent of R and of the voice direction (follow-R retired 2026-11-21,
@@ -1008,7 +1008,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // the current G are dormant and reappear when G grows back.
     uint64_t effectiveOverlayPattern(int v) const {
         if (v < 0 || v >= kVoiceSlots) return kMaskLenMask;
-        return maskLocalEast_[v] ? maskAnchored_[v] : maskMacroAnchored_;
+        return eastOwnsElement(v, dotModular::Element::mask()) ? maskAnchored_[v] : maskMacroAnchored_;
     }
     // THE ONE GATE: does this voice's output pass at phrase step s (0..15)? The
     // OutputGenerator multiplies the voice's GATE + CV OUT by this every sample.
@@ -1019,7 +1019,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // exactly the mask's low-G bits — the bits beyond G are dormant.
         if (phraseStep < 0 || phraseStep >= std::max(1, cachedLength)) return true;
         const int v = bank.v;
-        const bool local = maskLocalEast_[v];
+        const bool local = eastOwnsElement(v, dotModular::Element::mask());
         const int  kind  = local ? maskKind_[v] : maskMacroKind_;
         // THE COMPOSED MODEL (CC_DIRECTIVE_MASK_AND_VOICELOR, the corrected ruling):
         // ONE range — the voice LOR. The BASE mode is how the voice relates to it:
@@ -1055,7 +1055,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // voice LOR window) AND the painted overlay (the anchored copy).
         const int v = bank.v;
         if (v < 0 || v >= kVoiceSlots) return kMaskLenMask;
-        const bool local = maskLocalEast_[v];
+        const bool local = eastOwnsElement(v, dotModular::Element::mask());
         const int  kind  = local ? maskKind_[v] : maskMacroKind_;
         uint64_t m = kMaskLenMask;
         if (kind == MASK_DYNAMIC) {   // abs1: the voice LOR window
@@ -1194,14 +1194,14 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     }
     // The effective mode for a voice row follows the same delegation as its L/O/R.
     inline redDot::cycle::CycleMode voiceCycleModeEffective_(int v) const {
-        return (v >= 0 && v < kVoiceSlots && voiceLorLocalEast_[v]) ? voiceCycleMode_[v] : macroCycleMode_;
+        return eastOwnsElement(v, dotModular::Element::voiceLane()) ? voiceCycleMode_[v] : macroCycleMode_;
     }
     inline bool voicePhraseEffective_(int v) const {
         return voiceCycleModeEffective_(v) == redDot::cycle::CycleMode::Phrase;
     }
     void effectiveVoiceLor(int v, int& L, int& O, int& R, LaneDir& d) const {
         if (v < 0 || v >= kVoiceSlots) { L = kPatternLengthCap; O = 0; R = 0; d = LaneDir::Forward; return; }   // (bucket 2) the out-of-range fallback = the identity values (the cap — was the literal 16, which read as a MAPPED row)
-        if (voiceLorLocalEast_[v]) {
+        if (eastOwnsElement(v, dotModular::Element::voiceLane())) {
             L = voiceLorStore_[v][LOR_LEN] + voiceLorCv_[v][LOR_LEN];
             O = voiceLorStore_[v][LOR_OFF] + voiceLorCv_[v][LOR_OFF];
             R = voiceLorStore_[v][LOR_ROT] + voiceLorCv_[v][LOR_ROT];
@@ -1230,7 +1230,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     }
     void effectiveVoiceLorLive(int v, int& L, int& O, int& R, LaneDir& d) const {
         if (v < 0 || v >= kVoiceSlots) { L = kPatternLengthCap; O = 0; R = 0; d = LaneDir::Forward; return; }   // (bucket 2) the out-of-range fallback = the identity values (the cap — was the literal 16, which read as a MAPPED row)
-        if (voiceLorLocalEast_[v]) {
+        if (eastOwnsElement(v, dotModular::Element::voiceLane())) {
             L = voiceLorStore_[v][LOR_LEN]; O = voiceLorStore_[v][LOR_OFF];
             R = voiceLorStore_[v][LOR_ROT]; d = voiceLorDir_[v];
         } else {
@@ -1300,7 +1300,31 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     int     voiceLor(dotModular::VoiceSlot bank, int item) const { return voiceLorStore_[bank.v][item]; }
     LaneDir& voiceLorDirRef(dotModular::VoiceSlot bank)          { return voiceLorDir_[bank.v]; }
     void    setVoiceLorLocalEast(dotModular::VoiceSlot bank, bool local) { voiceLorLocalEast_[bank.v] = local; }
-    bool    voiceLorFollowsMacro(dotModular::VoiceSlot bank) const { return !voiceLorLocalEast_[bank.v]; }
+    bool    voiceLorFollowsMacro(dotModular::VoiceSlot bank) const { return !eastOwnsElement(bank.v, dotModular::Element::voiceLane()); }
+
+    // ── eastOwnsElement(voice, Element) — the engine's ONE element -> flag mapping ─────
+    // Does this voice's ELEMENT read the East tier (true) or the delegated Macro tier
+    // (false)? The engine does not DECIDE this: the managers resolve it each control block
+    // and push it, so this is the engine-side twin of SandsTopology::owner(voice, Element),
+    // not a second authority. Pinned against it in test_engine_element_delegation.
+    //
+    // The engine carries a delegation flag for exactly TWO of the nine elements:
+    //   voice lane -> voiceLorLocalEast_[v]   (its L/O/R, direction and cycle mode)
+    //   mask       -> maskLocalEast_[v]       (its painted pattern and kind)
+    //
+    // PROBABILITY LANES HAVE NONE, by design, and that asymmetry is the thing that made this
+    // area confusing: a probability lane's per-(voice,lane) ownership is resolved at the
+    // CONTROL tier and arrives here as a resolved VALUE in lorStore_[v][lane], so there is no
+    // flag to consult and no question for the engine to answer. Asking returns false rather
+    // than falling through to the voice lane's flag — falling through would answer a
+    // DIFFERENT question and read plausibly while being wrong, which is exactly how the
+    // VAR/LEG position delegation survived four unification passes.
+    bool eastOwnsElement(int v, dotModular::Element e) const {
+        if (v < 0 || v >= kVoiceSlots) return false;
+        if (e.isVoiceLane()) return voiceLorLocalEast_[v];
+        if (e.isMask())      return maskLocalEast_[v];
+        return false;   // a probability lane: no engine-side flag exists (see above)
+    }
     int&    macroVoiceLorRef(int item)               { return macroVoiceLor_[item]; }
     LaneDir& macroVoiceLorDirRef()                   { return macroVoiceLorDir_; }
     // Stage 2b — the AUTHORING PUSH (Monsoon's float editor rows -> this store). The
@@ -1578,7 +1602,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     }
     void effectiveVoicePreview(int v, int& L, int& O, int& R, LaneDir& d) const {
         if (v < 0 || v >= kVoiceSlots) { L = kPatternLengthCap; O = 0; R = 0; d = LaneDir::Forward; return; }
-        if (voiceLorLocalEast_[v]) {
+        if (eastOwnsElement(v, dotModular::Element::voiceLane())) {
             L = voiceLorStore_[v][LOR_LEN] + voiceLorCvPend_[v][LOR_LEN];
             O = voiceLorStore_[v][LOR_OFF] + voiceLorCvPend_[v][LOR_OFF];
             R = voiceLorStore_[v][LOR_ROT] + voiceLorCvPend_[v][LOR_ROT];
@@ -1615,7 +1639,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // UNIFY Stage A) reuse this exact choice so the range and the playhead agree.
     int macroLaneRepVoice() const {
         for (int v = 1; v < kVoiceSlots; ++v)
-            if (!voiceLorLocalEast_[v]) return v;
+            if (!eastOwnsElement(v, dotModular::Element::voiceLane())) return v;
         return 1;
     }
     // (C0 FAMILY 2) the mono strand step — the accessor feeds getStrandIdx (the ONE
