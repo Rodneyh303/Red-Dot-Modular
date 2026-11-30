@@ -686,16 +686,19 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     void scanHoldFor_(dotModular::VoiceSlot bank) {   // spelled out: the VoiceSlot alias is declared further below
         const float p = voices[bank].variationProb;
         if (p < kVariationCentreEps && p > -kVariationCentreEps) return;   // the centre: HOLD with NO scan
-        // The window bound is selected BY BANK — the two stores are NOT interchangeable:
-        // mono reads the STRAND store (lor), a poly voice its OWN lorStore_ row (polyLOR).
-        // A swap here would silently change the mono vs poly window bound.
-        // (C0 FAMILY 2) the bound reads through the lane chokepoints — the same
-        // values the raw lor()/polyLOR() reads returned, the same bank split.
+        // (MONO BRANCH DELETED 2026-11-30.) This used to pick effectiveMonoLaneLor for the
+        // mono slot and effectiveLaneLor for everyone else, on the grounds that "the two
+        // stores are NOT interchangeable". For the LENGTH they are. For the mono slot the two
+        // accessors agree field for field except ONE: the direction store they read
+        // (laneDir_[strand] vs laneDirV_[0][el]) — the header note on effectiveLaneLor says
+        // so. Both read lorStore_[0][5] (EDITOR_LANE_VARIATION == STRAND_VARIATION == 5, and
+        // editorLane() is identity over 0..6), both add laneLorCv_[0][5], both apply
+        // lorRowClamp_, and both slide by laneFrameSlide(0). And this call site uses ONLY vl —
+        // vo, vrr and vd are never read. So the branch existed to choose a direction store
+        // whose value is discarded. One mono special case fewer; the equivalence it rests on
+        // is pinned in test_varleg_uniformity.
         int vl, vo, vrr; LaneDir vd;
-        if (bank.v == dotModular::kMonoVoiceSlot.v)
-            effectiveMonoLaneLor(dotModular::STRAND_VARIATION, vl, vo, vrr, vd);
-        else
-            effectiveLaneLor(bank, LaneId{EDITOR_LANE_VARIATION}, vl, vo, vrr, vd);
+        effectiveLaneLor(bank, LaneId{EDITOR_LANE_VARIATION}, vl, vo, vrr, vd);
         const int varLen = vl;
         // (CC_FIX_GLOBAL_BELOW_VOICE_PHASE_DESYNC) the scan bound follows the
         // window's DECLARED geometry — the driver row's authored window (ABS1's
