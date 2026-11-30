@@ -50,27 +50,6 @@
 namespace redDot {
 
 struct SpreadInterp {
-    // Pointers to the lane's slewed buffers for the engine. Set per lane by the
-    // caller so the same code serves rhythm/melody/octave.
-    // Per-lane accessor into the PatternEngine slewed draws.
-    // Lane index is the UNIFIED PL_*/strand order (MEL=0, OCT=1, QMIX=2, REST=3, ACC=4,
-    // VAR=5, LEG=6 — PatternEngine::PolyLane; editor==engine==strand since the lane-index
-    // unification). NOTE: these switches USED to speak the old spread order (0=REST, 1=MEL,
-    // 2=OCT, 3=ACC, 4=QMIX) while unified-PL_* callers passed the new order — the lane-
-    // convention split caught by test_voice_conventions [C]; unified here 2026-10-16.
-    static float monoSlewed(const PatternEngine& pe, int lane, int step) {
-        // COLLAPSE: slewed*[16][16] — V1 at [0]. monoSlewed reads voiceSlot 0.
-        switch (lane) {
-            case PatternEngine::PL_MELODY:    return pe.slewedMelody[0][step];
-            case PatternEngine::PL_OCTAVE:    return pe.slewedOctave[0][step];
-            case PatternEngine::PL_QMIX:      return pe.slewedQmix[0][step];
-            case PatternEngine::PL_REST:      return pe.slewedRhythm[0][step];
-            case PatternEngine::PL_ACCENT:    return pe.slewedAccent[0][step];
-            case PatternEngine::PL_VARIATION: return pe.slewedVariation[0][step];
-            case PatternEngine::PL_LEGATO:    return pe.slewedLegato[0][step];
-            default:                          return pe.slewedRhythm[0][step];   // invalid lane → rhythm fallback
-        }
-    }
     static float polySlewed(const PatternEngine& pe, int lane, int voice, int step) {
         // voice is voiceSlot (0=V1, 1=V2, ..., 15=V16). slewed*[voice] directly.
         switch (lane) {
@@ -85,26 +64,6 @@ struct SpreadInterp {
         }
     }
 
-    // Published-snapshot twins (DISPLAY-ONLY). The UI thread must never read the live
-    // slewed*: the audio thread rewrites them for ~116µs per recomputeEffective*, and a
-    // video-rate read mid-rewrite is a torn value. This was the V16 flicker: the bars'
-    // own-draw came from pubSlewed* but the spread TARGET leaked through to the live
-    // array — so every voice at spread != 0 (V16 was the spread-up voice in the repro)
-    // tracked a churning/torn target while spread-0 voices looked stable. The audio
-    // path (applyMono/applyPoly — engine thread, same thread as the writer) keeps the
-    // LIVE reads above, which are correct there.
-    static float monoSlewedPub(const PatternEngine& pe, int lane, int step) {
-        switch (lane) {
-            case PatternEngine::PL_MELODY:    return pe.pubSlewedPolyMelody[0][step];
-            case PatternEngine::PL_OCTAVE:    return pe.pubSlewedPolyOctave[0][step];
-            case PatternEngine::PL_QMIX:      return pe.pubSlewedPolyQmix[0][step];
-            case PatternEngine::PL_REST:      return pe.pubSlewedPolyRhythm[0][step];
-            case PatternEngine::PL_ACCENT:    return pe.pubSlewedPolyAccent[0][step];
-            case PatternEngine::PL_VARIATION: return pe.pubSlewedPolyVariation[0][step];
-            case PatternEngine::PL_LEGATO:    return pe.pubSlewedPolyLegato[0][step];
-            default:                          return pe.pubSlewedPolyRhythm[0][step];
-        }
-    }
     static float polySlewedPub(const PatternEngine& pe, int lane, int voice, int step) {
         // voice is voiceSlot (0=V1, 1=V2, ..., 15=V16).
         switch (lane) {
@@ -119,31 +78,6 @@ struct SpreadInterp {
         }
     }
 
-    // The interpolation target for a lane/step.
-    // Anchor V1: the mono (voice-1) draw (today's behaviour).
-    // Follow CA: the post-remap draw — which IS src[v]'s material, because CA's pin remap
-    // already put it there. So the "target" is the same slewed buffer the caller passes as
-    // original in follow-CA mode; the caller selects own (pre-remap) vs post-remap.
-    static float target(const PatternEngine& pe, int lane, int step) {
-        return monoSlewed(pe, lane, step);
-    }
-    // In Follow CA mode the "own" endpoint is the voice's PRE-REMAP draw (before CA replaced
-    // it), and the "leader" is the post-remap value (src[v]'s material). This helper returns
-    // the pre-remap mono draw for the mono/V1 path (Follow CA on V1 is a no-op by construction
-    // — V1's pre-remap == post-remap — but the poly path needs the pre-remap poly buffers).
-    static float monoPreRemap(const PatternEngine& pe, int lane, int step) {
-        // COLLAPSE: preRemapSlewed*[16][16] — V1 at [0].
-        switch (lane) {
-            case PatternEngine::PL_MELODY:    return pe.preRemapSlewedMelody[0][step];
-            case PatternEngine::PL_OCTAVE:    return pe.preRemapSlewedOctave[0][step];
-            case PatternEngine::PL_QMIX:      return pe.preRemapSlewedQmix[0][step];
-            case PatternEngine::PL_REST:      return pe.preRemapSlewedRhythm[0][step];
-            case PatternEngine::PL_ACCENT:    return pe.preRemapSlewedAccent[0][step];
-            case PatternEngine::PL_VARIATION: return pe.preRemapSlewedVariation[0][step];
-            case PatternEngine::PL_LEGATO:    return pe.preRemapSlewedLegato[0][step];
-            default:                          return pe.preRemapSlewedRhythm[0][step];
-        }
-    }
     static float polyPreRemap(const PatternEngine& pe, int lane, int voice, int step) {
         // voice is voiceSlot (0=V1, 1=V2, ..., 15=V16).
         switch (lane) {
@@ -190,71 +124,26 @@ struct SpreadInterp {
     // display != audio.
     static float applyAnchorV1Only(const PatternEngine& pe, int lane, int step,
                                    float original, float spreadAmount) {
-        // Pub-snapshot target, not the live slewed* (the live read here was the
-        // V16 flicker — see monoSlewedPub).
-        return interpolate(original, monoSlewedPub(pe, lane, step), spreadAmount);
-    }
-
-    // Mono/V1 path — reads the mode from pe.spreadTargetMode[lane], so the caller
-    // doesn't need a Monsoon pointer. Handles both original + target selection:
-    //   Anchor V1:  own = monoSlewed (V1's draw), target = monoSlewed (self-target no-op).
-    //   Follow CA:  own = monoPreRemap (V1's pre-remap draw — its OWN material before CA
-    //               overwrote it), target = monoSlewed (V1's post-remap draw = the pinned
-    //               voice's material, because the remap put it there). The spread knob
-    //               interpolates between these two endpoints.
-    // The key: own (pre-remap) != target (post-remap) when V1 is actually pinned. If they're
-    // equal (identity pins or no CA), the self-target guard at interpolate() makes it a no-op,
-    // which is the correct behaviour (V1 targeting itself = nothing to follow).
-    // V1's CA source row for a spread lane (0=REST, 1=MEL, 2=OCT, 3=ACC, 4=QMIX).
-    // Maps the lane to the appropriate CA pin plane (rhythm/melody/qmix) and returns src[0].
-    // Used only by the debug assertion to know when V1 is actually pinned (src != self).
-    static int v1caSrc(const PatternEngine& pe, int lane) {
-        switch (lane) {
-            case PatternEngine::PL_MELODY: case PatternEngine::PL_OCTAVE:
-                return pe.caMelodySrc[0];    // MEL, OCT → melody plane
-            case PatternEngine::PL_QMIX:
-                return pe.caQmixSrc[0];      // QMIX → qmix plane
-            case PatternEngine::PL_REST: case PatternEngine::PL_ACCENT:
-            case PatternEngine::PL_VARIATION: case PatternEngine::PL_LEGATO:
-                return pe.caRhythmSrc[0];    // REST, ACC, VAR, LEG → rhythm plane
-            default:
-                return 0;
-        }
-    }
-
-    static float applyMono(const PatternEngine& pe, int lane, int step, float spreadAmount) {
-        bool followCA = (pe.spreadTargetMode[lane] == 1);
-        float own = followCA ? monoPreRemap(pe, lane, step) : monoSlewed(pe, lane, step);
-        float t = monoSlewed(pe, lane, step);
-        // SPREAD CONTRACT (SPREAD_TARGET_MODES.md POST-MORTEM): under follow-CA with V1
-        // actually pinned (src != self), own (pre-remap) MUST differ from t (post-remap =
-        // leader's material). If they collapse, interpolate()'s self-target guard makes the
-        // knob a silent no-op — the bug that bit three times. Assert loudly in debug builds.
-        REDDOT_SPREAD_ASSERT(!(followCA && spreadAmount != 0.0f && v1caSrc(pe, lane) != 0 && own == t),
-               "follow-CA mono spread: own==target (pre-remap collapsed) — knob would be a silent no-op");
-        // FOLLOW-CA (the fifth rider): the AUDIO view of the ONE decision — the
-        // endpoints come from the LIVE buffers (engine thread, the writer's own
-        // thread); the display fills the same entry from the PUB snapshots.
-        return redDot::resolveFollowCaSpread({
-            .mode = pe.spreadTargetMode[lane],
-            .ownAnchor = t,
-            .ownPreRemap = own,
-            .targetV1 = t,
-            .targetPostRemap = t,
-            .amount = spreadAmount });
+        // Pub-snapshot target, not the live slewed* (the live read here was the V16
+        // flicker — see the published-snapshot note on polySlewedPub). Voice 0 is V1,
+        // the anchor every voice interpolates toward.
+        return interpolate(original, polySlewedPub(pe, lane, 0, step), spreadAmount);
     }
 
     // Poly path — reads the mode from pe.spreadTargetMode[lane], so the caller
     // doesn't need a Monsoon pointer. Handles both original + target selection:
-    //   Anchor V1:  own = polySlewed (voice's draw), target = monoSlewed (V1's draw).
+    //   Anchor V1:  own = polySlewed (voice's draw), target = polySlewed at voice 0
+    //               (V1's draw).
     //   Follow CA:  own = polyPreRemap (voice's pre-remap draw), target = polySlewed
     //               (voice's post-remap = src[v]'s material, already in the poly buffer).
+    // CA7: at voice 0 this IS what applyMono computed — every field below collapses
+    // term-for-term, measured over both modes before applyMono was deleted.
     static float applyPoly(const PatternEngine& pe, int lane, int voice, int step, float spreadAmount) {
         const bool followCA = (pe.spreadTargetMode[lane] == 1);
         const float ownSlewed = polySlewed(pe, lane, voice, step);   // the voice's post-remap draw
-        const float monoS    = monoSlewed(pe, lane, step);           // V1's draw (the anchor)
+        const float monoS    = polySlewed(pe, lane, 0, step);        // V1's draw (the anchor)
         const float own = followCA ? polyPreRemap(pe, lane, voice, step) : ownSlewed;
-        // SPREAD CONTRACT (same as applyMono): under follow-CA with the voice actually
+        // SPREAD CONTRACT: under follow-CA with the voice actually
         // pinned (src != voice), own (pre-remap) MUST differ from ownSlewed (post-remap =
         // the source's material, already in the poly buffer). The old local `t` is folded
         // in — in follow-CA mode t WAS polySlewed, so the comparison is unchanged.

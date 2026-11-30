@@ -303,7 +303,7 @@ struct SpreadManager {
     // is a true self-target (positive no-op, negative invert). Poly per-voice managers
     // interpolate from their own slewed poly draw.
     float original = (monoContext || numVoices <= 1)
-        ? redDot::SpreadInterp::monoSlewedPub(*patternEngine, lane, step)
+        ? redDot::SpreadInterp::polySlewedPub(*patternEngine, lane, 0, step)   // CA7: was monoSlewedPub — the same array at row 0
         : redDot::SpreadInterp::polySlewedPub(*patternEngine, lane, startVoiceIdx + voiceIdx, step);
     const float interp = redDot::SpreadInterp::applyAnchorV1Only(*patternEngine, lane, step,
                                                    original, getSpread(voiceIdx, lane));

@@ -86,10 +86,10 @@ int main() {
         eng.pe.spreadTargetMode[L] = 0;                  // anchor V1
         const int  st  = eng.masterLaneStep(L);
         const float ch0_before   = outChannel(eng, 0, L);
-        const float audio_before = redDot::SpreadInterp::applyMono(eng.pe, L, st, 0.f);
+        const float audio_before = redDot::SpreadInterp::applyPoly(eng.pe, L, 0, st, 0.f);
         eng.spreadERef(0, L) = 0.9f;
         const float ch0_after   = outChannel(eng, 0, L);
-        const float audio_after = redDot::SpreadInterp::applyMono(eng.pe, L, st, 0.9f);
+        const float audio_after = redDot::SpreadInterp::applyPoly(eng.pe, L, 0, st, 0.9f);
 
         std::snprintf(msg, sizeof msg,
             "ANCHOR-V1 SPREAD: the out (%.5f -> %.5f) and the audio law applyMono "

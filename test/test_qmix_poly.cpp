@@ -131,7 +131,7 @@ int main() {
                 EXPECT_NEAR(SpreadInterp::applyPoly(pe, LANE_QMIX, pv, STEP, 0.0f), voiceVal(pv), 0.0f);
         });
         TEST("mono spread==0 returns own value exactly (the reference)", {
-            EXPECT_NEAR(SpreadInterp::applyMono(pe, LANE_QMIX, STEP, 0.0f), 0.44f, 0.0f);
+            EXPECT_NEAR(SpreadInterp::applyPoly(pe, LANE_QMIX, 0, STEP, 0.0f), 0.44f, 0.0f);
         });
     }
 

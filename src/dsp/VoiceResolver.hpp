@@ -140,10 +140,12 @@ struct VoiceResolver {
         // this body with a naive scan-to-first-close-brace — a brace initializer or a
         // brace in this comment would truncate it before the lens. The pin's
         // tighten-time update can restore brace style.)
-        if (isMono(v)) return eng.effectiveProbability(mono(), LaneId(lane), step,
-                                                        SequencerEngine::ProbLens::MacroOwn);
-        if (isPoly(v)) return eng.effectiveProbability(slot(v), LaneId(lane), step,
-                                                        SequencerEngine::ProbLens::MacroOwn);
+        // CA7: the two arms were one call. slot(v) maps V1 to slot 0, which is what mono()
+        // mints -- static_assert(mono() == slot(1)) is in this file. The branch tested the
+        // voice and then did the same thing either way.
+        if (isMono(v) || isPoly(v))
+            return eng.effectiveProbability(slot(v), LaneId(lane), step,
+                                            SequencerEngine::ProbLens::MacroOwn);
         return 0.f;
     }
 
