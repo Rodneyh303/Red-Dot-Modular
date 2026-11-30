@@ -242,12 +242,11 @@ void SequencerEngine::reset() {
     // Stage 4: the output mask seeds to CYCLE everywhere (the all-on degenerate mask,
     // today's behaviour) — no gating at defaults, the goldens' output path untouched.
     for (int v = 0; v < kVoiceSlots; ++v) {
-        maskKind_[v] = MASK_CYCLE; maskFollowR_[v] = false;
-        maskLocalEast_[v] = false; maskAnchored_[v] = kMaskLenMask; maskAnchorR_[v] = 0;
-        maskLastPushed_[v] = kMaskLenMask;
+        maskKind_[v] = MASK_CYCLE; maskLocalEast_[v] = false;
+        maskAnchored_[v] = kMaskLenMask; maskLastPushed_[v] = kMaskLenMask;
     }
-    maskMacroKind_ = MASK_CYCLE; maskMacroFollowR_ = false;
-    maskMacroAnchored_ = kMaskLenMask; maskMacroAnchorR_ = 0; maskMacroLastPushed_ = kMaskLenMask;
+    maskMacroKind_ = MASK_CYCLE;
+    maskMacroAnchored_ = kMaskLenMask; maskMacroLastPushed_ = kMaskLenMask;
     runGateActive = false;
     resetArmed = false;
     prevGate1High = false;
@@ -383,56 +382,29 @@ void SequencerEngine::pushMaskEditor(
     {
         const uint64_t painted = macroPatternBits[0] & kMaskLenMask;
         const int kind         = kindInt(macroKind);
-        // (FOLLOW-R RETIRED 2026-11-21 — UAS "[RESOLVED] CYCLE-CONSISTENT ABSOLUTE MODE") the painted
-        // mask is STATIC: fixed to global-step positions, independent of R and voice direction. The
-        // stored/loaded follow-R flag is still READ (the argument) but ignored, so a patch saved with
-        // it on simply plays static. The re-pin below is dead and goes with the anchor code later.
+        // (FOLLOW-R RETIRED 2026-11-21 — UAS "[RESOLVED] CYCLE-CONSISTENT ABSOLUTE MODE";
+        // machinery DELETED 2026-11-30) the painted mask is STATIC: fixed to global-step
+        // positions, independent of R and voice direction. The stored/loaded follow-R flag
+        // is still ACCEPTED here and ignored, so a patch saved with it on simply plays
+        // static — test_follow_r_retired pins that. There is no anchor R and no re-pin:
+        // maskMacroLastPushed_ alone decides when to re-anchor (repaint or load).
         (void)macroFollowR;
-        const bool followR     = false;
-        const int  baseR       = macroVoiceLor_[LOR_ROT];
-        // (CC_PROMPT_CADENCE_C4) THE ANCHOR CADENCE DECISION: this detector STAYS on
-        // the BASE rotation — deliberately NOT repointed to the effective accessor,
-        // notwithstanding the C4 doc's repoint suggestion with its confirm-caveat.
-        // Reasons: (1) the UAS Stage-4 law (the C1b-era ordering note at the CV fold
-        // site): 'the mask's anchor change-detection must re-pin against the
-        // UNMODULATED base R — rotation modulation offsets relative to the anchor, it
-        // never re-pins'; an effective-R detector would RE-PIN the mask at every CV
-        // commit boundary — the mask rotation chasing the modulation, the exact
-        // behaviour the UAS law forbids. (2) The C4 doc's own NON-SCOPE: 'No ENGINE
-        // change — C1b owns the cadence; this is display only' — this detector IS the
-        // mask's audio-side re-pin law. (3) The with-CV overlay-vs-range disagreement
-        // this leaves (the displayed range shows base+committed-CV; the anchored mask
-        // rotates with the base) is a FEEL-TEST item Rodney owns — if it feel-tests as
-        // wrong, the effective-R anchor is a two-line change HERE, and the display-side
-        // overlay rotation can follow the effective R without touching this law.
         if (painted != maskMacroLastPushed_) {              // repaint / load: re-anchor
             maskMacroAnchored_    = painted;
-            maskMacroAnchorR_     = baseR;
             maskMacroLastPushed_  = painted;
-        } else if (followR && baseR != maskMacroAnchorR_) { // knob turn: re-pin
-            maskMacroAnchored_    = rotMaskRing(maskMacroAnchored_, baseR - maskMacroAnchorR_);
-            maskMacroAnchorR_     = baseR;
         }
-        maskMacroKind_    = kind;
-        maskMacroFollowR_ = followR;
+        maskMacroKind_ = kind;
     }
     for (int v = 0; v < kVoiceSlots; ++v) {
         const uint64_t painted = eastPatternBits[v] & kMaskLenMask;
         const int      kind    = kindInt(eastKind[v]);
-        (void)eastFollowR;   // (FOLLOW-R RETIRED — see the macro tier above) read, ignored: static
-        const bool     followR = false;
+        (void)eastFollowR;   // (FOLLOW-R RETIRED — see the macro tier above) accepted, ignored: static
         maskLocalEast_[v]      = (localEast[v] != 0.f);
-        const int  baseR       = voiceLorStore_[v][LOR_ROT];   // the row's base rotation
         if (painted != maskLastPushed_[v]) {                    // repaint / load: re-anchor
             maskAnchored_[v]    = painted;
-            maskAnchorR_[v]     = baseR;
             maskLastPushed_[v]  = painted;
-        } else if (followR && baseR != maskAnchorR_[v]) {       // knob turn: re-pin
-            maskAnchored_[v]    = rotMaskRing(maskAnchored_[v], baseR - maskAnchorR_[v]);
-            maskAnchorR_[v]     = baseR;
         }
-        maskKind_[v]    = kind;
-        maskFollowR_[v] = followR;
+        maskKind_[v] = kind;
     }
 }
 
