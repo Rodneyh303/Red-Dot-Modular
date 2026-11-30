@@ -157,6 +157,75 @@ key's blind spot is the mechanism behind the reproduced desync.
 
 ---
 
+## CA6 — HIGH · "One voice's probability" has TWO implementations, and which one runs depends on the VOICE (found 2026-11-30, CONFIRMED in Rack)
+
+**The symptom Rodney saw.** East's probability OUT: channel 0 reflects neither spread nor warp;
+channels 1+ reflect both. Confirmed on hardware, not inferred.
+
+**The mechanism.** `VoiceResolver::laneProbability` picks a different implementation per voice:
+
+```cpp
+if (isMono(v)) return eng.masterLaneProbability(lane);     // -> effectiveProbability(..., MacroOwn)
+if (isPoly(v)) return eng.polyLaneProbability(LaneId{lane}, slot(v));   // -> pe.warpRow(...)[idx]
+```
+
+| | ch0 (V1) | ch1+ (V2..V16) |
+|---|---|---|
+| spread amount | `macroOwnSpread[l]` | `cachedPolySpread[v][l]` |
+| warp | `warpDisplayMixMacroOwn` (Macro's global cell) | the real warp mirror / `warpRow` |
+
+`macroOwnSpread` is written ONLY by `MonsoonSandsManager::publishGlobalProduce_`, whose guard is
+`hasMacro && macroVis`. So with East alone it is never written: ch0's spread term is
+definitionally 0 and its warp composes against an unpublished Macro cell. The channel is dead
+by construction, not by accident.
+
+**It was created by a correct bug fix.** `masterLaneProbability`'s own comment records it: the
+OLD path read the shared mono row, "which the owner's spread pass WRITES, so East's spread
+modulated this out (the leak Rodney scoped)". Switching V1 to the Macro lens fixed a real leak
+for the Macro-attached case and silently killed the channel for the East-only case. So a REVERT
+is wrong — it reinstates the leak. The fix is the no-Macro escape `laneOwnedByMacroTopo` already
+uses for the V1 spread knob: Owner lens when Macro is absent, MacroOwn when present.
+
+**Why the existing detector missed it, which is the part worth internalising.**
+`test_lane_voice_uniformity` hunts exactly this class, loops all 16 voiceSlots x 7 lanes, and
+names "V1 asymmetry" among the cells it exercises explicitly. Its manifest is EMPTY and strict
+passes. It missed this because of WHAT it asserts: write a distinct value into one cell, check
+the consumer reads it and no other cell moved — per-CELL VALUE identity. Every cell here is
+correct. What differs is which ACCESSOR the consumer calls.
+
+And `VoiceResolver`'s header says it "exists so callers can address all 16 voices through ONE
+interface instead of the scattered mono-vs-poly bridging". It unified the INTERFACE and kept TWO
+IMPLEMENTATIONS behind it. The seam was not eradicated; it moved inside the abstraction, where
+no test looks. Nothing anywhere asserts that the 16 channels of one output port are produced by
+one law.
+
+**Shape of the fix — two parts, and the second matters more.**
+
+1. The point fix: ch0 takes the Owner lens when Macro is absent.
+2. An ACCESSOR-PARITY pin, which is the class fix: for one configuration, assert that
+   `laneProbability(1, l)` and `laneProbability(2, l)` respond to the same INPUTS — perturb
+   spread, perturb warp, and both move or neither does. That is a different assertion from the
+   uniformity harness's per-cell one, and it would have failed on the day the lens changed.
+
+**Is this a concept (Rodney asked)?** Partly, and it is worth being precise about which half.
+
+YES for the lens. `ProbLens` is already a de-facto policy expressed as an enum and switched in
+TWO places inside `effectiveProbability` — once for the spread amount (`:2258`), once for the
+warp composition (`:2283`). A `ProbabilityLens` policy supplying {spread amount, warp mix} with
+ONE resolution body is exactly `SandsModifierResolver`'s shape, and it would make a third lens
+impossible to add half-wired — which is the failure mode here: two term choices that must move
+together, kept in step by nothing.
+
+NO for the root cause. A concept on the lens would not have prevented
+`if (isMono(v)) lensA else lensB` at the call site. The per-voice CHOICE of lens is the defect;
+the parity pin is what catches that. So: policy-ify the lens because the term-wiring deserves
+it, but do not expect it to close CA6 on its own.
+
+**Confidence:** CERTAIN on the mechanism (guard condition + confirmed in Rack). HIGH that the
+accessor-parity gap is the reason this class keeps recurring.
+
+---
+
 ## Examined and found NOT to be concept-dup
 - The tiered LOR stores (`voiceLorStore_` / `macroVoiceLor_` / `lor()` / `polyLOR()`) — the design; the resolver + effective accessors are the chokepoints.
 - `laneDir_ ← laneDirPending_` at StepEdge (`:455`) vs Phrase (`:520`) — two intentional quantizations, not copies (matches the prior audit's non-finding).
