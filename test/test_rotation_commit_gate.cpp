@@ -4,11 +4,15 @@
 // offset or length.
 //
 // THE RULING (Rodney, 2026-11-29c): "please wire the modulate at rotation ... better
-// than inexplicable mid-run modulation event time I visibly see now." This REPLACES
-// the window-edge law pinned by test_cycle_commit_edge (CC_FIX_CYCLE_COMMIT_WINDOW_EDGE),
-// whose own header records the opposite ruling from an earlier feel-test. Both tests
-// cannot pass: they are the two sides of one discriminator, and the edge law belonged
-// to an EDGE-anchored lane frame. Under the rotation-aligned frame (anchor wnow - rho)
+// than inexplicable mid-run modulation event time I visibly see now." This REPLACED the
+// window-edge law pinned by test_cycle_commit_edge (CC_FIX_CYCLE_COMMIT_WINDOW_EDGE),
+// whose own header recorded the opposite ruling from an earlier feel-test. Both tests
+// could not pass: they were the two sides of one discriminator, and the edge law
+// belonged to an EDGE-anchored lane frame. That suite was RETIRED on 2026-11-30 once
+// Rodney confirmed the rotation anchoring in Rack ("I have worked with the new way of
+// anchoring via rotation instead of via edge and confirm it is the way forward"); its
+// 28 assertions were all the edge discriminator, and section 1 below is their inverse.
+// Recover it from git history if the edge law ever needs re-reading. Under the rotation-aligned frame (anchor wnow - rho)
 // the edge commit landed (L - R) ticks after the rotation-sync moment forward and
 // (R + 1) reverse — displacements that track R AND the transport length through
 // Phrase's normRot(R, L), so the lane windows changed MID-LAP at an unpredictable

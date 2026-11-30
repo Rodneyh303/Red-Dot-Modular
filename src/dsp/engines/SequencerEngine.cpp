@@ -1377,7 +1377,15 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // incompatible while the lane's window stands still under a sliding voice window - so
         // the FRAMES move together instead: in Phrase mode the lanes' windows slide with the
         // transport too (laneFrameSlide(), composed in the effective lane LOR resolvers).
-        const int64_t macroLaneAnchor = abs1Read ? wnow : wnow - rho;
+        // (2026-11-30) WRAP the rotation anchor into [0, L). wnow - rho goes NEGATIVE
+        // whenever wnow < rho, which is the back half of every lap once R > 0, and a
+        // negative seed folded by a lane's own length lands on the wrong cell: at L=8,
+        // R=3, a len-7 lane read 0,1,2,3,4,4,5,6 instead of 0,1,2,3,4,5,6,0, because
+        // -3 mod 7 == 4 repeats the 4. The anchor IS the walk phase, so it belongs in
+        // [0, L) by definition. Caught by test_macro_lane_seed gate 5b, which reads the
+        // derived display view; the holder path maintains its phase incrementally and
+        // hid it.
+        const int64_t macroLaneAnchor = abs1Read ? wnow : wrapMod(wnow - rho, L);
         macroFrameT0    = macroLaneAnchor;   // every Macro lane's mapped seed (the laneSeed twin)
         macroFrameT0_   = macroLaneAnchor;   // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the display view's authority (macroLaneDisplay re-derives off this)
         macroFrameRead_ = frameReadCell(wnow, O, kMaskRing);   // ONE law: the frame value folded into the window (no offG — see frameReadCell)
@@ -1531,7 +1539,7 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // voiceFrameEdgeLive_ all read wnow/pos_, untouched.
         // (ROTATION-ALIGNMENT EXPERIMENT) the voice-frame twin of the macro anchor above:
         // the lanes hang off the voice's ROTATION cell, not its direction-dependent entry edge.
-        frameT0[v]   = (int)(abs1Read ? wnow : wnow - rho);   // pure rotation law (see the macro anchor note)
+        frameT0[v]   = (int)(abs1Read ? wnow : wrapMod(wnow - rho, L));   // pure rotation law, wrapped into [0, L) (see the macro anchor note)
     }
     // ── the lane walks (the positions every reader consumes + the UI sign cues) ──
     auto laneRecomp = [&](LaneDir d, int len, int64_t t0rep, int motionNorm, int& tickOut, int& signOut) {

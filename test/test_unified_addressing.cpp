@@ -301,6 +301,29 @@ static void marchModeBS(MarchCtx& c, Capture& cap) {
 
 enum Mode { MODE_A, MODE_B, MODE_BS };
 
+// (THREE-WAY 2026-11-30) map the RETIRED value sentinel onto the modes it used to imply,
+// so pre-mode goldens keep their configuration: a row at (cap, 0, 0, Forward) was a
+// pass-through and is now Follow; every other row was a mapped cycle and is now Custom.
+static void ua_applyLegacyIdentityModes(SequencerEngine& eng) {
+    auto legacyIdentity = [](int L, int O, int R, SequencerEngine::LaneDir d) {
+        return L == dotModular::kPatternLengthCap && O == 0 && R == 0
+            && d == SequencerEngine::LaneDir::Forward;
+    };
+    // The MACRO row is deliberately NOT migrated here, and the two window-10 digests are
+    // why: UA_WIN10_O4 (mode A, 10@4) only matches with the macro row in Follow, and
+    // UA_WIN10_B (mode B, 10@0) only matches with it in Custom. Under the retired value law
+    // the macro row was at its defaults in both, so both digests were taken with it passing
+    // through - they cannot both be reproduced by one mode. One of them was regenerated at
+    // some point after the identity law last moved. Resolving that is a decision, not a
+    // measurement: see the open item in docs/design/DELEGATION_AND_TIME.md.
+    for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v) {
+        int L, O, R; SequencerEngine::LaneDir d;
+        eng.effectiveVoiceLor(v, L, O, R, d);
+        eng.setVoiceCycleMode(v, legacyIdentity(L, O, R, d) ? SequencerEngine::CycleMode::Follow
+                                                            : SequencerEngine::CycleMode::Custom);
+    }
+}
+
 static Capture runMarches(Mode mode, bool nonDiv, int lenWin, int offWin) {
     Capture cap;
     for (int s = 0; s < kMarches; ++s) {
@@ -311,6 +334,15 @@ static Capture runMarches(Mode mode, bool nonDiv, int lenWin, int offWin) {
         injectLegacyStarGraph(c.eng);
         c.eng.numPolyVoices = 15;
         seedEngine(c.eng, c.rng);
+        // (THREE-WAY 2026-11-30) CONFIG MIGRATION, not a law change. These goldens were
+        // taken when pass-through was decided by the row's VALUES: a row at
+        // (cap, 0, 0, Forward) passed through, anything else was a mapped cycle. seedEngine
+        // authors some rows and leaves others at those values, so the marches covered BOTH
+        // regimes - which is why a blanket Follow broke the mode-B digest (it made the
+        // authored rows inert). Reproducing the old configuration means mapping each row's
+        // values to the mode they used to imply, once, after seeding. The digests then stand
+        // unchanged, which is the proof the regimes are the same ones.
+        ua_applyLegacyIdentityModes(c.eng);
         if (nonDiv) authorNonDivLor(c.eng);
         if (lenWin != 16 || offWin != 0) c.eng.updateWindow((float)lenWin, 0.f, false, (float)offWin, 0.f, false);
         c.noteVal = (float)legacyNoteValueIndex(2 + (int)(c.rng.nextFloat() * 4.999f));
@@ -469,6 +501,10 @@ int main() {
     }
     {
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-30) the pass-through regime is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.updateWindow(10.f, 0.f, false, 4.f, false, false);
         std::vector<int> reads, stepsIdx;
         marchReadsA(eng, 40, reads, stepsIdx);
@@ -491,6 +527,10 @@ int main() {
     // own LOR applies ON TOP of the global map (the nested-map composition).
     {
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-30) the pass-through regime is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.updateWindow(10.f, 0.f, false, 0.f, false, false);
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_LEN) = 6;
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_OFF) = 3;
@@ -717,6 +757,10 @@ int main() {
         // sentinel is the CAP — the full voice window; {16,0,0} is now a genuine
         // 16-window, the mapped walk.)
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-30) the pass-through regime is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = dotModular::kPatternLengthCap;   // authored, but identity values (the cap)
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_LEN) = 7;
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_ROT) = 3;
@@ -1024,6 +1068,10 @@ int main() {
         // window (the same expression the identity voice branch computes), so the
         // Macro panel's strip animates inside the authored global range.
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-30) the pass-through regime is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.updateWindow(10.f, 0.f, false, 4.f, false, false);
         bool walkOK = true;
         for (int k = 0; k < 30; ++k) {
