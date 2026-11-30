@@ -908,16 +908,16 @@ struct Monsoon : Module {
         // Differs from lorBase/spread/varlegAtten/macroSend/macroAtten (voiceSlot, mono = 0).
         // Scheduled for reconciliation — docs/design/MVC_UNIFICATION.md step 1.
         float laneDir[96] = {0};
-        // varlegDeleg: delegation local/delegated per lane (0=VAR,1=LEG). POLY-ONLY:
-        //   v = 0..14 -> V2..V16. There is NO mono slot (mono cannot delegate to itself).
-        // index = v*2 + lane  (== old VARLEG_DELEG_START + v*2 + lane).
-        // The only array with no mono slice — see MVC_UNIFICATION.md step 2.
-        float varlegDeleg[30] = {0};
+        // (varlegDeleg DELETED 2026-11-30.) It was the VAR/LEG position-delegation toggle:
+        // 30 floats, v*2 + lane, the only array with no mono slice. Its UI handler had been
+        // unreachable for some time (POLY_LANES == 7, so the `lane >= POLY_LANES` arm that
+        // wrote it never ran), and the engine flag it fed is gone — VAR/LEG read their own
+        // position always, like the other five lanes. Old patches carrying editorVarlegDeleg
+        // still load; the key is read and ignored.
         // varlegAtten RETIRED: VAR/LEG CV-depth now lives in the UNIFIED macroAtten store
         // (lanes 5/6, index v*28 + lane*4 + col) — see getMacroAtten/setMacroAtten. The
         // separate VAR/LEG atten path was a relic of the "VAR/LEG are mono-only, no spread"
-        // era; the sands consolidation (POLY_LANES=7) ends it. varlegDeleg stays (it is the
-        // VAR/LEG LOR delegation toggle, a distinct feature — see getVarlegDeleg).
+        // era; the sands consolidation (POLY_LANES=7) ends it.
         // eastOwns: owner per lane, 7 lanes (MEL/OCT/QMIX/REST/ACC/VAR/LEG), 16 voiceSlot
         //   rows. index = v*7 + lane — the SAME VoiceResolver::voiceSlot convention as
         //   lorBase/spread/macroSend/macroAtten. Row 0 = V1/mono via kMonoMacroOwnRow
@@ -1616,11 +1616,8 @@ struct Monsoon : Module {
     float getLaneDir(int v, int lane) const { return editor.laneDir[v*6 + lane]; }
     void  setLaneDir(int v, int lane, float x) { editor.laneDir[v*6 + lane] = x; }
 
-    // VARLEG accessors. varlegDeleg stays (VAR/LEG LOR delegation toggle — a distinct feature).
     // varlegAtten RETIRED: VAR/LEG CV-depth now uses the unified macroAtten store via
     // getMacroAtten(v, lane*4+col) with lane 5=VAR, 6=LEG (see macroAtten comment above).
-    float getVarlegDeleg(int v, int lane) const { return editor.varlegDeleg[v*2 + lane]; }
-    void  setVarlegDeleg(int v, int lane, float x) { editor.varlegDeleg[v*2 + lane] = x; }
 
     MonsoonSandsManager dnaManager{engine}; // Always valid
     std::unique_ptr<ParameterManager> paramManager;

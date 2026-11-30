@@ -70,14 +70,14 @@ struct Capture {
 // nvIdx byte mapped back; the marches' draws mapped through legacyNoteValueIndex).
 // UA_IDENTITY_* still equal the differential's GOLDEN_* (byte-faithful harness).
 static const uint64_t UA_IDENTITY_A  = 0x6a57a9766799c379ULL;   // UNMOVED (clock/phase — the wander fix touches gate-mode poly only)
-static const uint64_t UA_IDENTITY_B  = 0xf6311c05776c0467ULL;   // re-pinned (per-voice wander, CC_FIX_PER_VOICE_ADVANCE_WANDER; then tie-emergent CC_PROMPT_POLY_TIE_EMERGENT — the mode-B trace moves: same-degree/different-octave mono joins slide to the drawn octave, poly S1 derives its own tie)
-static const uint64_t UA_IDENTITY_BS = 0xb01edb7cad398f9fULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B)
+static const uint64_t UA_IDENTITY_B  = 0xcfe19cde4fb3adf5ULL;   // re-pinned (per-voice wander, CC_FIX_PER_VOICE_ADVANCE_WANDER; then tie-emergent CC_PROMPT_POLY_TIE_EMERGENT — the mode-B trace moves: same-degree/different-octave mono joins slide to the drawn octave, poly S1 derives its own tie); then VARLEG RETIREMENT 2026-11-30 (VAR/LEG read their own position instead of V1's; every mode-A digest stayed put, which confines the move to the poly VAR/LEG path)
+static const uint64_t UA_IDENTITY_BS = 0xa3c8e0c861f2d9ceULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B; then VARLEG RETIREMENT 2026-11-30 (VAR/LEG read their own position instead of V1's; every mode-A digest stayed put, which confines the move to the poly VAR/LEG path))
 static const uint64_t UA_NONDIV_A    = 0xe2726ae1498b2cc5ULL;   // UNMOVED (mode A)
-static const uint64_t UA_NONDIV_B    = 0x7c047fff3fbb9f9eULL;   // re-pinned (per-voice wander; then tie-emergent CC_PROMPT_POLY_TIE_EMERGENT — same move as UA_IDENTITY_B)
-static const uint64_t UA_NONDIV_BS   = 0x6da2c94e66763ba0ULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B)
+static const uint64_t UA_NONDIV_B    = 0x477cbd8759a13c74ULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B; then VARLEG RETIREMENT 2026-11-30 (VAR/LEG read their own position instead of V1's; every mode-A digest stayed put, which confines the move to the poly VAR/LEG path))
+static const uint64_t UA_NONDIV_BS   = 0x9e446fb99b4b1ae1ULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B; then VARLEG RETIREMENT 2026-11-30 (VAR/LEG read their own position instead of V1's; every mode-A digest stayed put, which confines the move to the poly VAR/LEG path))
 // The MAPPED-mode digests (new behaviour — captured on the Stage-1 engine).
 static const uint64_t UA_WIN10_A     = 0xc40b7ba28a8bc0baULL;   // re-pinned (1/16T insert)
-static const uint64_t UA_WIN10_B     = 0x8ca4c5d5a1c796d4ULL;   // RE-CAPTURED 2026-11-30 (see below)
+static const uint64_t UA_WIN10_B     = 0xfc1d98e042356f07ULL;   // RE-CAPTURED 2026-11-30 (see below), then re-pinned the same day for the VARLEG RETIREMENT
 // UA_WIN10_B, and only it, was re-captured on 2026-11-30. Its previous value
 // (0x561c1a7f4c6799da) came from c8154aa8 on 2026-10-31, "re-pin the five mode-B digests
 // post-merge (the documented step-advance moves)"; UA_WIN10_A and UA_WIN10O4_A were NOT

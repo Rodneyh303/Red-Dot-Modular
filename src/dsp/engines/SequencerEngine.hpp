@@ -654,7 +654,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // array-ified — [0] is THE mono/locked scan (every pre-existing reader; the
     // scanHold_() below is its increment). The per-voice slots [1..] stay 0/unread
     // in the locked build; Stage 2's divergence gates them on the VAR-lane
-    // delegation (varlegDelegated) and resets them at the decision sites.
+    // delegation (retired 2026-11-30) and resets them at the decision sites.
     std::array<int, kVoiceSlots> scanOfsV_ = {};
     // (CC_PROMPT_VARIATION_CENTRE) THE CENTRE GATE: at the neutral centre (|p| <= eps)
     // the ESCAPE PROBABILITY is zero — the advance threshold is 0, so the draw can never
@@ -1379,34 +1379,33 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     static constexpr int EDITOR_LANE_LEGATO    = 6;
 
     // SANDS CONSOLIDATION Step 5: perVoiceArticulation flag REMOVED entirely.
-    // The per-voice VAR/LEG draw is always-on (Step 2 promoted it). The delegation
-    // system (varlegLocalEast_) is the sole control. Lantern now reads pv.gs.slurForward
-    // directly (no flag check). Menu item and persistence removed.
+    // The per-voice VAR/LEG draw is always-on (Step 2 promoted it). Lantern reads
+    // pv.gs.slurForward directly (no flag check). Menu item and persistence removed.
+    // The varlegLocalEast_ delegation that used to be "the sole control" is retired too
+    // (2026-11-30) — there is no control now: VAR/LEG read their own position always.
 
-    // VAR/LEG per-voice delegation (EAST_EXTRA_LANES §4d). false (default) = delegate to
-    // mono → the voice reads MONO's VAR/LEG position, so it mirrors mono (silent). true =
-    // Local East → the voice reads its OWN LOR slot and may diverge. Indexed [bank][lane],
-    // bank 0..14 = V2..V16, lane 0 = VAR, 1 = LEG. Zero-init = all-delegate = follow mono,
-    // which is also the correct fallback when East is absent (nothing sets Local East).
-    // Pushed each cycle by MonsoonExpanderManager from the East delegation params.
-    std::array<std::array<bool, 2>, kVoiceSlots> varlegLocalEast_ = {};
-    // TIGHTEN (CC_PROMPT_STRONG_TYPES): VoiceSlot-only. (lane stays int: 0=VAR/1=LEG is
-    // the 2-wide varleg axis, NOT a PL_ LaneId.)
-    void setVarlegLocalEast(VoiceSlot bank, int lane, bool localEast) {
-        if (bank.v >= 0 && bank.v < kVoiceSlots && lane >= 0 && lane < 2) varlegLocalEast_[bank.v][lane] = localEast;
-    }
-    // VAR = lane 0, LEG = lane 1.
-    bool varlegDelegated(VoiceSlot bank, int lane) const {
-        return !(bank.v >= 0 && bank.v < kVoiceSlots && lane >= 0 && lane < 2 && varlegLocalEast_[bank.v][lane]);
-    }
+    // (VARLEG POSITION DELEGATION DELETED 2026-11-30 — Rodney: "var and legato should not
+    // be getting special treatment".) The per-(voice,lane) flag, its setter and its
+    // delegated-predicate are gone. They answered a question NO OTHER LANE HAD: whose PLAYHEAD
+    // does this lane read — this voice's, or V1's. polyLaneStep(lane, voice) handles all
+    // seven lanes with no such check, always reading the voice's own window on its own tick;
+    // VAR and LEG additionally had getVariationStepForVoice / getLegatoStepForVoice, which
+    // consulted the flag and by default returned V1's position, and the gate code used THAT
+    // path. Two read paths for two lanes, one for the other five, and the privileged one was
+    // the live one. VAR/LEG now go through polyLaneStep like everything else.
+    //
+    // This is NOT the same question as SandsTopology::timeOwner, which answers whose authored
+    // L/O/R defines a window (a PANEL). Ownership still governs the VALUES, so a VAR lane
+    // delegated to Macro still uses Macro's L/O/R — it just reads its own position in that
+    // window now, exactly as a delegated MELODY lane always has.
 
-    // Per-voice VARIATION step — mono's getStrandIdx transform, driven by THIS voice's LOR window.
-    // Delegated voices (default) return mono's variation step, so they mirror mono.
-    int getVariationStepForVoice(VoiceSlot bank) const;
-
-    // Per-voice LEGATO step — same, for Rule 2's per-voice slur roll. Delegated voices (default)
-    // return mono's legato step. Present now (Step 1) so Rule 2 consumes it without re-plumbing.
-    int getLegatoStepForVoice(VoiceSlot bank) const;
+    // (getVariationStepForVoice / getLegatoStepForVoice DELETED 2026-11-30.) They were the
+    // VAR/LEG-only second read path. Their non-delegated bodies were identical to
+    // polyLaneStep(lane, voice): same effectiveLaneLor feed, same laneTickV_ tick (that is
+    // what polyLaneTick resolves to), and the `& (kMaskRing - 1)` fold polyLaneStep applies
+    // is a no-op because getStrandIdx already returns `% kMaskRing`. So the call sites now
+    // use polyLaneStep(LaneId{PL_VARIATION}, v) and polyLaneStep(LaneId{PL_LEGATO}, v) —
+    // the same accessor every other lane uses.
 
     // This voice's note-length index, CLAMPED so its hold can never exceed mono's.
     // DOTTED BUILD: the table is no longer index-monotone — the clamp (lengthCeiling /
@@ -1447,7 +1446,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // ONE read point per store for the derive/holder-path lane LOR + dir; each
     // returns EXACTLY what the raw reads return today (same stores, same clamps,
     // same fallbacks). The existing delegation stays WITH ITS CALLERS
-    // (varlegDelegated's early returns, the mono-slot special forms — the D6
+    // (the retired varlegDelegated early returns, the mono-slot special forms — the D6
     // SWEEP boundary) — this is the READ unification only, so C1's latch inside
     // these catches every derive read by construction. Direction rides the same
     // accessors (C3's benefit).
