@@ -109,7 +109,7 @@ static void fillSlewedGolden(PatternEngine& pe) {
 
 // Simulate the manager's East-spread pass on `lane` (the manager is rig-invisible — these
 // are the exact writes it performs, at the engine's own seams):
-//   • the CONTROL-RATE mono write: polyRandom(0,lane)[i] = applyMono(pe, lane, i, spread)
+//   • the CONTROL-RATE mono write: polyRandom(0,lane)[i] = applyPoly(pe, lane, 0, i, spread)
 //     with the OWNER's spread from the engine spread store (the spread pass);
 //   • the STEP-RATE poly writes: cachedPolySpread[v][lane] + refreshPolyRandomCell (which
 //     also refreshes the warp mirror cell — the full rig-visible spread path).
@@ -121,7 +121,7 @@ static void eastSpreadWrite(SequencerEngine& se, int lane, float eastSpread) {
     pe.cachedSpreadInitialized = true;   // refreshPolyRandomCell's gate (set in sync())
     se.spreadERef(0, lane) = eastSpread; // the store holds the OWNER's spread on this lane
     for (int i = 0; i < 16; ++i)
-        pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{lane})[i] = redDot::SpreadInterp::applyMono(pe, lane, i, eastSpread);
+        pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{lane})[i] = redDot::SpreadInterp::applyPoly(pe, lane, 0, i, eastSpread);
     for (int v = 1; v < 16; ++v) {
         pe.cachedPolySpread[v][lane] = eastSpread;
         for (int i = 0; i < 16; ++i) se.refreshPolyRandomCell(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{lane}, i);

@@ -260,7 +260,29 @@ accessor-parity gap is the reason this class keeps recurring.
 
 ---
 
-## CA7 — HIGH · "Mono is voice 0" is not true in the stores, so every layer above re-derives it (found 2026-12-01, Rodney)
+## CA7 — PARTLY RESOLVED 2026-12-01 · (was HIGH) "Mono is voice 0" is not true in the stores, so every layer above re-derives it (found 2026-12-01, Rodney)
+
+> **Done — the function layer.** All four provable redundancies are deleted:
+> `SpreadInterp::monoSlewed` / `monoSlewedPub` / `monoPreRemap`, `applyMono` (27 call sites
+> moved to `applyPoly(…, 0, …)`), the three `(v == 0)` ternaries in `effectiveProbability`,
+> and `laneProbabilityAtStep`'s `isMono` branch. Two orphans went with them: `target()` had no
+> callers at all, and `v1caSrc` was used only by `applyMono`'s assert. Net −101 lines across
+> `SpreadInterp.hpp`, `VoiceResolver.hpp` and `SequencerEngine.hpp`. Suites 194/194.
+>
+> The deletion was measured first, not reasoned: `test_mono_is_voice_zero` asserted the
+> identity over 4488 checks and passed on master BEFORE anything was removed. What survives in
+> that file is the lane map at row 0 plus the anchor law.
+>
+> **Two notes against earlier claims of mine.** The lint I proposed — fail on a new
+> `for (int v = 1;` voice loop — does not survive contact with the code: at
+> `SequencerEngine.cpp:1554` `v` is a SLOT and the loop does skip V1, but
+> `MonsoonExpanderManager.cpp:803` and its neighbours range over the expander's own V2..V16,
+> which may be correct by design. A grep cannot tell those apart, so no such gate was added.
+> And `applyAnchorV1Only` turned out to have live callers (`SpreadManager.hpp:308` plus four
+> suites), so it stays; it now reads `polySlewedPub(pe, lane, 0, step)`.
+>
+> **Still open — the three stores, which are the root.** Each needs a Rack feel-test, so they
+> are not folded into the mechanical pass.
 
 Rodney's question, after CA6: *why is mono still getting special treatment and own code paths?*
 Measured answer: it is not algorithmically special anywhere in this chain. Three STORES keep V1

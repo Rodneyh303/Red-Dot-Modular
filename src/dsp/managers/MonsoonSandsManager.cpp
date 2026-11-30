@@ -524,28 +524,28 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
             if (v1SpreadDirty_(axR, axM, axQ, sigSpE)) {
             for (int i = 0; i < 16; ++i) {
                 if (axR) {
-                    engine.pe.rhythmRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_REST, i, spR);
-                    engine.pe.accentRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_ACCENT, i, spA);
+                    engine.pe.rhythmRandom[i] = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_REST, 0, i, spR);
+                    engine.pe.accentRandom[i] = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_ACCENT, 0, i, spA);
                     // VAR/LEG spread — applyMono, not the raw slewed copy (the raw copy
                     // dropped the spread value entirely; under follow-CA this is meaningful, and it
                     // keeps VAR/LEG on the same path as the 5 core lanes).
-                    engine.pe.variationRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_VARIATION, i, spV);
-                    engine.pe.legatoRandom[i]    = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_LEGATO, i, spL);
+                    engine.pe.variationRandom[i] = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_VARIATION, 0, i, spV);
+                    engine.pe.legatoRandom[i]    = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_LEGATO, 0, i, spL);
                 }
                 if (axM) {
-                    engine.pe.melodyRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_MELODY, i, spM);
-                    engine.pe.octaveRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_OCTAVE, i, spO);
+                    engine.pe.melodyRandom[i] = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_MELODY, 0, i, spM);
+                    engine.pe.octaveRandom[i] = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_OCTAVE, 0, i, spO);
                 }
                 if (axQ) {
                     // QMIX spread on its OWN axis (SB_SANDS_Q).
-                    engine.pe.qmixRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_QMIX, i, spQ);
+                    engine.pe.qmixRandom[i] = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_QMIX, 0, i, spQ);
                 }
             }
             v1SpreadCapture_(axR, axM, axQ, sigSpE);
@@ -607,21 +607,21 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
                     // LANE UNIFICATION (Phase 2): spv is indexed by the unified PL_* order
                     // (the fetch loop reads getGlobalSpread from the unified store) — each
                     // axis reads its OWN lane's value.
-                    engine.pe.rhythmRandom[i]    = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_REST, i, spv[SequencerEngine::PL_REST]);
-                    engine.pe.accentRandom[i]    = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_ACCENT, i, spv[SequencerEngine::PL_ACCENT]);
+                    engine.pe.rhythmRandom[i]    = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_REST, 0, i, spv[SequencerEngine::PL_REST]);
+                    engine.pe.accentRandom[i]    = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_ACCENT, 0, i, spv[SequencerEngine::PL_ACCENT]);
                     // VAR/LEG spread: applyMono, not the raw slewed copy.
-                    engine.pe.variationRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_VARIATION, i, spv[SequencerEngine::PL_VARIATION]);
-                    engine.pe.legatoRandom[i]    = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_LEGATO, i, spv[SequencerEngine::PL_LEGATO]);
+                    engine.pe.variationRandom[i] = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_VARIATION, 0, i, spv[SequencerEngine::PL_VARIATION]);
+                    engine.pe.legatoRandom[i]    = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_LEGATO, 0, i, spv[SequencerEngine::PL_LEGATO]);
                 }
                 if (mSpM) {
-                    engine.pe.melodyRandom[i]    = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_MELODY, i, spv[SequencerEngine::PL_MELODY]);
-                    engine.pe.octaveRandom[i]    = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_OCTAVE, i, spv[SequencerEngine::PL_OCTAVE]);
+                    engine.pe.melodyRandom[i]    = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_MELODY, 0, i, spv[SequencerEngine::PL_MELODY]);
+                    engine.pe.octaveRandom[i]    = redDot::SpreadInterp::applyPoly(
+                        engine.pe, SequencerEngine::PL_OCTAVE, 0, i, spv[SequencerEngine::PL_OCTAVE]);
                 }
             }
             // Stage 2a: cache poly spread values for step-rate refresh (was: full-field

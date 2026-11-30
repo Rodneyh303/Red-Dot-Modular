@@ -78,71 +78,52 @@ int main() {
     SequencerEngine eng; eng.reset();
     seed(eng);
 
-    // ── 1. THE THREE ACCESSOR TWINS ────────────────────────────────────────────────────
-    // monoSlewed/monoSlewedPub/monoPreRemap each return `…*[0][step]`; the poly form returns
-    // `…*[voice][step]`. Same arrays, voice pinned to 0. Asserted over every lane and step
-    // rather than argued from the switch bodies.
+    // ── 1. THE LANE MAP AT THE MONO ROW ────────────────────────────────────────────────
+    // What legs 1 and 2 of this suite asserted before the deletion (CA7 step 1, commit
+    // c6bbc4e7, 4488 checks green): monoSlewed / monoSlewedPub / monoPreRemap each equalled
+    // the poly form at voice 0 over 7 lanes x 32 steps, and applyMono equalled
+    // applyPoly(voice 0) over both spread modes, 7 lanes, 32 steps and 7 amounts. Those
+    // functions are gone now, so the comparison has nothing left to compare; the proof is in
+    // that commit and in this file's history.
+    //
+    // What survives is the claim the deletion depends on going forward: the poly accessors at
+    // voice 0 read row 0 of the right per-lane array. If a lane were ever mapped to the wrong
+    // array, V1's value would silently come from another lane — the failure the deleted twins
+    // could also have had, now checked once instead of twice.
     {
-        int compared = 0;
-        for (int l = 0; l < 7; ++l)
-            for (int s = 0; s < 32; ++s) {
-                CHECKF(SI::monoSlewed(eng.pe, l, s) == SI::polySlewed(eng.pe, l, 0, s),
-                       "monoSlewed != polySlewed(voice 0) (lane=%d step=%d: %.9g vs %.9g)",
-                       l, s, (double)SI::monoSlewed(eng.pe, l, s),
-                       (double)SI::polySlewed(eng.pe, l, 0, s));
-                CHECKF(SI::monoSlewedPub(eng.pe, l, s) == SI::polySlewedPub(eng.pe, l, 0, s),
-                       "monoSlewedPub != polySlewedPub(voice 0) (lane=%d step=%d: %.9g vs %.9g)",
-                       l, s, (double)SI::monoSlewedPub(eng.pe, l, s),
-                       (double)SI::polySlewedPub(eng.pe, l, 0, s));
-                CHECKF(SI::monoPreRemap(eng.pe, l, s) == SI::polyPreRemap(eng.pe, l, 0, s),
-                       "monoPreRemap != polyPreRemap(voice 0) (lane=%d step=%d: %.9g vs %.9g)",
-                       l, s, (double)SI::monoPreRemap(eng.pe, l, s),
-                       (double)SI::polyPreRemap(eng.pe, l, 0, s));
-                ++compared;
+        struct Row { int lane; const float* live; const float* pub; const float* pre; };
+        const Row rows[7] = {
+            { SequencerEngine::PL_REST,      eng.pe.slewedRhythm[0].data(),    eng.pe.pubSlewedPolyRhythm[0].data(),    eng.pe.preRemapSlewedRhythm[0].data() },
+            { SequencerEngine::PL_MELODY,    eng.pe.slewedMelody[0].data(),    eng.pe.pubSlewedPolyMelody[0].data(),    eng.pe.preRemapSlewedMelody[0].data() },
+            { SequencerEngine::PL_OCTAVE,    eng.pe.slewedOctave[0].data(),    eng.pe.pubSlewedPolyOctave[0].data(),    eng.pe.preRemapSlewedOctave[0].data() },
+            { SequencerEngine::PL_ACCENT,    eng.pe.slewedAccent[0].data(),    eng.pe.pubSlewedPolyAccent[0].data(),    eng.pe.preRemapSlewedAccent[0].data() },
+            { SequencerEngine::PL_QMIX,      eng.pe.slewedQmix[0].data(),      eng.pe.pubSlewedPolyQmix[0].data(),      eng.pe.preRemapSlewedQmix[0].data() },
+            { SequencerEngine::PL_VARIATION, eng.pe.slewedVariation[0].data(), eng.pe.pubSlewedPolyVariation[0].data(), eng.pe.preRemapSlewedVariation[0].data() },
+            { SequencerEngine::PL_LEGATO,    eng.pe.slewedLegato[0].data(),    eng.pe.pubSlewedPolyLegato[0].data(),    eng.pe.preRemapSlewedLegato[0].data() },
+        };
+        for (int r = 0; r < 7; ++r)
+            for (int st = 0; st < 32; ++st) {
+                CHECKF(SI::polySlewed(eng.pe, rows[r].lane, 0, st) == rows[r].live[st],
+                       "polySlewed(voice 0) is not row 0 of its lane's live array "
+                       "(lane=%d step=%d)", rows[r].lane, st);
+                CHECKF(SI::polySlewedPub(eng.pe, rows[r].lane, 0, st) == rows[r].pub[st],
+                       "polySlewedPub(voice 0) is not row 0 of its lane's published array "
+                       "(lane=%d step=%d)", rows[r].lane, st);
+                CHECKF(SI::polyPreRemap(eng.pe, rows[r].lane, 0, st) == rows[r].pre[st],
+                       "polyPreRemap(voice 0) is not row 0 of its lane's pre-remap array "
+                       "(lane=%d step=%d)", rows[r].lane, st);
             }
-        CHECKF(compared == 7 * 32, "vacuous: walked %d cells, expected 224", compared);
-        // The twins must not be trivially equal because the fixture is flat: row 0 has to
-        // differ from row 1, or every identity above would hold for the wrong reason.
+        // The fixture must distinguish the three arrays and the rows, or the checks above
+        // would pass whichever array a lane was wired to.
         CHECK(SI::polySlewed(eng.pe, 0, 0, 5) != SI::polySlewed(eng.pe, 0, 1, 5),
-              "vacuous: the fixture gives rows 0 and 1 the same material, so the twins would "
-              "agree whatever they indexed");
-        CHECK(SI::monoSlewed(eng.pe, 0, 5) != SI::monoSlewedPub(eng.pe, 0, 5),
-              "vacuous: the live and published arrays hold the same values, so a form reading "
-              "the wrong one would still pass");
-        CHECK(SI::monoSlewed(eng.pe, 0, 5) != SI::monoPreRemap(eng.pe, 0, 5),
-              "vacuous: pre-remap equals post-remap, so follow-CA legs below would collapse");
-    }
-
-    // ── 2. THE AUDIO LAW: applyMono IS applyPoly at voice 0 ────────────────────────────
-    // By substitution all four resolveFollowCaSpread fields collapse term-for-term
-    // (ownSlewed → monoSlewed, monoS → the same, targetPostRemap → the same). Measured here
-    // over both modes and the full amount range, negatives included: the V1 anchor no-op
-    // holds only at spread >= 0, so a negative amount exercises the branch a positive one
-    // cannot reach.
-    {
-        const float amts[7] = { -1.f, -0.8f, -0.15f, 0.f, 0.15f, 0.8f, 1.f };
-        int compared = 0, moved = 0;
-        for (int mode = 0; mode < 2; ++mode) {
-            for (int l = 0; l < 7; ++l) eng.pe.spreadTargetMode[l] = mode;
-            for (int l = 0; l < 7; ++l)
-                for (int s = 0; s < 32; ++s)
-                    for (int a = 0; a < 7; ++a) {
-                        const float m = SI::applyMono(eng.pe, l, s, amts[a]);
-                        const float p = SI::applyPoly(eng.pe, l, 0, s, amts[a]);
-                        CHECKF(m == p,
-                               "applyMono != applyPoly(voice 0) (mode=%d lane=%d step=%d "
-                               "amount=%.2f: %.9g vs %.9g)",
-                               mode, l, s, (double)amts[a], (double)m, (double)p);
-                        if (std::fabs(m - SI::applyMono(eng.pe, l, s, 0.f)) > 1e-6f) ++moved;
-                        ++compared;
-                    }
-        }
-        CHECKF(compared == 2 * 7 * 32 * 7, "vacuous: walked %d combinations, expected 3136",
-               compared);
-        // At least some amount must actually change the result, or the identity above is
-        // comparing two functions that both ignore their spread argument.
-        CHECKF(moved > 0, "vacuous: no (mode, lane, step, amount) moved the value away from "
-               "its spread-0 result (%d of %d) — the identity proves nothing", moved, compared);
+              "vacuous: rows 0 and 1 hold the same material");
+        CHECK(SI::polySlewed(eng.pe, 0, 0, 5) != SI::polySlewedPub(eng.pe, 0, 0, 5),
+              "vacuous: the live and published arrays hold the same values");
+        CHECK(SI::polySlewed(eng.pe, 0, 0, 5) != SI::polyPreRemap(eng.pe, 0, 0, 5),
+              "vacuous: pre-remap equals post-remap, so follow-CA collapses");
+        CHECK(SI::polySlewed(eng.pe, SequencerEngine::PL_REST, 0, 5) !=
+                  SI::polySlewed(eng.pe, SequencerEngine::PL_MELODY, 0, 5),
+              "vacuous: two lanes hold the same material, so a wrong lane map would pass");
     }
 
     // ── 3. THE RESOLVER BRANCH: both arms mint the same slot for V1 ────────────────────

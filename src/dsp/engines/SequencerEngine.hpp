@@ -2294,15 +2294,23 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // self-healing window; no new pub arrays). The old unconditional
         // applyAnchorV1Only was the bug: follow-CA bars anchored to V1 (not the CA
         // source) and showed the CA-remapped base as the spread-0 "own".
-        const float monoPub = redDot::SpreadInterp::monoSlewedPub(pe, l, step & (kMaskRing - 1));
+        // CA7: the three (v == 0) ternaries that stood here were no-ops. monoSlewedPub was
+        // polySlewedPub with the voice pinned to 0 — the SAME array, pubSlewedPoly*[0] —
+        // so at v == 0 `base` already held what `monoPub` did, and monoPreRemap likewise
+        // was polyPreRemap at voice 0. Proven over 7 lanes x 32 steps by
+        // test_mono_is_voice_zero before the forms were deleted.
+        //
+        // targetV1 is the one read that genuinely names voice 0: V1 is the interpolation
+        // anchor for EVERY voice, so it reads row 0 whatever v is. That is an argument,
+        // not a special case.
+        const float monoPub = redDot::SpreadInterp::polySlewedPub(pe, l, 0, step & (kMaskRing - 1));
         const float base = redDot::SpreadInterp::polySlewedPub(pe, l, v, step & (kMaskRing - 1));
         const float disp = redDot::resolveFollowCaSpread({
             .mode = pe.spreadTargetMode[l],
-            .ownAnchor = (v == 0) ? monoPub : base,
-            .ownPreRemap = (v == 0) ? redDot::SpreadInterp::monoPreRemap(pe, l, step & (kMaskRing - 1))
-                                    : redDot::SpreadInterp::polyPreRemap(pe, l, v, step & (kMaskRing - 1)),
+            .ownAnchor = base,
+            .ownPreRemap = redDot::SpreadInterp::polyPreRemap(pe, l, v, step & (kMaskRing - 1)),
             .targetV1 = monoPub,
-            .targetPostRemap = (v == 0) ? monoPub : base,
+            .targetPostRemap = base,
             .amount = sp });
         // Warp display composition (CC_PROMPT_05 uniform): the same per-(voice,lane)
         // mixture the engine consumes, keyed to the sampled voice. MacroOwn composes

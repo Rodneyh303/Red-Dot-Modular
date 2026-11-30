@@ -121,7 +121,7 @@ static void eastSpreadWrite(SequencerEngine& se, int lane, float eastSpread) {
     pe.cachedSpreadInitialized = true;   // refreshPolyRandomCell's gate (set in sync())
     se.spreadERef(0, lane) = eastSpread; // the store holds the OWNER's spread on this lane
     for (int i = 0; i < 16; ++i)
-        pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{lane})[i] = redDot::SpreadInterp::applyMono(pe, lane, i, eastSpread);
+        pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{lane})[i] = redDot::SpreadInterp::applyPoly(pe, lane, 0, i, eastSpread);
     for (int v = 1; v < 16; ++v) {
         pe.cachedPolySpread[v][lane] = eastSpread;
         for (int i = 0; i < 16; ++i) se.refreshPolyRandomCell(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{lane}, i);
@@ -190,7 +190,7 @@ int main() {
         // step-rate refreshPolyRandomCell — which also rebuilds the warp mirror cells):
         for (int i = 0; i < 16; ++i)
             se.pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{MEL})[i] =
-                redDot::SpreadInterp::applyMono(se.pe, MEL, i, se.spreadE(0, MEL));
+                redDot::SpreadInterp::applyPoly(se.pe, MEL, 0, i, se.spreadE(0, MEL));
         se.pe.rebuildWarpMirrorVoiceLane(0, MEL);
         for (int v = 1; v < 16; ++v)
             for (int i = 0; i < 16; ++i) se.refreshPolyRandomCell(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{MEL}, i);
@@ -207,7 +207,7 @@ int main() {
         se.pe.cachedPolySpread[0][VAR] = se.spreadE(0, VAR);
         for (int i = 0; i < 16; ++i)
             se.pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{VAR})[i] =
-                redDot::SpreadInterp::applyMono(se.pe, VAR, i, se.spreadE(0, VAR));
+                redDot::SpreadInterp::applyPoly(se.pe, VAR, 0, i, se.spreadE(0, VAR));
         se.pe.rebuildWarpMirrorVoiceLane(0, VAR);
         for (int v = 1; v < 16; ++v)
             for (int i = 0; i < 16; ++i) se.refreshPolyRandomCell(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{VAR}, i);
@@ -918,7 +918,7 @@ int main() {
                     "follow-CA poly divergence (sp=%.2f): display %.9g vs audio %.9g — the accessor is not reading the same resolution",
                     (double)s2, (double)dispPoly, (double)audioPoly);
             const float dispMono = se.effectiveProbability(dotModular::VoiceResolver::mono(), dotModular::LaneId{MEL}, S, Lens::Owner);
-            const float audioMono = redDot::SpreadInterp::applyMono(pe, MEL, S, s2);
+            const float audioMono = redDot::SpreadInterp::applyPoly(pe, MEL, 0, S, s2);
             EXPECTF(dispMono == audioMono,
                     "follow-CA mono divergence (sp=%.2f): display %.9g vs audio %.9g",
                     (double)s2, (double)dispMono, (double)audioMono);

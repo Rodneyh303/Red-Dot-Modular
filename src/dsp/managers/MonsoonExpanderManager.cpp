@@ -963,15 +963,15 @@ void MonsoonExpanderManager::macroPopulationProduce_(SequencerEngine& engine) {
             const float spQ = math::clamp(macroVis->macroBase[PL::PL_QMIX][3]   + macroVis->macroPostDelta[PL::PL_QMIX][3],   -1.f, 1.f);   // QMIX (Task 4c)
             for (int j = 0; j < 16; ++j) {
                 if (msR) {
-                    engine.pe.rhythmRandom[j] = redDot::SpreadInterp::applyMono(engine.pe, PL::PL_REST,   j, spR);
-                    engine.pe.accentRandom[j] = redDot::SpreadInterp::applyMono(engine.pe, PL::PL_ACCENT, j, spA);
+                    engine.pe.rhythmRandom[j] = redDot::SpreadInterp::applyPoly(engine.pe, PL::PL_REST, 0,   j, spR);
+                    engine.pe.accentRandom[j] = redDot::SpreadInterp::applyPoly(engine.pe, PL::PL_ACCENT, 0, j, spA);
                 }
                 if (msM) {
-                    engine.pe.melodyRandom[j] = redDot::SpreadInterp::applyMono(engine.pe, PL::PL_MELODY, j, spM);
-                    engine.pe.octaveRandom[j] = redDot::SpreadInterp::applyMono(engine.pe, PL::PL_OCTAVE, j, spO);
+                    engine.pe.melodyRandom[j] = redDot::SpreadInterp::applyPoly(engine.pe, PL::PL_MELODY, 0, j, spM);
+                    engine.pe.octaveRandom[j] = redDot::SpreadInterp::applyPoly(engine.pe, PL::PL_OCTAVE, 0, j, spO);
                 }
                 if (msQ) {
-                    engine.pe.qmixRandom[j]   = redDot::SpreadInterp::applyMono(engine.pe, PL::PL_QMIX,   j, spQ);   // QMIX own axis (SB_SANDS_Q)
+                    engine.pe.qmixRandom[j]   = redDot::SpreadInterp::applyPoly(engine.pe, PL::PL_QMIX, 0,   j, spQ);   // QMIX own axis (SB_SANDS_Q)
                 }
             }
             // Warp mirror (CC_PROMPT_03): the mono writes above — refresh row 0's
