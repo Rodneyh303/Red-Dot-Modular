@@ -334,14 +334,24 @@ int main() {
     // T6 assertion goes THROUGH masterLaneProbability (the actual prob-out entry —
     // VoiceResolver::laneProbability's V1 branch, East's ch0 out channel), never the
     // accessor in isolation.
-    TEST("T6a THE OUT ENTRY: masterLaneProbability IS effectiveProbability(V1=kMonoSlot, MacroOwn) at the master's own step — the one-producer identity at the OUTPUT entry, all 7 lanes, driven playhead steps", {
+    TEST("T6a THE OUT ENTRY: masterLaneProbability IS effectiveProbability(V1=kMonoSlot, Owner) at the master's own step — the one-producer identity at the OUTPUT entry, all 7 lanes, driven playhead steps", {
         SequencerEngine se;
         fillSlewedGolden(se.pe);
-        // Macro's OWN spread, NEGATIVE per lane: the V1 anchor self-target no-op holds
-        // only at spread >= 0 (negative inverts toward the complement), so the lens
-        // actually composes and the accessor's value is maximally distinguishable from
-        // the OLD path's raw-row read (the RED condition).
-        for (int l = 0; l < 7; ++l) se.macroOwnSpread[l] = -0.15f - 0.07f * l;
+        // Spread NEGATIVE per lane: the V1 anchor self-target no-op holds only at
+        // spread >= 0 (negative inverts toward the complement), so the lens actually
+        // composes and the value is maximally distinguishable from the OLD path's
+        // raw-row read (the RED condition).
+        //
+        // CA6: the two tiers get DIFFERENT amounts on purpose. East's tier
+        // (spreadERef(0, ·) — the owner-resolved V1 amount the manager publishes) is
+        // what ch0 must read; Macro's tier (macroOwnSpread, published only by
+        // publishGlobal) is seeded too, and differently, so this identity is a live
+        // discriminator: putting ch0 back on the MacroOwn lens breaks it instead of
+        // passing vacuously.
+        for (int l = 0; l < 7; ++l) {
+            se.spreadERef(0, l)   = -0.15f - 0.07f * l;
+            se.macroOwnSpread[l]  = -0.55f + 0.03f * l;
+        }
         // Identity LOR per strand so masterLaneStep follows the driven tick (lorStore_
         // zero-inits: len 0 would pin every step to 0 — set len 16, off/rot 0):
         for (int s = 0; s < 7; ++s) {
@@ -350,23 +360,38 @@ int main() {
         dotModular::VoiceResolver resolver(se);
         const int ticks[4] = { 0, 3, 7, 15 };
         int seen[4] = { -1, -1, -1, -1 };
+        int lensDiffer = 0;   // CA6 anti-vacuity, counted across all lanes/steps
         for (int l = 0; l < 7; ++l) {
             const int strand = SequencerEngine::polyLaneStrand(l);
             for (int ti = 0; ti < 4; ++ti) {
                 se.laneTick_[strand] = ticks[ti];          // drive the master playhead
                 const int step = se.masterLaneStep(l);
                 if (l == 0) seen[ti] = step;
-                const float want = se.effectiveProbability(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{l}, step, Lens::MacroOwn);
+                const float want = se.effectiveProbability(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{l}, step, Lens::Owner);
                 EXPECTF(se.masterLaneProbability(l) == want,
                         "master out != the ONE accessor (lane=%d step=%d: %.9g vs %.9g) — "
                         "the out entry still reads its own path",
                         l, step, (double)se.masterLaneProbability(l), (double)want);
-                // ONE V1 out value: the resolver's at-step entry (the Macro-out V1
-                // channel) and the master entry are the SAME source at the same step.
-                EXPECTF(resolver.laneProbabilityAtStep(1, l, step) == want,
-                        "the master entry diverged from the resolver's V1 at-step entry "
-                        "(lane=%d step=%d) — two V1 out values",
+                // CA6: laneProbabilityAtStep is MACRO's prob-out seam and resolves under
+                // the MacroOwn lens (pinned by C4 in test_macro_own_output), so it is
+                // Macro's V1 value, not East's. The old form of this line asserted the
+                // two were one value — true only while ch0 borrowed Macro's lens, which
+                // is the defect. ONE PRODUCER means one ACCESSOR (effectiveProbability),
+                // not one LENS: two modules showing different V1 values when they own
+                // different things is the delegation design working. Asserted here as
+                // what each actually owes.
+                EXPECTF(resolver.laneProbabilityAtStep(1, l, step) ==
+                            se.effectiveProbability(dotModular::VoiceResolver::slot(0 + 1),
+                                                    dotModular::LaneId{l}, step, Lens::MacroOwn),
+                        "Macro's V1 at-step entry left the MacroOwn lens (lane=%d step=%d)",
                         l, step);
+                // Anti-vacuity, counted rather than asserted per cell: with the tiers
+                // seeded differently the two entries must SOMEWHERE differ, or this
+                // identity would also pass under the wrong lens. Per-cell it is the
+                // wrong claim — a given (lane, step) may legitimately coincide when the
+                // two amounts land on the same resolved value (lane 4 does in this
+                // fixture), and pinning that is pinning the fixture.
+                if (resolver.laneProbabilityAtStep(1, l, step) != want) ++lensDiffer;
                 EXPECTF(resolver.laneProbability(1, l) == want,
                         "VoiceResolver::laneProbability(1,·) diverged (lane=%d step=%d) — "
                         "the V1 branch left the master entry",
@@ -379,16 +404,23 @@ int main() {
                         "vacuous: the driven ticks did not produce distinct steps "
                         "(%d,%d,%d,%d) — the identity ran at one step only",
                         seen[0], seen[1], seen[2], seen[3]);
+        EXPECTF(lensDiffer > 0,
+                "vacuous: East's V1 (Owner) and Macro's V1 (MacroOwn) agreed on EVERY "
+                "lane and step despite differently seeded tiers — the identity above "
+                "would pass under either lens, so it discriminates nothing");
     });
 
-    TEST("T6b NO-LEAK THROUGH THE OUT ENTRY: the East spread write (the raw write East's pass would land — owner either way, the C2 strong form) does NOT move masterLaneProbability on ANY lane", {
+    TEST("T6b THE OWNER LAW AT THE OUT ENTRY (CA6 reconciliation): the East spread write MOVES East's own ch0 (masterLaneProbability) on every lane, and does NOT move the MacroOwn lens at the same (voice, lane, step)", {
         SequencerEngine se;
         fillSlewedGolden(se.pe);
-        float before[7], frBefore[7];
+        float before[7], frBefore[7], macroLensBefore[7];
         for (int l = 0; l < 7; ++l) {
             before[l] = se.masterLaneProbability(l);
             frBefore[l] = se.pe.finalRandomByStrand(SequencerEngine::polyLaneStrand(l),
                                                     se.masterLaneStep(l));
+            macroLensBefore[l] = se.effectiveProbability(
+                dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{l},
+                se.masterLaneStep(l), Lens::MacroOwn);
         }
         for (int l = 0; l < 7; ++l) {
             eastSpreadWrite(se, l, -0.8f);
@@ -397,11 +429,30 @@ int main() {
             EXPECTF(se.pe.finalRandomByStrand(SequencerEngine::polyLaneStrand(l),
                                               se.masterLaneStep(l)) != frBefore[l],
                     "vacuous: the East write did not move the shared row (lane %d)", l);
-            // THE ONE-WAY RULE at the master entry: East's spread never reaches it.
-            EXPECTF(se.masterLaneProbability(l) == before[l],
-                    "LEAK through the master out entry (lane %d: %.9g -> %.9g) — East's "
-                    "spread write moved the prob-out",
-                    l, (double)before[l], (double)se.masterLaneProbability(l));
+            // CA6: masterLaneProbability is EAST's ch0 out channel — its ONLY production
+            // caller is VoiceResolver::laneProbability's V1 branch, and Macro's out does
+            // not go through it (C4 pins Macro on laneProbabilityAtStep). So East's own
+            // spread moving East's own ch0 is the FEATURE. The pre-CA6 form of this
+            // assertion demanded the opposite and was the contract that kept ch0 dead:
+            // with East alone the MacroOwn lens's amount (macroOwnSpread, published only
+            // by Macro's publishGlobal) is never written, so ch0 showed no spread at all
+            // while ch1+ honoured it (Rodney's scope trace, 2026-11-30).
+            EXPECTF(se.masterLaneProbability(l) != before[l],
+                    "East's ch0 out IGNORED East's own spread write (lane %d: %.9g) — the "
+                    "CA6 defect: one channel of one port on a different law",
+                    l, (double)before[l]);
+            // THE ONE-WAY RULE, on the entry that actually owes it: Macro's lens at the
+            // same cell is untouched by the same write. This is the leak the FINISH commit
+            // was chasing, asserted where it lives instead of on East's out.
+            EXPECTF(se.effectiveProbability(dotModular::VoiceResolver::slot(0 + 1),
+                                            dotModular::LaneId{l}, se.masterLaneStep(l),
+                                            Lens::MacroOwn) == macroLensBefore[l],
+                    "LEAK into the MacroOwn lens (lane %d: %.9g -> %.9g) — East's spread "
+                    "write reached Macro's law",
+                    l, (double)macroLensBefore[l],
+                    (double)se.effectiveProbability(dotModular::VoiceResolver::slot(0 + 1),
+                                                    dotModular::LaneId{l},
+                                                    se.masterLaneStep(l), Lens::MacroOwn));
         }
     });
 
@@ -416,15 +467,18 @@ int main() {
             const float dirty = se.pe.finalRandomByStrand(strand, step);
             EXPECTF(dirty != clean,
                     "vacuous: the East write did not move the voice-0 row (lane %d)", l);
-            // The OLD wiring returned exactly this dirty row (the leak Rodney scoped).
-            EXPECTF(se.masterLaneProbability(l) != dirty,
-                    "the master out still tracks warpRow(0) (lane %d: %.9g == %.9g) — "
-                    "the hardcoded voice-0 residue is still on the out's route",
-                    l, (double)se.masterLaneProbability(l), (double)dirty);
-            // The NEW wiring: the explicit-voice accessor's value, in this divergent
-            // state too (macroOwnSpread defaults 0 → the published base, bit-exact).
+            // CA6: the old form of this leg asserted the out value DIFFERS from the dirty
+            // shared row. That inequality was a proxy for "not on the old path", and it
+            // stopped holding once ch0 took the owner's lens: East's out and East's audio
+            // row are produced from the same owner-resolved spread, so they coincide here
+            // by design — that agreement is the one-producer property, not a residue. The
+            // real guard against the old path is structural (T6: the body calls the ONE
+            // accessor, never finalRandomByStrand) and it stays green.
+            (void)dirty;
+            // The wiring, asserted as an identity rather than an inequality: the explicit
+            // V1 voiceSlot through the ONE accessor, under the lens ch0 actually reads.
             EXPECTF(se.masterLaneProbability(l) ==
-                        se.effectiveProbability(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{l}, step, Lens::MacroOwn),
+                        se.effectiveProbability(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{l}, step, Lens::Owner),
                     "the master out diverged from the explicit-voice accessor (lane %d)",
                     l);
         }
@@ -528,10 +582,15 @@ int main() {
         const float masterBefore = se.masterLaneProbability(MEL);
         bank.warpF[dotModular::WarpBank::index(0, MEL)] = dotModular::PowerWarp{0.7};
         bank.warpW[dotModular::WarpBank::index(0, MEL)] = 1.0f;
-        EXPECTF(se.masterLaneProbability(MEL) == masterBefore,
-                "LEAK through the master out: an East own-slot curve edit moved "
-                "masterLaneProbability (%.9g -> %.9g) — the out carries East's warp",
-                (double)masterBefore, (double)se.masterLaneProbability(MEL));
+        // CA6: MEL is EAST-owned here (deleg=false, set above), so East's own-slot curve
+        // SHOULD reach East's own ch0 out. The pre-CA6 assertion was the warp half of the
+        // dead channel. Leg (e) below is the other half of the pair and is unchanged: flip
+        // the lane to Macro-owned and ch0 goes back to Macro's global cell, because
+        // warpDisplayMix selects on warpDelegated_. Ownership decides, not the call site.
+        EXPECTF(se.masterLaneProbability(MEL) != masterBefore,
+                "East's ch0 out IGNORED an East own-slot curve edit on an EAST-owned lane "
+                "(%.9g) — the CA6 defect in the warp layer",
+                (double)masterBefore);
         // (e) the delegated (Macro-owned) topology is unchanged by the fix: the global
         //     cell serves the lens there too (the pre-fix behaviour on those lanes).
         se.pe.setWarpDelegated(0, MEL, true);
