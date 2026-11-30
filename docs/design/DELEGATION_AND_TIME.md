@@ -283,6 +283,24 @@ misdescription: there is one rule and eight ownable elements per voice.
 
 ## 7. If it is ever built
 
+**Correction, 2026-11-30.** An earlier version of this section, and a claim made in chat,
+said the engine has no per-lane ownership and that the model would need new plumbing to carry
+it. Both were wrong, and for the same reason: I searched the engine instead of reading
+`SANDS_TOPOLOGY_RESOLVER_PLAN.md`. `SandsTopology` is the named authority for "who owns a
+(voice, lane)", it is built, and it is consumed at 13 sites. `SandsModifierResolver` says so in
+its own membership rule — "the delegation CONTROL itself … is SandsTopology's job: this
+resolver CONSUMES the resolved `delegated` boolean and never re-derives it."
+
+What topology does *not* answer is whose **timeline** a lane reads. Its four questions (OWNS,
+EDITABLE, LOCKED, WRITES_ENGINE) are about values and editor permissions. So the prerequisite
+for this model is not new plumbing but a fifth question on an existing authority —
+`TIME(voice, lane) → Role` — plus the voice lane becoming an ownable element so
+`owner()` can answer for it. See the 2026-11-30 review at the top of the topology plan.
+
+That also explains §2.1 properly: `varlegLocalEast_` survived every consolidation pass because
+it is not an answer to any of the four questions. Naming the fifth makes it an ordinary instance
+to migrate rather than a special case to unpick.
+
 Routing, not new machinery:
 
 - `laneSeed` (SequencerEngine.cpp ~1200) chooses `frameValue` and `identity` by the lane's owner

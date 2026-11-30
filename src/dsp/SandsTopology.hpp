@@ -3,9 +3,18 @@
 // SandsTopology — the single authority for Sands ownership / lock / editable /
 // write-guard decisions. See docs/design/SANDS_TOPOLOGY_RESOLVER_PLAN.md.
 //
-// STATUS: STEP 2 SKELETON. Built + (debug) cross-checked against the existing
-// predicates, but NOT YET CONSUMED anywhere. Behaviour-inert. Migration of the
-// scattered predicates onto this happens in later steps (3+), one site at a time.
+// STATUS (corrected 2026-11-30): CONSUMED. This is the live authority, read at 13
+// sites across Monsoon.hpp, both Sands visuals, SandsModifierResolver, SpreadResolver,
+// PatternEngine, MonsoonSandsManager and MonsoonExpanderManager. The previous comment
+// here still said "STEP 2 SKELETON ... NOT YET CONSUMED anywhere, behaviour-inert",
+// which was true when written and has been false for some time; it misled a session
+// into reporting the consolidation as barely started. If you change what this file is,
+// change this line with it.
+//
+// NOT ANSWERED HERE: whose TIMELINE a lane reads. The four questions below are about
+// values and editor permissions. Lane-level time ownership (varlegLocalEast_ is the one
+// existing instance) has no home in this authority yet - see the 2026-11-30 review in
+// docs/design/SANDS_TOPOLOGY_RESOLVER_PLAN.md and DELEGATION_AND_TIME.md.
 //
 // DESIGN DECISIONS (settled — see plan §5):
 //  1. API speaks EDITOR LANE only; all engine/PE/mono-param conversions are baked

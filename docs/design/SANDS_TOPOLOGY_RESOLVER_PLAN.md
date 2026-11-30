@@ -1,6 +1,47 @@
 # Sands Topology Resolver — consolidation plan
 
-Status: **plan, decisions settled (section 5), not actioned.** Step 1 (the single-writer
+> ## REVIEW 2026-11-30 — read this before the body below
+>
+> **The status line below is wrong, and so is the STATUS header in `SandsTopology.hpp`.** The
+> migration largely happened. `SandsTopology` is consumed in ten files — `Monsoon.hpp`, both
+> visuals, `SandsModifierResolver`, `SpreadResolver`, `PatternEngine`, `MonsoonSandsManager`,
+> `MonsoonExpanderManager` — with 13 call sites across `owner()`, `editableOn()`, `lockedOn()`
+> and `writesEngine()`. The file's own header still says "STEP 2 SKELETON … NOT YET CONSUMED
+> anywhere. Behaviour-inert." That comment misled this session into reporting the consolidation
+> as two steps of six. It has been corrected in the header; this note records why the doc
+> cannot be trusted as a status source.
+>
+> **What is stale in the body.** Mono is gone (`SANDS CONSOLIDATION Step 7: MONO removed`), so
+> `Role` is `{NONE, EAST, MACRO}` not four, and `Config` is 4 not 8 — the `MONO`,
+> `MONO_PLUS_MACRO`, Mono+East and 3-way entries in §2b no longer exist. §2a's `monoVisual`
+> pointer and `Mono::ownerDispId` inputs are gone with the module. Most of §1's survey table
+> describes predicates that have since been migrated or deleted. The step numbering in §4 is
+> also not the numbering the code uses: the source carries `SANDS CONSOLIDATION Step 1…7`
+> markers, a different series from this document's steps 1–6.
+>
+> **What is MISSING, and why it matters now.** The four questions this document names — OWNS,
+> EDITABLE, LOCKED, WRITES_ENGINE — are all about *values and editor permissions*. None of them
+> asks **whose timeline a lane reads**. That gap is the reason `varlegLocalEast_` survived every
+> consolidation pass: it is not an answer to any of the four questions, so migrating sites onto
+> topology was never going to touch it. You cannot catch what you have not named. Three things
+> follow, and the delegation model in `DELEGATION_AND_TIME.md` §3 needs the first two:
+>
+> 1. **A fifth question — `TIME(voice, lane) → Role`.** Whose frame does this lane walk? Once
+>    named, `varlegLocalEast_` is an obvious instance of it (per (voice, lane), delegating
+>    position, target mono) rather than an oddity, and it retires by migration like everything
+>    else rather than as a special fix.
+> 2. **The voice lane as an ownable element.** `owner(voice, editorLane)` addresses probability
+>    lanes only. Per the 2026-11-30 rulings there are eight ownable elements per voice — the
+>    voice lane plus seven probability lanes — and the voice lane's owner decides that voice's
+>    frame and base mode. Topology should answer for it, by a sentinel lane index or a separate
+>    `voiceLaneOwner(voice)`.
+> 3. **The base mode should derive from topology**, not be read from `voiceLorLocalEast_` at the
+>    point of use, which is what it does today in `voiceCycleModeEffective_`.
+>
+> Section 5's settled decisions still look sound; none of them assumed Mono. The body below is
+> kept for the survey and the reasoning, not as a description of current state.
+
+Status: **plan, decisions settled (section 5), PARTLY ACTIONED — see the review above.** Step 1 (the single-writer
 strand ledger) is done on branch `feature/sands-strand-write-ledger`. This document plans
 steps 2+: collapsing the scattered ownership / lock / editable / write-guard predicates
 behind one authority. The five design questions in section 5 are now decided.
