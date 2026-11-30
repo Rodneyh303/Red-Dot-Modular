@@ -202,10 +202,8 @@ json_t* PersistenceManager::toJson(Monsoon* m) {
     for (int i = 0; i < 96; ++i) json_array_append_new(ld, json_real(m->editor.laneDir[i]));
     json_object_set_new(root, "editorLaneDir", ld);
 
-    // VARLEG deleg (30) + atten (96), migrated out of params[] (NUM_PARAMS_MIGRATION.md).
-    json_t* vd = json_array();
-    for (int i = 0; i < 30; ++i) json_array_append_new(vd, json_real(m->editor.varlegDeleg[i]));
-    json_object_set_new(root, "editorVarlegDeleg", vd);
+    // editorVarlegDeleg RETIRED 2026-11-30: the VAR/LEG position-delegation store is gone
+    // (VAR/LEG read their own position always). No longer written; still tolerated on load.
     // editorVarlegAtten RETIRED: VAR/LEG CV-depth now lives in editorMacroAtten (lanes 5/6).
     // Old patches with editorVarlegAtten are still migrated on load (see the load block).
 
@@ -588,11 +586,10 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
             }
         }
     }
-    if (auto j = json_object_get(root, "editorVarlegDeleg")) {
-        if (json_is_array(j))
-            for (size_t i = 0; i < 30 && i < json_array_size(j); ++i)
-                m->editor.varlegDeleg[i] = (float)json_real_value(json_array_get(j, i));
-    }
+    // editorVarlegDeleg: READ AND IGNORED (retired 2026-11-30). An old patch that stored
+    // VAR/LEG position delegation loads without error; the setting no longer exists, so those
+    // voices' VAR/LEG lanes read their own position like every other lane. Deliberately not
+    // migrated onto anything — there is no equivalent switch to migrate it to.
     // editorVarlegAtten RETIRED: VAR/LEG CV-depth now in editorMacroAtten (lanes 5/6).
     // Migrate legacy patches: fold the old VAR/LEG atten (v*6 + lane*3 + col) into the unified
     // macroAtten store at lane 5/6 (v*28 + lane*4 + col). Old layout: lane 0=VAR,1=LEG; col 0..2.

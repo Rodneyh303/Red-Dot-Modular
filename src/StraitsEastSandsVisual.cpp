@@ -1437,10 +1437,10 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 // getLaneDir live; the store write above is what the cell now displays.)
             }
             // ── Delegation: flip local/delegated in the voice's OWN owner store ──
-            // lanes 0..4 -> ownerId(pv, engineLane) (V1 uses its own monoOwnerId slot);
-            // lanes 5..6 -> varlegDelegId(pv, VAR|LEG), which is poly-only: mono's
-            // VARIATION/LEGATO are mono strands East never owns, so ch0 is a no-op there.
-            const int eng = (lane < dotModular::SandsGrid::POLY_LANES) ? lane : -1;
+            // Every lane 0..6 -> ownerId(pv, engineLane) (V1 uses its own monoOwnerId slot).
+            // VAR/LEG used to branch to varlegDelegId here; they are full poly lanes and now
+            // delegate through the same owner store as the rest (2026-11-30).
+            const int eng = lane;   // (was `lane < POLY_LANES ? lane : -1`; POLY_LANES == 7 and lane is 0..6)
             const bool gBcast = (mod->delegModChans[lane] == 1);
             for (int ch = 0; ch < 16; ++ch) {
                 const int src = gBcast ? 0 : ch;
@@ -1449,22 +1449,16 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 if (!d) continue;
                 if (!gBcast || ch == 15) delegModSeen[lane][src] = n;
                 if (!(d & 1)) continue;          // an even number of flips is a no-op
-                if (lane >= dotModular::SandsGrid::POLY_LANES && ch == 0) continue;   // mono has no VAR/LEG delegation
-                if (lane < dotModular::SandsGrid::POLY_LANES) {
+                // (the `lane >= POLY_LANES` arm DELETED 2026-11-30.) It toggled
+                // editor.varlegDeleg, and it was UNREACHABLE: POLY_LANES == 7 and this loop
+                // runs lane 0..6, so the test was never true. Its `lane - 4` also predated the
+                // q-mix renumber. The comment at the OwnerCell bindings above already recorded
+                // that the separate varlegDeleg toggle "is no longer needed as a UI control" —
+                // this was the leftover handler, and the store it wrote is gone.
+                if (auto* mm = redDot::lookupMonsoon(mod)) {
                     // owner delegation (MACRO_OWN) lives in Monsoon::editor.eastOwns (boolean model)
-                    if (auto* mm = redDot::lookupMonsoon(mod)) {
-                        // Phase A: ch IS the new index (V1=0, V2=1..15). Was ch-1 (old poly bank index).
-                        mm->setOwnerEast(ch, eng, !mm->ownerIsEast(ch, eng));
-                        // (owner proxy write DELETED — MVC step 1d: setOwnerEast above is the home.)
-                    }
-                } else {
-                    // VAR/LEG delegation migrated to Monsoon::editor.varlegDeleg (fields)
-                    if (auto* mm = redDot::lookupMonsoon(mod)) {
-                        const int vlLane = lane - 4;
-                        const float nv = (mm->getVarlegDeleg(ch - 1, vlLane) > 0.5f) ? 0.f : 1.f;
-                        mm->setVarlegDeleg(ch - 1, vlLane, nv);
-                        // (varlegDeleg proxy write DELETED — MVC step 1d: setVarlegDeleg above is the home.)
-                    }
+                    // Phase A: ch IS the new index (V1=0, V2=1..15). Was ch-1 (old poly bank index).
+                    mm->setOwnerEast(ch, eng, !mm->ownerIsEast(ch, eng));
                 }
             }
         }

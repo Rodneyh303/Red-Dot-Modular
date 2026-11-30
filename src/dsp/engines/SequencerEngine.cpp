@@ -2773,9 +2773,9 @@ void SequencerEngine::executePolyVoice(VoiceSlot voiceIdx, const PatternInput& i
                                              // return early on the rested-ghost path).
     // Stage 2a: refresh VARIATION cell before nvIdxForVoice reads it (nvIdxForVoice
     // reads the uniform via pe.warpRow at the voice's variation step to pick the note length).
-    refreshPolyRandomCell(voiceIdx, LaneId{PL_VARIATION}, getVariationStepForVoice(voiceIdx) & (kMaskRing - 1));
+    refreshPolyRandomCell(voiceIdx, LaneId{PL_VARIATION}, polyLaneStep(LaneId{PL_VARIATION}, voiceIdx));
     // Stage 2: this voice's note length. Identical to lastStepResult.nvIdx when the voice's VAR
-    // LOR is identity (delegated → reads mono's step). Clamped so the voice can never hold past
+    // LOR is identity. Clamped so the voice can never hold past
     // mono's next event — articulation is subtractive.
     const int nvV = nvIdxForVoice(voiceIdx, input);
     // F-1 capture: this voice's drawn window this edge — the C3 ceiling its children clamp
@@ -2922,7 +2922,7 @@ void SequencerEngine::executePolyVoice(VoiceSlot voiceIdx, const PatternInput& i
         // ── Rule 2 LEAD (per-voice leading-edge slur roll) ────────────────────────────────
         // Mirror mono's LEAD commitment (executeStep), per voice: this note commits to slur its
         // gate forward into the NEXT note iff its OWN legato draw fires. The draw reads the
-        // legato strand at THIS voice's cell (getLegatoStepForVoice → mono's cell when delegated
+        // legato strand at THIS voice's cell (polyLaneStep → always this voice's own cell
         // (default) so it matches V1, own cell when Local East). Phase A: the THRESHOLD is
         // per-voice (v.legatoProb, with the mono slot legatoProb = V1 threshold); mono/V1 reads
         // the same voice-0 cell. Rolled here at the leading edge and consumed at the NEXT landing
@@ -2936,7 +2936,7 @@ void SequencerEngine::executePolyVoice(VoiceSlot voiceIdx, const PatternInput& i
                             || (rd.gateType == MonoDecision::Legato)
                             || (rd.gateType == MonoDecision::LegatoMax)
                             || (rd.gateType == MonoDecision::Tie);
-            int legIdx = getLegatoStepForVoice(voiceIdx);
+            int legIdx = polyLaneStep(LaneId{PL_LEGATO}, voiceIdx);
             refreshPolyRandomCell(voiceIdx, LaneId{PL_LEGATO}, legIdx);
             float r_polyLegato = pe.warpRow(voiceIdx, LaneId{PL_LEGATO})[legIdx];
             v.gs.slurForward = leStartingV
@@ -2949,8 +2949,8 @@ void SequencerEngine::executePolyVoice(VoiceSlot voiceIdx, const PatternInput& i
             effectiveLaneLor(voiceIdx, LaneId{EDITOR_LANE_LEGATO}, lgL, lgO, lgR, lgD);
             INFO("[R2 roll ] v=%2d step=%3lld LE=%d legCell=%2d monoCell=%2d legLOR=(%2d,%2d,%2d) "
                  "r=%.3f prob=%.3f nvV=%d canLead=%d -> slur=%d",
-                voiceIdx.v, (long long)pos_.phaseClock(transportTick_), (int)!varlegDelegated(voiceIdx.v, 1),
-                getLegatoStepForVoice(voiceIdx), getLegatoStep(),
+                voiceIdx.v, (long long)pos_.phaseClock(transportTick_), 1,   // (varlegDelegated deleted: VAR/LEG always read their own position now)
+                polyLaneStep(LaneId{PL_LEGATO}, voiceIdx), getLegatoStep(),
                 lgL,
                 lgO,
                 lgR,
@@ -3004,7 +3004,7 @@ void SequencerEngine::executePolyVoice(VoiceSlot voiceIdx, const PatternInput& i
                 const bool connect = prevSlur && stillSounding;
 #if RULE2_DEBUG
                 INFO("[R2 land ] v=%2d step=%3lld LE=%d part=%d prevSlur=%d sound=%d -> %s",
-                    voiceIdx.v, (long long)pos_.phaseClock(transportTick_), (int)!varlegDelegated(voiceIdx.v, 1),
+                    voiceIdx.v, (long long)pos_.phaseClock(transportTick_), 1,   // (LE: varlegDelegated deleted — always local now)
                         (int)v.participating, (int)prevSlur, (int)stillSounding,
                     connect ? "CONNECT" : "REARTICULATE");
 #endif
@@ -3051,7 +3051,7 @@ void SequencerEngine::executePolyVoice(VoiceSlot voiceIdx, const PatternInput& i
                     polyVerdict_[voiceIdx.v] = MonoDecision::NewNote;   // F-1: a re-strike
                 }
                 // Re-roll the forward commitment for the NEXT landing (mirror mono's LEAD, per voice).
-                { int legIdx2 = getLegatoStepForVoice(voiceIdx);
+                { int legIdx2 = polyLaneStep(LaneId{PL_LEGATO}, voiceIdx);
                   refreshPolyRandomCell(voiceIdx, LaneId{PL_LEGATO}, legIdx2);
                 float r_polyLegato = pe.warpRow(voiceIdx, LaneId{PL_LEGATO})[legIdx2];
                 v.gs.slurForward = noteCanLeadLegato(nvV)
@@ -3266,45 +3266,16 @@ int SequencerEngine::getStrandIdx(int tickCount, int len, int off, int mutation)
     return (timelineIdx + off) % kMaskRing;
 }
 
-// ── EAST_EXTRA_LANES stage 2 ──────────────────────────────────────────────────────────────────
-int SequencerEngine::getVariationStepForVoice(VoiceSlot bank) const {
-    // Delegated (default) → read mono's VARIATION position, so the voice mirrors mono.
-    // D6 SWEEP (F-4, RULED engine-internal): this default is the DELIBERATE boundary under a
-    // forest — the delegated voice keeps reading V1's cell ("the root's cell") regardless of
-    // the graph: the LOR windows produce DRAWS (lane positions), not permissions, and the
-    // draw production is not the decision structure (plan §3.7). V1's own containment does
-    // not touch its lane positions, so the delegated read is well-defined under any forest
-    // shape (V1-as-leaf included). varlegLocalEast_ remains the per-voice opt-out.
-    if (varlegDelegated(bank, 0)) return getVariationStep();
-    // Local East: read THIS voice's own window, advanced on its per-voice tick (which inherits
-    // mono's per-lane direction — a reversed mono VARIATION lane reverses this voice too).
-    // (C0 FAMILY 2) the window feeds come from the lane chokepoint — the same values the
-    // raw polyLOR triple returned (the varlegDelegated early return above stays untouched).
-    int vlL, vlO, vlR; LaneDir vlD;
-    effectiveLaneLor(bank, LaneId{EDITOR_LANE_VARIATION}, vlL, vlO, vlR, vlD);
-    return getStrandIdx(laneTickV_[bank.v][dotModular::STRAND_VARIATION],
-                        vlL, vlO, vlR);
-}
-
-int SequencerEngine::getLegatoStepForVoice(VoiceSlot bank) const {
-    // Delegated (default) → read mono's LEGATO position, so the voice's slur roll matches mono.
-    // D6 SWEEP (F-4): same boundary as the VAR getter above — the delegated default keeps
-    // reading V1's cell under any forest shape (draw production, not the decision structure);
-    // varlegLocalEast_ is the per-voice opt-out.
-    if (varlegDelegated(bank, 1)) return getLegatoStep();
-    // Local East: read THIS voice's own window, advanced on its per-voice tick (inherits mono's
-    // per-lane direction — a reversed mono LEGATO lane reverses this voice's slur roll too).
-    // (C0 FAMILY 2) the window feeds come from the lane chokepoint (as the VAR getter).
-    int lgL2, lgO2, lgR2; LaneDir lgD2;
-    effectiveLaneLor(bank, LaneId{EDITOR_LANE_LEGATO}, lgL2, lgO2, lgR2, lgD2);
-    return getStrandIdx(laneTickV_[bank.v][dotModular::STRAND_LEGATO],
-                        lgL2, lgO2, lgR2);
-}
+// (EAST_EXTRA_LANES stage 2's getVariationStepForVoice / getLegatoStepForVoice DELETED
+// 2026-11-30 — Rodney: "var and legato should not be getting special treatment".) They were
+// the VAR/LEG-only second read path, and their delegated default returned V1's position. The
+// non-delegated bodies were identical to polyLaneStep(lane, voice), so the call sites moved
+// onto that — the accessor all seven lanes share. See the note in the header.
 
 int SequencerEngine::nvIdxForVoice(VoiceSlot bank, const PatternInput& input) const {
     if (bank.v < 1 || bank.v >= kVoiceSlots) return monoParentView().nvIdx;
     // The probability array stays MONO (one shared shape); only the reading position is per-voice.
-    const int idx = getVariationStepForVoice(bank) & (kMaskRing - 1);
+    const int idx = polyLaneStep(LaneId{PL_VARIATION}, bank);
     const float r = pe.warpRow(bank, LaneId{PL_VARIATION})[idx];
     const int nv  = const_cast<SequencerEngine*>(this)->getNoteLenIdx(lastNoteVal_, input, r);
     // CLAMP to the parents' event grid (C3 lengthCeiling, F-1: the REAL fold over the staged

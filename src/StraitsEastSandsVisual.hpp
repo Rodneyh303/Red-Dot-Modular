@@ -168,11 +168,11 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // VAR/LEG per-voice delegation toggle (EAST_EXTRA_LANES §4d). 0 = delegate to mono
     // (default), 1 = Local East (own LOR). 15 poly voices (v=0..14 = V2..V16) × 2 lanes
     // (lane 0 = VAR, 1 = LEG). V1 is mono → always follows, no toggle.
-    // VAR/LEG delegation + attenuation MIGRATED to Monsoon::editor (NUM_PARAMS_MIGRATION.md):
-    // use monsoon->getVarlegDeleg/setVarlegDeleg(v,lane) and
-    // getVarlegAtten/setVarlegAtten(v,lane,col). The DISPLAY proxy varlegDelegDispId re-homed
-    // to this expander's own namespace (VARLEG_DELEG_DISP_START, above) since it drives a
-    // visible OwnerCell.
+    // VAR/LEG position delegation is RETIRED (2026-11-30): editor.varlegDeleg and the engine
+    // flag it fed are deleted, and VAR/LEG read their own position like the other five lanes.
+    // VAR/LEG attenuation lives in the unified macroAtten store (lanes 5/6). The
+    // VARLEG_DELEG_DISP ids above are kept only so the panel-slot numbering after them does
+    // not shift; they reserve no param slots and nothing reads them.
     // East's per-voice LANE DIRECTION bank (plans/lane_direction_homes.md). 4-state per lane:
     // 0=Forward 1=Reverse 2=Pendulum 3=PingPong (SequencerEngine::LaneDir). Poly-bank indexed
     // like ownerId/varlegDelegId (v = 0..14 = V2..V16); lane = STRAND index 0..5. The manager
@@ -297,9 +297,9 @@ struct StraitsEastSandsVisual : Module {
             // VAR/LEG delegation (§4d): the only target is mono (no Macro), so this is a
             // clean binary — follow mono (default, silent) or Local East (own LOR). lane
             // 0 = VAR, 1 = LEG. Rendered as the lane-end toggle for editor lanes 4/5.
-            // VAR/LEG delegation store MIGRATED to Monsoon::editor.varlegDeleg
-            // (NUM_PARAMS_MIGRATION.md) -- no configSwitch; setVarlegDeleg carries it. The
-            // visible selected-voice cell is varlegDelegDispId (expander-local, configured below).
+            // (VAR/LEG position delegation retired 2026-11-30 — no store, no cell, no
+            //  configSwitch. VAR/LEG delegate their VALUES through the same owner store as
+            //  every other lane.)
         }
         // V1 (mono) per-lane owner store (spare MACRO_OWN slot v=15). Default 0.f =
         // inherit Macro, matching the poly ownerId and ownerDispId defaults (consistent
@@ -431,9 +431,9 @@ struct StraitsEastSandsVisual : Module {
         // No configSwitch here anymore -- the direction state is plain fields on Monsoon,
         // reached via getLaneDir/setLaneDir. (Default Forward = 0 = field default.)
         // V1 owner base MIGRATED to Monsoon::editor.macroOwn (mono slot) -- no configSwitch.
-        // VAR/LEG delegation (2): STORE-BACKED (MVC step 1d). varlegDelegDispId ids KEPT (name
-        // panel slots) but reserve NO param slots — OwnerCell reads/writes editor.varlegDeleg via
-        // get/setVarlegDeleg(polyVoice, lane) (poly-only; V1 locked). No configSwitch.
+        // VAR/LEG delegation: RETIRED 2026-11-30. The varlegDelegDispId ids are kept so the
+        // panel-slot numbering after them does not shift; they reserve no param slots and no
+        // OwnerCell reads them (the store they read is deleted).
         // Per-voice CV depth for each of the 12 jacks — its own bank is 16-wide now
         // (slot 0 = voice 1/mono, slot v = voice v+1), so the mono mix-in's depth no longer
         // aliases poly voice 2's. The panel's 12 attenuverters are display proxies copied to
