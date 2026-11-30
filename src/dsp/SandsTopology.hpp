@@ -79,8 +79,12 @@ struct SandsTopology {
         // Ownership params. EDITOR-lane indexed, 7 lanes (MEL/OCT/QMIX/REST/ACC/VAR/LEG).
         //   eastV1Owner[l]      : East's   ownerDispId(l)  > 0.5  (true = East local-owns)
         //   eastPolyOwner[v][l] : East's   ownerId(v,l)    > 0.5  (true = East local-owns; v = voiceSlot, [0]=V1 unused)
-        bool eastV1Owner[7]      = { true, true, true, true, true, true, true };
-        bool eastPolyOwner[16][7] = {};   // default false → Macro-owned until set; caller fills when East present
+        // std::array since 2026-11-30 (Rodney): these were the two bare C arrays the
+        // ARRAY_CONTAINER_AUDIT allowlist was carrying, and the only reason the new
+        // singleton rows below looked like they should match them. Every use is a plain
+        // subscript, so the change is mechanical — in.eastPolyOwner[v][l] reads the same.
+        std::array<bool, 7> eastV1Owner = { true, true, true, true, true, true, true };
+        std::array<std::array<bool, 7>, 16> eastPolyOwner = {};   // default false → Macro-owned until set; caller fills when East present
 
         // ── The two SINGLETON elements' ownership (voice lane, mask) ───────────────
         // The probability lanes' ownership lives in Monsoon (editor.eastOwns, 16x7).
@@ -92,9 +96,6 @@ struct SandsTopology {
         //   maskEastOwns[v]      : engine maskLocalEast_[v]       (painted pattern + kind)
         // Both voiceSlot-indexed (0 = V1, 1..15 = V2..V16), like eastPolyOwner's writer.
         // Defaults mirror the engine's: false, i.e. follow Macro.
-        // std::array, not bare C arrays: the ARRAY_CONTAINER_AUDIT guard in run_all.sh
-        // blocks new bare declarations, and the neighbouring eastV1Owner/eastPolyOwner
-        // are grandfathered by the allowlist rather than endorsed.
         std::array<bool, 16> voiceLaneEastOwns = {};
         std::array<bool, 16> maskEastOwns      = {};
 
