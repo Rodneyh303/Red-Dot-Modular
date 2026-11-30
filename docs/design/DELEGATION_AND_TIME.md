@@ -42,6 +42,26 @@ The general case is `ownerIsEast(v, lane)`: all seven lanes, delegating to Macro
 the control tier into the per-voice value stores. Position always comes from the voice. What
 per-lane delegation does *not* carry today is time.
 
+Two things about this table, settled 2026-11-30 (the reasoning is in the addendum to
+`SANDS_TOPOLOGY_RESOLVER_PLAN.md`):
+
+**The four switches address three lane TYPES, and only one type is on the lane axis.** Probability
+lanes carry LOR, probability, spread and per-step values, and are owned per (voice, lane). The
+voice lane carries LOR, direction and cycle mode, one per voice. The mask carries a painted
+pattern and a kind, one per voice, and owns no L/O/R — it borrows timing. The mask's stores have
+the voice row's shape (voice × item, plus one scalar set for the Macro tier), not the probability
+lanes' (voice × lane × item), so it was built on the voice row's shape all along. This is why four
+separate passes at unifying voices and lanes never touched the voice lane: they ranged over the
+lane index, which is pinned at seven members in four places, and a store with no lane index cannot
+be reached that way.
+
+**`maskLocalEast_` does not govern mask timing.** The voice lane's LOR delegation does, through the
+one abs1 window read in `outputMaskPasses`. `maskLocalEast_` governs the pattern and the kind only.
+That keeps the `CC_DIRECTIVE_MASK_AND_VOICELOR` ruling — the abs1 sound region *is* the voice's
+range — rather than overriding it. Follow-R, which once read a rotation through
+`maskLocalEast_`, was retired on 2026-11-21 and deleted on 2026-11-30; it had been unreachable
+behind a compile-time false the whole time.
+
 ### 2.1 The VAR/LEG residue — unify the structure
 
 `varlegLocalEast_[v][2]` looks at first like a precedent for per-lane delegation inside the

@@ -41,6 +41,103 @@
 > Section 5's settled decisions still look sound; none of them assumed Mono. The body below is
 > kept for the survey and the reasoning, not as a description of current state.
 
+---
+
+## ADDENDUM 2026-11-30 — why the unification passes missed the voice lane, and the three lane types
+
+The review above says `varlegLocalEast_` survived because nothing asked whose timeline a lane
+reads. That is true but incomplete. Rodney's question was sharper: `LaneMapping`,
+`VoiceLaneTypes`, `VoiceResolver` and `SandsModifierResolver` were each built to make the voice
+and lane data structures consistent and to hunt down privileged ones. All four missed the voice
+lane. Why?
+
+### The answer is the axis, not the attention
+
+Every pass ranged over the **lane axis**, and that axis is defined as exactly seven members in
+four places:
+
+| Where | Definition |
+|---|---|
+| `LaneMapping.hpp` | `EngineStrand` 0..6, `NUM_STRANDS = 7` |
+| `VoiceLaneTypes.hpp` | `LaneId` 0..6, `kLaneIdCount = 7` |
+| `VoiceLaneTypes.hpp` | `allLanes()`, with `static_assert(... == 7)` |
+| `SandsTopology.hpp` | `kPolyLanes = 7` |
+
+The voice lane is in none of them. `grep` for `STRAND_VOICE`, `LANE_VOICE` or `PL_VOICE` across
+those three headers returns nothing. A pass that enumerates lanes, asserts there are seven, and
+makes all seven uniform cannot discover an eighth thing that was never enumerated. Each pass did
+its job correctly on the set it was handed. The set was the defect.
+
+The store shapes show the same thing mechanically. A probability lane's LOR has three axes; the
+voice lane's has two:
+
+| | Store | Shape | Who decides East vs Macro | Where that lives |
+|---|---|---|---|---|
+| Probability lane | `lorStore_[slot][lane][item]` | voice × lane × item | `eastOwns[v*7+l]` → `SandsTopology::owner(v,l)` | `Monsoon.hpp`, 112 bools |
+| Voice lane | `voiceLorStore_[slot][item]` | voice × item | `voiceLorLocalEast_[v]` | the engine, 16 bools |
+| Macro voice lane | `macroVoiceLor_[item]` | item only | — | the engine |
+| Mask | `maskKind_[slot]`, `maskAnchored_[slot]`, … | voice × item | `maskLocalEast_[v]` | the engine, 16 bools |
+| VAR/LEG position | — | — | `varlegLocalEast_[v][2]` | the engine |
+
+No pass over the lane index can reach a store that has no lane index. That is the whole
+explanation, and it predicts the two further problems: four delegation stores, two different
+homes (Monsoon for probability-lane ownership, the engine for everything else), three different
+shapes. Unifying the axis is not enough on its own — the authority has to end up reading all
+four stores, or they keep drifting.
+
+### Three lane types, not two (Rodney, 2026-11-30)
+
+The mask is its own data type, even though the UI shows it with the voice lane today:
+
+- **Probability lane** — carries LOR, probability, spread, per-step values. Seven of them per
+  voice, owned per (voice, lane).
+- **Voice lane** — carries LOR, direction, cycle mode. One per voice.
+- **Mask** — carries a painted pattern and a kind. One per voice. Borrows timing; owns no L/O/R
+  of its own.
+
+The mask's stores already have the voice row's shape, not the probability lanes' — voice × item
+with a single scalar set for the Macro tier, exactly like `voiceLorStore_` plus
+`macroVoiceLor_`. So the mask was built on the voice row's shape all along. A probability lane
+has a mask only in the sense that the voice it belongs to does.
+
+### Do NOT promote the voice lane to an eighth `LaneId`
+
+It touches 85 sites across 11 files plus four `static_assert`s, and it is wrong on the merits.
+The voice lane has no probability, no mask of its own, no spread and no per-step editing. Every
+loop over `allLanes()` doing probability work would need to skip it. That recreates the
+privileged lane in a new place, one `if` at a time — the same shape as the defect being fixed.
+
+**The direction instead: make the lane set TAGGED rather than a flat 0..6.** Each member
+declares which operations it carries. Then a loop asks "do you have probability?" instead of
+testing the lane index against a list of exceptions, and the voice lane and the mask join the
+set without inheriting operations they do not have. Points 1 and 2 of the review above fall out
+of this: `TIME(voice, lane)` has a domain to range over, and the voice lane becomes ownable by
+the same mechanism as everything else rather than needing a sentinel index or its own accessor.
+
+### The mask's timing delegates with the voice lane (ruling, 2026-11-30)
+
+Settled: **the voice lane's LOR delegation governs all of the mask's timing**, and
+`maskLocalEast_` governs only the pattern and the kind.
+
+The live code already satisfied this. The mask's only read of the voice LOR is the abs1 window
+(L and O) in `outputMaskPasses`, through `effectiveVoiceLor`, which follows
+`voiceLorLocalEast_`. `MASK_CYCLE` and painted masks read no voice LOR at all. This keeps the
+earlier `CC_DIRECTIVE_MASK_AND_VOICELOR` ruling intact — the abs1 sound region *is* the voice's
+range — rather than overriding it.
+
+That the mask's entire timing tie to the voice lane is one window read also makes the mask cheap
+to own separately when the tagged set lands. There is one read to route, not a web of them.
+
+**Correction of record.** A session claim that the mask read rotation through its own delegation
+switch, giving a live split between two switches, was wrong. The comment it came from described
+a law that stopped executing when follow-R was retired on 2026-11-21: the push hard-coded
+`followR = false`, so the rotation read sat behind a compile-time false and never ran. The
+machinery was deleted on 2026-11-30 (`maskFollowR_`, `maskMacroFollowR_`, `maskAnchorR_`,
+`maskMacroAnchorR_`, `rotMaskRing`). The error was reading a comment as behaviour without
+checking whether the branch guarding it could be reached.
+
+---
+
 Status: **plan, decisions settled (section 5), PARTLY ACTIONED — see the review above.** Step 1 (the single-writer
 strand ledger) is done on branch `feature/sands-strand-write-ledger`. This document plans
 steps 2+: collapsing the scattered ownership / lock / editable / write-guard predicates
