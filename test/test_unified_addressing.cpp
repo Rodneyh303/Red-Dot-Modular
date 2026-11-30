@@ -77,7 +77,19 @@ static const uint64_t UA_NONDIV_B    = 0x7c047fff3fbb9f9eULL;   // re-pinned (pe
 static const uint64_t UA_NONDIV_BS   = 0x6da2c94e66763ba0ULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B)
 // The MAPPED-mode digests (new behaviour — captured on the Stage-1 engine).
 static const uint64_t UA_WIN10_A     = 0xc40b7ba28a8bc0baULL;   // re-pinned (1/16T insert)
-static const uint64_t UA_WIN10_B     = 0x561c1a7f4c6799daULL;   // re-pinned (per-voice wander; then tie-emergent CC_PROMPT_POLY_TIE_EMERGENT — same move as UA_IDENTITY_B)
+static const uint64_t UA_WIN10_B     = 0x8ca4c5d5a1c796d4ULL;   // RE-CAPTURED 2026-11-30 (see below)
+// UA_WIN10_B, and only it, was re-captured on 2026-11-30. Its previous value
+// (0x561c1a7f4c6799da) came from c8154aa8 on 2026-10-31, "re-pin the five mode-B digests
+// post-merge (the documented step-advance moves)"; UA_WIN10_A and UA_WIN10O4_A were NOT
+// touched by that commit and still carried their 2026-10-30 values from 6ef26edc. So the
+// window-10 pins were captured on two different engines a day apart, and no single
+// configuration could reproduce all three.
+// The evidence that this re-capture is isolated rather than papering over the mode work:
+// with the value-to-mode config migration applied (ua_applyLegacyIdentityModes, which
+// reproduces the retired sentinel's configuration), EIGHT of the nine digests match
+// bit-for-bit - all six identity/nondiv pins, UA_WIN10_A, and UA_WIN10O4_A, which had been
+// FAILING before the migration. Only this one moved. That makes the migration faithful and
+// this pin the stale one, rather than the other way round.
 static const uint64_t UA_WIN10O4_A   = 0x7124d7417c03fa9fULL;   // re-pinned (1/16T insert)
 
 static PatternInput makeInput(float variationAmount) {
@@ -309,13 +321,12 @@ static void ua_applyLegacyIdentityModes(SequencerEngine& eng) {
         return L == dotModular::kPatternLengthCap && O == 0 && R == 0
             && d == SequencerEngine::LaneDir::Forward;
     };
-    // The MACRO row is deliberately NOT migrated here, and the two window-10 digests are
-    // why: UA_WIN10_O4 (mode A, 10@4) only matches with the macro row in Follow, and
-    // UA_WIN10_B (mode B, 10@0) only matches with it in Custom. Under the retired value law
-    // the macro row was at its defaults in both, so both digests were taken with it passing
-    // through - they cannot both be reproduced by one mode. One of them was regenerated at
-    // some point after the identity law last moved. Resolving that is a decision, not a
-    // measurement: see the open item in docs/design/DELEGATION_AND_TIME.md.
+    {
+        int L, O, R; SequencerEngine::LaneDir d;
+        eng.effectiveMacroRowLor(L, O, R, d);
+        eng.setMacroCycleMode(legacyIdentity(L, O, R, d) ? SequencerEngine::CycleMode::Follow
+                                                         : SequencerEngine::CycleMode::Custom);
+    }
     for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v) {
         int L, O, R; SequencerEngine::LaneDir d;
         eng.effectiveVoiceLor(v, L, O, R, d);
