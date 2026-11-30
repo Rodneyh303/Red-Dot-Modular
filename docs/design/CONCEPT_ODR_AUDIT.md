@@ -157,7 +157,41 @@ key's blind spot is the mechanism behind the reproduced desync.
 
 ---
 
-## CA6 — HIGH · "One voice's probability" has TWO implementations, and which one runs depends on the VOICE (found 2026-11-30, CONFIRMED in Rack)
+## CA6 — RESOLVED 2026-12-01 · (was HIGH) "One voice's probability" has TWO implementations, and which one runs depends on the VOICE (found 2026-11-30, CONFIRMED in Rack)
+
+> **How it was closed.** One line: the master out entry takes `ProbLens::Owner` instead of
+> `ProbLens::MacroOwn`, so the lens follows OWNERSHIP rather than the call site. The Owner
+> lens's V1 amount is `spreadERef(0, lane)`, which `MonsoonSandsManager::sprForLane` publishes
+> as `SpreadResolver::effective` with `delegated = monoOwnedByMacro(lane)` — on a Macro-owned
+> lane it already IS Macro's amount, and warp delegates the same way through
+> `warpDisplayMix`'s `warpDelegated_`. So no leak is reinstated, and `test_ui_to_resolver`
+> T7(e) proves it: flip the lane to Macro-owned and ch0 goes back to Macro's global cell
+> unchanged.
+>
+> **The pin:** `test/test_prob_out_accessor_parity.cpp` — accessor parity, not value identity.
+> Mutation-verified: with the old lens it fails 3, `test_ui_to_resolver` fails 4,
+> `test_macro_own_output` fails 1.
+>
+> **The reconciliation, and what it cost.** Five assertions across two suites had pinned the
+> OLD behaviour as the contract (T6a, T6b, T6c, T7(d), C1). All five confused "the master
+> prob-out entry" with "Macro's prob-out". Macro's out is `laneProbabilityAtStep` (C4);
+> `masterLaneProbability`'s only production caller is East's ch0. Each was retargeted to the
+> entry that actually owes the property. Two lessons worth keeping: ONE PRODUCER means one
+> ACCESSOR, not one LENS — two modules showing different V1 values when they own different
+> things is delegation working; and an anti-vacuity guard asserted per cell pins the fixture
+> (T6a's did, on lane 4) when the real claim is that the values do not ALL collapse.
+>
+> **Half of the reported symptom was not a defect.** ch0 shows no movement under spread in
+> anchor-V1 mode, and that is correct: spread interpolates each poly voice toward V1, so V1 is
+> the fixed point, and `SpreadInterp::applyMono` — the AUDIO law — collapses to the same
+> endpoints. The out agrees with the audio. The lens is only observable on spread under
+> follow-CA, where the endpoints separate; that is the leg the pin uses. Warp was a real
+> defect in both modes.
+>
+> **The root cause is NOT closed — see CA7.** The lens was picked per-voice because V1's
+> spread lives in a different store from V2..V16's. CA6 is a symptom of that split.
+
+
 
 **The symptom Rodney saw.** East's probability OUT: channel 0 reflects neither spread nor warp;
 channels 1+ reflect both. Confirmed on hardware, not inferred.
@@ -226,6 +260,49 @@ accessor-parity gap is the reason this class keeps recurring.
 
 ---
 
+## CA7 — HIGH · "Mono is voice 0" is not true in the stores, so every layer above re-derives it (found 2026-12-01, Rodney)
+
+Rodney's question, after CA6: *why is mono still getting special treatment and own code paths?*
+Measured answer: it is not algorithmically special anywhere in this chain. Three STORES keep V1
+in a parallel array, and every mono-only function exists to serve that split.
+
+**Provable redundancy — the same code twice. Byte-identical by substitution, deletable now:**
+
+| Mono form | Is exactly | Evidence |
+|---|---|---|
+| `SpreadInterp::monoSlewed` / `monoSlewedPub` / `monoPreRemap` | the poly form at voice 0 | all three return `…*[0][step]`; the poly form returns `…*[voice][step]` |
+| `SpreadInterp::applyMono` | `applyPoly(…, voice 0, …)` | substitute voice=0: `ownSlewed`, `monoS`, `own`, and all four `resolveFollowCaSpread` fields collapse term-for-term |
+| `effectiveProbability`'s three `(v == 0) ? mono… : poly…` ternaries | the poly side alone | `monoPub` IS `pubSlewedPoly*[0]`, which is what `base` reads at v=0 |
+| `VoiceResolver::laneProbabilityAtStep`'s `isMono` branch | the poly branch | `static_assert(mono() == slot(1))` is in that same file, line 189 |
+
+**Real splits — the root, three of them:**
+
+| Quantity | V1 lives in | V2..V16 live in | Note |
+|---|---|---|---|
+| lane tick | `laneTick_[l]` | `laneTickV_[v][l]` | **row 0 of `laneTickV_` is never advanced** — the loop at `SequencerEngine.cpp:1558` starts at `v=1` |
+| lane direction | `macroDirLatch_.read(strand)` | `laneDirV_[v]` | `laneDirV_[0]` IS maintained, "for store consistency" |
+| spread amount | `spread[0][lane]` (engine) | `cachedPolySpread[v][lane]` (pattern engine) | the CA6 split |
+
+**11 loops** across `SequencerEngine.cpp`, `MonsoonExpanderManager.cpp` and
+`MonsoonSandsManager.cpp` start at `v = 1`, so V1 is excluded by construction and a parallel
+mono path catches it. `masterLaneStep`, `masterLaneProbability` and `polyLaneTick`'s
+`laneTick_` fallback exist only to serve those three stores. Collapse the stores and the mono
+entries delete themselves — `masterLaneProbability` included, which is what CA6 was about.
+
+**Risk classes differ, so do not do these in one pass.** The four redundancies are mechanical
+and provable with a test that fails if the forms ever diverge. The three store collapses touch
+the audio path and need a Rack feel-test.
+
+**Standing gate, not a one-time sweep.** A test asserting every mono accessor equals its poly
+form at slot 0, plus a lint that fails on a new `for (int v = 1;` loop over voices, catches the
+next instance at the commit instead of at the scope. Without that, this class recurs: CA6 was
+its fourth appearance after four unification passes.
+
+**Confidence:** CERTAIN on the four redundancies (substitution, plus an existing
+`static_assert` for the fourth). CERTAIN on the three splits (grepped writers and loop bounds).
+
+---
+
 ## Examined and found NOT to be concept-dup
 - The tiered LOR stores (`voiceLorStore_` / `macroVoiceLor_` / `lor()` / `polyLOR()`) — the design; the resolver + effective accessors are the chokepoints.
 - `laneDir_ ← laneDirPending_` at StepEdge (`:455`) vs Phrase (`:520`) — two intentional quantizations, not copies (matches the prior audit's non-finding).
@@ -251,7 +328,13 @@ and were re-verified against this branch's code:
 > Mono-dead deletion — leaving the single `applyMacroCV` copy in `MonsoonSandsManager`. CA4's
 > "share the delegation primitive?" question now has a concrete candidate that did not exist
 > when this was written: `SandsTopology::owner(voice, Element)`, which answers delegation for
-> all nine ownable elements from all four stores. So the live order is now **CA3, CA2, CA4**.
+> all nine ownable elements from all four stores.
+>
+> **2026-12-01:** CA6 is RESOLVED (see its entry). Its root cause is filed as **CA7** — "mono
+> is voice 0" is false in three stores, which is why the lens could be picked per-voice at all.
+> CA7 leads the order now: it carries a user-visible defect class that has recurred four times,
+> and four of its items are mechanical deletions. So the live order is
+> **CA7, CA3, CA2, CA4**.
 
 1. **CA1** — the `LatchedAtBoundary` skeleton. Highest value: it's where the commit-cadence drift *bugs* occur (the double-commit, then BUG 6's edge correction — two drift events, see above). Pair with the cadence pin the line-level audit proposed.
 2. **CA5** — the `PhaseHolder` / `PositionResolver` migration. The other place drift *bugs* occur (the global<voice desync); the point-fix is cheap, the migration is the class fix.

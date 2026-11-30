@@ -263,14 +263,16 @@ int main() {
         for (int s = 0; s < 16; ++s)
             if (se.pe.finalRandomByStrand(MEL, s) != frBefore[s]) ++moved;
         EXPECTF(moved == 16, "vacuous simulation: finalRandomByStrand moved only %d/16 steps", moved);
-        // UI-to-resolver FINISH (CC_PROMPT_UI_TO_RESOLVER_FINISH_START): the master
-        // prob-out entry now routes through the ONE accessor (MacroOwn lens) — it JOINS
-        // the does-not-move side (pinned as T6 in test_ui_to_resolver). Pre-FINISH it
-        // read the shared row and moved (it was this suite's second vacuous guard).
-        EXPECTF(se.masterLaneProbability(MEL) == mpBefore,
-                "LEAK at the master entry: masterLaneProbability moved under the East "
-                "write — the out entry still reads the shared row (the FINISH rewire "
-                "regressed)");
+        // CA6: masterLaneProbability is EAST's ch0 out channel, not Macro's — Macro's out
+        // is laneProbabilityAtStep (C4). So this line goes back to being this suite's
+        // second VACUOUS GUARD, the role it held before the FINISH commit flipped it to
+        // the does-not-move side: East's write must move East's own out, or the
+        // simulation below proves nothing about one-way borrowing. The contract this
+        // suite exists for is the loop underneath, and it is unchanged.
+        EXPECTF(se.masterLaneProbability(MEL) != mpBefore,
+                "vacuous: East's own ch0 out did not move under East's spread write "
+                "(%.9g) — with ch0 inert there is nothing for the one-way rule to "
+                "separate from", (double)mpBefore);
         // THE CONTRACT: Macro's OUT is UNCHANGED — East never reaches it (one-way
         // borrowing: Macro never borrows East).
         for (int v = 1; v <= 16; ++v)

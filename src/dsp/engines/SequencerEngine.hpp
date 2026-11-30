@@ -2159,23 +2159,42 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         return getStrandIdx(laneTick_[strand], ml, mo, mr) & (kMaskRing - 1);
     }
     inline float masterLaneProbability(int polyLane) const {
-        // UI-to-resolver FINISH (CC_PROMPT_UI_TO_RESOLVER_FINISH_START): the MASTER
-        // prob-out entry (VoiceResolver::laneProbability's V1 branch — East's ch0 out
-        // channel) reads the ONE accessor: effectiveProbability at the EXPLICIT V1
-        // voiceSlot (0), MacroOwn lens, at the master's own LOR step. The OLD path
-        // (finalRandomByStrand with a bare 0 — the hardcoded voice-0 residue) read the
-        // SHARED mono row, which the owner's spread pass WRITES, so East's spread
-        // modulated this out (the leak Rodney scoped). The MacroOwn lens reads the
-        // published base + macroOwnSpread only — one-way borrowing by construction —
-        // and the value is bit-identical to VoiceResolver::laneProbabilityAtStep(1, ·)
-        // at the same step: the ONE V1 out value (bars and out read the same voice by
-        // construction). masterLaneStep keeps the direction-aware mono lane position
+        // CA6 PARITY: the MASTER prob-out entry (VoiceResolver::laneProbability's V1
+        // branch — East's ch0 out channel) reads the ONE accessor at the EXPLICIT V1
+        // voiceSlot (0), the OWNER lens, at the master's own LOR step — the SAME lens
+        // every other channel of the same port reads (ch v>0 → polyLaneProbability →
+        // cachedPolySpread, the owner-resolved amount). One port, one law.
+        //
+        // WHY NOT MacroOwn (7b1f1919's choice, reverted here — not the wiring, only the
+        // lens): that commit replaced a genuinely broken path (finalRandomByStrand →
+        // warpRow(0), a hardcoded voice-0 read of the SHARED mono row) and justified
+        // the MacroOwn lens as closing a leak, "East's spread modulated this out". But
+        // this entry is EAST's ch0, not Macro's: East's own spread moving East's own
+        // out is the feature. The defect was the hardcoded shared row, which the
+        // explicit voiceSlot + resolver delegation below fix on their own. MacroOwn
+        // reads macroOwnSpread + the GLOBAL warp cell, both authored only from Macro's
+        // panel, so with East alone ch0 sat on a tier nobody could write: no spread,
+        // no warp, while ch1+ honoured both (Rodney's scope trace).
+        //
+        // NO LEAK IS REINSTATED. The Owner lens's V1 amount is spreadERef(0, lane),
+        // published by MonsoonSandsManager::sprForLane as SpreadResolver::effective
+        // with delegated = monoOwnedByMacro(lane): on a MACRO-owned lane it already IS
+        // Macro's amount (macroBase + macroCVDelta, tap neutralized), and warp
+        // delegates the same way through warpDisplayMix's warpDelegated_. Ownership,
+        // not the call site, decides whose value ch0 shows. The one-way borrowing rule
+        // protects MACRO's consumers, which read effectiveProbability(·, MacroOwn)
+        // directly through laneProbabilityAtStep and are untouched here (pinned by
+        // test_macro_own_output T7/T8, which clobber every East-written array).
+        //
+        // The value stays bit-identical to VoiceResolver::laneProbabilityAtStep(1, ·)
+        // at the same step under the same lens: the ONE V1 out value (bars and out
+        // read the same voice by construction). masterLaneStep keeps the direction-aware mono lane position
         // (SANDS CONSOLIDATION: polyLaneStrand handles all 7 lanes incl. VAR/LEG —
         // previously this switch lacked the VAR/LEG cases, so voice 1's VAR/LEG
         // display fell back to STRAND_RHYTHM — a bug).
         // STRONG types: the mono ROLE, typed (kMonoVoiceSlot == VoiceResolver::mono()).
         return effectiveProbability(dotModular::kMonoVoiceSlot, LaneId{polyLane},
-                                    masterLaneStep(polyLane), ProbLens::MacroOwn);
+                                    masterLaneStep(polyLane), ProbLens::Owner);
     }
 
     // ── THE ONE effective-probability accessor (CC_PROMPT_UI_TO_RESOLVER_SPEC step 1) ──
