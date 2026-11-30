@@ -234,7 +234,9 @@ struct SandsTopology {
     // otherwise; with East, a cell is MACRO only when Macro is present AND the cell is
     // delegated.
     Role owner(int voice, dotModular::Element e) const {
-        if (e.isProbLane()) return owner(voice, e.lane().l);   // the existing per-lane path
+        // DERIVED from the tier matrix: a per-(voice,lane) element routes to the
+        // lane-indexed path above; the per-voice singletons fall through to the rows below.
+        if (dotModular::ownershipTiersOf(e).perLane) return owner(voice, e.lane().l);
         if (voice < 0 || voice >= 16) return Role::NONE;
         const bool eastOwnsThis = e.isVoiceLane() ? in.voiceLaneEastOwns[voice]
                                                   : in.maskEastOwns[voice];

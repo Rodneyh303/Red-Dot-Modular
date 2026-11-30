@@ -1321,10 +1321,19 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // VAR/LEG position delegation survived four unification passes.
     bool eastOwnsElement(int v, dotModular::Element e) const {
         if (v < 0 || v >= kVoiceSlots) return false;
-        if (e.isVoiceLane()) return voiceLorLocalEast_[v];
-        if (e.isMask())      return maskLocalEast_[v];
-        return false;   // a probability lane: no engine-side flag exists (see above)
+        // DERIVED from the tier matrix in VoiceLaneTypes.hpp, not decided again here: that
+        // declaration says which elements the engine holds a flag for. A probability lane
+        // has none, so it answers false rather than falling through to the voice lane's
+        // flag — and if that ever changes, it changes in ONE place.
+        if (!dotModular::ownershipTiersOf(e).inEngineFlag) return false;
+        return e.isVoiceLane() ? voiceLorLocalEast_[v] : maskLocalEast_[v];
     }
+    // The branch above is exhaustive only because exactly two kinds carry an engine flag.
+    static_assert(!dotModular::ownershipTiersOf(dotModular::Element::Kind::ProbLane).inEngineFlag
+               &&  dotModular::ownershipTiersOf(dotModular::Element::Kind::VoiceLane).inEngineFlag
+               &&  dotModular::ownershipTiersOf(dotModular::Element::Kind::Mask).inEngineFlag,
+                  "eastOwnsElement's two-way branch assumes voice lane + mask are the only "
+                  "engine-flag elements; add a kind with a flag and this fires");
     int&    macroVoiceLorRef(int item)               { return macroVoiceLor_[item]; }
     LaneDir& macroVoiceLorDirRef()                   { return macroVoiceLorDir_; }
     // Stage 2b — the AUTHORING PUSH (Monsoon's float editor rows -> this store). The
