@@ -3,7 +3,7 @@
 #include "ui/SandsGrid.hpp"
 #include "Monsoon.hpp"
 #include "dsp/LaneMapping.hpp"   // strand constants + strong lane types (identity — tables deleted Phase 3b)
-#include "ui/ModuleLookup.hpp"  // THE module-lookup authority: lookupMonsoon (monoMacroOwnsEngineLane store read — CC_PROMPT_MODULE_LOOKUP_AUTHORITY_START)
+#include "ui/ModuleLookup.hpp"  // THE module-lookup authority: lookupMonsoon (CC_PROMPT_MODULE_LOOKUP_AUTHORITY_START)
 
 using namespace rack;
 
@@ -56,16 +56,9 @@ namespace SandsMonoVisualIds {
     // recurring "owner of lane N+1 gates lane N" off-by-one, found 5×.) Given a
     // Mono module and an ENGINE lane, returns true iff Macro owns that lane (delegated).
     // Returns false if mod is null. (param <= 0.5 == Macro owns; > 0.5 == Mono/local owns.)
-    inline bool monoMacroOwnsEngineLane(rack::Module* mod, int engineLane) {
-        // engineLane is a poly lane 0..4 (unified order — editor == engine, identity).
-        if (!mod || engineLane < 0 || engineLane >= dotModular::SandsGrid::POLY_LANES) return false;
-        // MVC step 1d: owner is STORE-BACKED (editor.monoOwner via getMonoOwner). Was params[ownerDispId].
-        // Returns true iff Macro owns (delegated); no Monsoon → treat as Mono-owned (not delegated).
-        // LOOKUP AUTHORITY: the host resolves through the memoized redDot::lookupMonsoon —
-        // event-driven (onExpanderChange bumps the topology epoch), one walk per generation.
-        Monsoon* m = redDot::lookupMonsoon(mod);
-        return !(m ? m->getMonoOwner(engineLane) : true);
-    }
+    // (monoMacroOwnsEngineLane DELETED 2026-11-30 — its one caller was in the Mono-dead
+    //  arm of MonsoonSandsManager, which went with the Mono visual. SandsTopology::owner()
+    //  is the ownership authority; nothing needs a Mono-module-shaped version of it.)
 
     // ── Input IDs ─────────────────────────────────────────────────────────
     enum InputId {

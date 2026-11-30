@@ -11,7 +11,7 @@
 #include "../../StraitsEastSandsVisual.hpp"
 #include "../../ui/VisualExpanderHelpers.hpp"   // legacy include (transitive Monsoon complete type); no walk helpers used here anymore — adjacency reads ride the memoized lookupMonsoon
 #include "../../StraitsSandsMacroVisual.hpp"
-#include "../../MonsoonSandsVisualExpander.hpp"   // SandsMonoVisualIds::dirDispId for mono direction push
+#include "../../MonsoonSandsVisualExpander.hpp"   // the Mono stub type (SandsMonoVisualIds no longer read here)
 #include "../../MonsoonChangeAlleyV2.hpp"           // single-module transforms
 #include "../../MonsoonCantonment.hpp"             // containment boundary apply (the CA-sibling driver)
 #include "../ChangeAlleyTransforms.hpp"           // restructure verbs (§10)
@@ -783,7 +783,6 @@ bool MonsoonExpanderManager::macroPopulationCompare_(const SequencerEngine& engi
     if ((uint64_t)(uintptr_t)cachedMacroSandsVisual    != sig.macroVis)    return true;
     if ((uint64_t)(uintptr_t)cachedEastSandsVisual     != sig.eastVisual)  return true;
     if ((uint64_t)(uintptr_t)cachedPolyVoiceExpander   != sig.straits)     return true;
-    if ((uint64_t)(uintptr_t)cachedSandsVisualExpander != sig.monoVis)     return true;
     const bool polyBaseActive = (cachedPolyVoiceExpander != nullptr) && (engine.numPolyVoices >= 1);
     if ((int32_t)(polyBaseActive ? math::clamp(engine.numPolyVoices, 0, 15) : 0) != sig.effPolyVoices) return true;
     { const uint8_t l = engine.locked ? 1 : 0;      if (l != sig.locked) return true; }
@@ -853,7 +852,6 @@ void MonsoonExpanderManager::macroPopulationCapture_(const SequencerEngine& engi
     img.macroVis   = (uint64_t)(uintptr_t)cachedMacroSandsVisual;
     img.eastVisual = (uint64_t)(uintptr_t)cachedEastSandsVisual;
     img.straits    = (uint64_t)(uintptr_t)cachedPolyVoiceExpander;
-    img.monoVis    = (uint64_t)(uintptr_t)cachedSandsVisualExpander;
     const bool polyBaseActive = (cachedPolyVoiceExpander != nullptr) && (engine.numPolyVoices >= 1);
     img.effPolyVoices = polyBaseActive ? math::clamp(engine.numPolyVoices, 0, 15) : 0;
     img.locked        = engine.locked ? 1 : 0;

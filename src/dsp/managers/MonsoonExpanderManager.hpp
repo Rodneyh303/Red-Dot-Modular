@@ -125,7 +125,8 @@ struct MonsoonExpanderManager {
     int  caPrevStep_   = 0;
     bool caPrevLocked_ = false;  // unlock-edge detect for restructure queue
     //MonsoonSandsExpander*        cachedDnaExpander                = nullptr;
-    MonsoonSandsVisualExpander*  cachedSandsVisualExpander        = nullptr;
+    // (cachedSandsVisualExpander deleted 2026-11-30 — Mono visual killed Step 6, its
+    //  Model is permanently nullptr, so the cache could never be populated.)
     MonsoonStraitsExpander*      cachedPolyVoiceExpander          = nullptr;
     MonsoonCausewayPolyExpander* cachedCausewayPolyExpander       = nullptr;
     MonsoonChangiExpander*       cachedChangiExpander             = nullptr;
@@ -142,7 +143,6 @@ struct MonsoonExpanderManager {
 
     int scaleExpanderCount              = 0;
     int dnaExpanderCount                = 0;
-    int sandsVisualExpanderCount        = 0;
     int polyExpanderCount               = 0;
     int straitsSandsExpanderCount       = 0;
     int deepStraitsSandsEastExpanderCount = 0;
@@ -157,7 +157,6 @@ struct MonsoonExpanderManager {
         cachedChangeAlleyV2             = nullptr;
         cachedCantonment               = nullptr;
         //cachedDnaExpander                = nullptr;
-        cachedSandsVisualExpander        = nullptr;
         cachedPolyVoiceExpander          = nullptr;
         cachedCausewayPolyExpander       = nullptr;
         cachedChangiExpander             = nullptr;
@@ -173,7 +172,6 @@ struct MonsoonExpanderManager {
 
         scaleExpanderCount              = 0;
         //dnaExpanderCount                = 0;
-        sandsVisualExpanderCount        = 0;
         polyExpanderCount               = 0;
         straitsSandsExpanderCount       = 0;
         //deepStraitsSandsEastExpanderCount = 0;
@@ -213,9 +211,8 @@ struct MonsoonExpanderManager {
                 // } else if (curr->model == modelMonsoonSandsExpander) {
                 //     if (!cachedDnaExpander) cachedDnaExpander = reinterpret_cast<MonsoonSandsExpander*>(curr);
                 //     dnaExpanderCount++;
-                } else if (curr->model == modelMonsoonSandsVisualExpander) {
-                    if (!cachedSandsVisualExpander) cachedSandsVisualExpander = reinterpret_cast<MonsoonSandsVisualExpander*>(curr);
-                    sandsVisualExpanderCount++;
+                // (Mono visual branch deleted 2026-11-30: modelMonsoonSandsVisualExpander is
+                //  permanently nullptr, and no module carries a null model, so it never matched.)
                 } else if (curr->model == modelMonsoonStraitsExpander
                            || curr->model == modelStraitsBase) {
                     // StraitsBase is a subclass of MonsoonStraitsExpander — same param/IO layout,
@@ -313,18 +310,15 @@ struct MonsoonExpanderManager {
         }
     }
 
-    // True once one pointer of every ACTIVE expander type has been cached. Only lists pointers
-    // whose cache branches exist in scan() — previously it also required cachedStraitsSandsExpander
-    // and cachedWestSandsVisual, whose branches are commented out (deprecated modules), so it could
-    // NEVER be true and the scan early-outs were dead. Now it reflects the live module set, so the
-    // "stop once everything's found" optimisation actually works and the walk is honest.
-    bool allTypesFound() const {
-        return cachedScaleExpander && cachedRafflesExpander && cachedJunctionExpander
-            && cachedSandsVisualExpander && cachedPolyVoiceExpander
-            && cachedCausewayPolyExpander && cachedChangiExpander && cachedChangiT2Expander
-            && cachedShophouseExpander
-            && cachedEastSandsVisual && cachedMacroSandsVisual;
-    }
+    // (allTypesFound DELETED 2026-11-30.) It had NO callers anywhere, so the
+    // "stop once everything's found" early-out its comment described did not exist.
+    // That comment also recorded fixing an earlier version that "could NEVER be true"
+    // because it required caches whose scan branches were commented out — and the fixed
+    // version then required cachedSandsVisualExpander, which became permanently null
+    // when the Mono visual was killed in Step 6. So it could never be true again either:
+    // the same defect twice, inside the function whose comment described curing it.
+    // If an early-out is wanted, write one against the live module set rather than
+    // repairing this.
 
     /// Synchronizes data between the engine and specific expanders (Deep Straits, Visual Editors, etc.)
     void sync(SequencerEngine& engine, bool caQueueFires);
@@ -366,7 +360,7 @@ struct MonsoonExpanderManager {
     // words stay FIRST so a presence flip short-circuits the walk.
     struct PopulationSig {
         // ── inputs ──
-        uint64_t macroVis, eastVisual, straits, monoVis;   // presence/identity
+        uint64_t macroVis, eastVisual, straits;   // presence/identity (monoVis deleted 2026-11-30)
         int32_t  effPolyVoices;
         uint8_t  locked;
         uint32_t scopeLiveMask;
