@@ -37,7 +37,9 @@ int main() {
         }
         std::snprintf(msg, sizeof msg, "voice dir %d: with follow-R pushed ON the painted mask stays on steps 2,5,7 for every R", (int)d);
         CHECK(staticOK, msg);
-        CHECK(!eng.maskFollowR_[V3.v], "the engine never arms follow-R from the push");
+        // (MACHINERY DELETED 2026-11-30) maskFollowR_ is gone, so "the engine never arms
+        // follow-R" is true by construction — there is nothing left to arm. The static
+        // behaviour above is the whole claim now.
     }
     std::printf(g_fail ? "\nFAILED (%d)\n" : "\nOK\n", g_fail);
     return g_fail ? 1 : 0;

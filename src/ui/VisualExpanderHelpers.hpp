@@ -56,7 +56,6 @@ inline bool isClaimedExpander(rack::Module* self, Monsoon* mon) {
     return s == (const void*)em.cachedScaleExpander
         || s == (const void*)em.cachedRafflesExpander
         || s == (const void*)em.cachedJunctionExpander
-        || s == (const void*)em.cachedSandsVisualExpander
         || s == (const void*)em.cachedPolyVoiceExpander
         || s == (const void*)em.cachedCausewayPolyExpander
         || s == (const void*)em.cachedChangiExpander

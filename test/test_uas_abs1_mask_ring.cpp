@@ -45,9 +45,9 @@ static std::vector<StepObs> march(SequencerEngine& eng, int steps) {
 }
 
 // The shared rig: a Local-East V2 row (L/O/R), the base kind, and the painted
-// overlay (the anchored mask + the anchor R + the rotation source).
+// overlay (the anchored mask).
 static void rig(SequencerEngine& eng, int G, int L, int O, int R,
-                bool abs1, uint32_t mask, bool followR) {
+                bool abs1, uint32_t mask) {
     eng.reset();
     eng.updateWindow((float)G, 0.f, false, 0.f, 0.f, false);
     eng.numPolyVoices = 2;
@@ -57,9 +57,7 @@ static void rig(SequencerEngine& eng, int G, int L, int O, int R,
     eng.voiceLorRef(V2S, SequencerEngine::LOR_ROT) = R;
     eng.maskLocalEast_[V2S.v] = true;
     eng.maskKind_[V2S.v] = abs1 ? SequencerEngine::MASK_DYNAMIC : SequencerEngine::MASK_CYCLE;
-    eng.maskAnchored_[V2S.v] = mask;
-    eng.maskAnchorR_[V2S.v] = 0;        // the paint was made at base R = 0
-    eng.maskFollowR_[V2S.v] = followR;
+    eng.maskAnchored_[V2S.v] = mask;   // the painted copy as authored (static)
 }
 
 // ── PART A: the abs1 A-series ────────────────────────────────────────────────
@@ -76,7 +74,7 @@ static void a_series() {
     };
     for (const Cfg& c : cfgs) {
         SequencerEngine eng;
-        rig(eng, c.G, c.L, c.O, c.R, c.abs1, 0xFFFFFFFFu, false);
+        rig(eng, c.G, c.L, c.O, c.R, c.abs1, 0xFFFFFFFFu);
         // The declared L stays as authored — no cached min (A4's second point).
         int dL, dO, dR; SequencerEngine::LaneDir dd;
         eng.effectiveVoiceLor(V2S.v, dL, dO, dR, dd);
@@ -99,7 +97,7 @@ static void a_series() {
         // CURRENT G, zero residue: before {0..3} sound / {4..7} silent; after ALL
         // 4 (L >= G), immediately; the declared L stays 4 throughout.
         SequencerEngine eng;
-        rig(eng, 8, 4, 0, 0, true, 0xFFFFFFFFu, false);
+        rig(eng, 8, 4, 0, 0, true, 0xFFFFFFFFu);
         auto obs = march(eng, 8);
         for (int s = 0; s < 8; ++s) {
             const bool want = s < 4;
@@ -127,7 +125,7 @@ static void p_series() {
         // every loop iteration IDENTICAL (absolute reproduces the window-rider).
         const uint32_t M = 0b0111'0111u;   // steps 3 and 7 muted
         SequencerEngine eng;
-        rig(eng, 8, 4, 0, 0, false, M, false);
+        rig(eng, 8, 4, 0, 0, false, M);
         const auto obs = march(eng, 8);
         for (int i = 0; i < 8; ++i) {
             const int s = obs[i].phrasePos;
@@ -145,7 +143,7 @@ static void p_series() {
         // absolute overlay exists for. The iterations MUST differ (the feature).
         const uint32_t M = 0b1011'0111u;   // steps 3 and 6 muted
         SequencerEngine eng;
-        rig(eng, 8, 4, 0, 0, false, M, false);
+        rig(eng, 8, 4, 0, 0, false, M);
         const auto obs = march(eng, 8);
         for (int i = 0; i < 8; ++i) {
             const int s = obs[i].phrasePos;
@@ -160,26 +158,21 @@ static void p_series() {
         for (int s = 0; s < 4; ++s) if (obs[s].content != obs[s + 4].content) sameLoop = false;
         CHECK(sameLoop, "P2: the CONTENT loop is the same under both iterations (the same loop, different mutes)");
     }
-    {   // P3: mask 1101 1111 (mute 5... the doc's mute step 2 -> 0b1111'1011), R 0->1:
-        // abs2 keeps the muted step R-INVARIANT; abs3 moves it to (k - Δ) mod G.
+    {   // P3: mask 1101 1111 (the doc's mute step 2 -> 0b1111'1011) with base R = 1 —
+        // the muted step is R-INVARIANT: the anchored copy stands. (The abs3 half of
+        // this case, where the mute moved to (k - Δ) mod G, went with follow-R.)
         SequencerEngine eng2;
-        rig(eng2, 8, 8, 0, 1, false, 0b1111'1011u, false);   // abs2: followR OFF, base R = 1
+        rig(eng2, 8, 8, 0, 1, false, 0b1111'1011u);   // base R = 1
         const auto o2 = march(eng2, 8);
         int mute2 = -1; for (int s = 0; s < 8; ++s) if (!o2[s].sounding) mute2 = s;
-        std::snprintf(msg, sizeof msg, "P3 abs2: the muted step is %d, want 2 (R-INVARIANT — the anchored copy stands)", mute2);
+        std::snprintf(msg, sizeof msg, "P3: the muted step is %d, want 2 (R-INVARIANT — the anchored copy stands)", mute2);
         CHECK(mute2 == 2, msg);
-        SequencerEngine eng3;
-        rig(eng3, 8, 8, 0, 1, false, 0b1111'1011u, true);    // abs3: followR ON, Δ = R - anchorR = 1
-        const auto o3 = march(eng3, 8);
-        int mute3 = -1; for (int s = 0; s < 8; ++s) if (!o3[s].sounding) mute3 = s;
-        std::snprintf(msg, sizeof msg, "P3 abs3: the muted step is %d, want 1 ((k - Δ) mod G = 2 - 1 — the mute travels with the content's rotation)", mute3);
-        CHECK(mute3 == 1, msg);
     }
     {   // P4: abs1 region [2,6) + mask 1111 0111 (mute 4): sounds {2,3,5} — the
         // overlay ANDs the abs1 gate => NON-CONTIGUOUS sounding inside the region.
         const uint32_t M = 0b1110'1111u;   // step 4 muted
         SequencerEngine eng;
-        rig(eng, 8, 4, 2, 0, true, M, false);
+        rig(eng, 8, 4, 2, 0, true, M);
         const auto obs = march(eng, 8);
         for (int i = 0; i < 8; ++i) {
             const int s = obs[i].phrasePos;
@@ -194,7 +187,7 @@ static void p_series() {
         // mask, R).
         const uint32_t M = 0b1101'1111u;   // step 5 muted
         SequencerEngine eng;
-        rig(eng, 8, 4, 0, 0, false, M, false);
+        rig(eng, 8, 4, 0, 0, false, M);
         auto obs = march(eng, 8);
         for (int i = 0; i < 8; ++i) {
             const int s = obs[i].phrasePos;
@@ -218,16 +211,9 @@ static void p_series() {
             CHECK(obs[i].sounding == want, msg);
         }
     }
-    {   // P5b: the rotation wraps on the G-ring — a mute at step 0 with Δ=1
-        // under G=4 lands at (0 − 1) mod 4 = 3, NOT off the phrase (the 32-ring
-        // rotation would push it to bit 31, invisible — the discriminator).
-        SequencerEngine eng;
-        rig(eng, 4, 4, 0, 1, false, 0b1111'1110u, true);    // mute at 0, abs3, Δ = 1
-        const auto obs = march(eng, 4);
-        int mute = -1; for (int s = 0; s < 4; ++s) if (!obs[s].sounding) mute = s;
-        std::snprintf(msg, sizeof msg, "P5b: the rotated muted step is %d, want 3 ((0 - 1) mod 4 — rotMaskRing wraps on the G-ring)", mute);
-        CHECK(mute == 3, msg);
-    }
+    // (P5b REMOVED 2026-11-30) it pinned rotMaskRing wrapping on the G-ring rather
+    // than the 32-ring — a property only follow-R could reach. rotMaskRing had no
+    // other caller and was deleted with it.
 }
 
 int main() {

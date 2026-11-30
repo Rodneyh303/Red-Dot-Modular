@@ -617,7 +617,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         // attached, ownership is meaningless (it's all East) — the owner button is
         // inert + dimmed and the sends are dimmed. With Macro attached, sends dim per
         // lane when Macro owns it. (Base-spread / CV-depth are East's own controls and
-        // stay live solo — see laneOwnedByMacro above.)
+        // stay live solo — see laneOwnedByMacroTopo above.)
         // Per-lane ownership cell (Option C, treatment A): a lane-step block right
         // of the editor — FILLED = global/Macro owns, OUTLINE = East/per-voice owns.
         // Click toggles. Inert+dimmed with no Macro; hidden on the V1 mono tab.
@@ -1258,7 +1258,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
     // currentVoice() with voiceSlot so V1 and poly index the same lorBase/spread store.
     int currentSlot() const { return dotModular::VoiceResolver::voiceSlot(currentVoice()); }
 
-    // (tab1MonoMirror removed — Mono killed Step 6, cachedSandsVisualExpander always null)
+    // (tab1MonoMirror removed — Mono killed Step 6)
     // Mono tab? = the selected voice is the mono master strand (resolver owns this).
     bool onMonoTab() const { return dotModular::VoiceResolver::isMono(currentVoice()); }
     // V1 editable: on mono tab AND Sands Mono is NOT attached. East acts as the
@@ -1273,7 +1273,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         // persistent StrandLedger MACRO-then-EAST conflict). Deferring to the authoritative cache
         // makes the two views agree by construction — exactly one writer.
         if (m->expanderManager.cachedEastSandsVisual != module) return false;
-        return onMonoTab();   // Mono killed Step 6 — cachedSandsVisualExpander always null
+        return onMonoTab();   // Mono killed Step 6; its cache was deleted 2026-11-30
     }
     // The selected tab's voiceSlot when it is a POLY tab (1..15 = V2..V16); -1 on the
     // mono tab. Same value as currentSlot() on poly tabs — the -1 IS the point (mono
@@ -1775,75 +1775,13 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 visualEditor->setLanePlayDir(l, eng.lastPlayDir * eng.polyLaneSign(pv, l));
             }
         }
-        // TAB-1 MONO MIRROR: when Sands Mono is attached, voice 1 / tab 1 follows the
-        // mono master strand — its LORS base belongs to Mono, not East. Show mono's
-        // values read-only (consistent with the other lanes' display), and lock the
-        // editor so the base can't be edited here (edit it on Sands Mono). The base-
-        // spread knob locks via tab1MonoMirror() (see laneOwnedByMacro/lock predicates).
-        // (Per-voice modulation folding onto voice 1 — interp. Y — is the deferred
-        //  follow-up; this stage is the display/lock mirror only.)
-        // (tab1Mono dead code: Mono killed Step 6, cachedSandsVisualExpander always null)
-        bool tab1Mono = false;
+        // (TAB-1 MONO MIRROR DELETED 2026-11-30.) When Sands Mono was attached, voice 1
+        // followed the mono master strand and East showed it read-only. Mono was killed in
+        // SANDS CONSOLIDATION Step 6, so the local `bool tab1Mono = false` made the whole
+        // mirror arm unreachable — a compile-time constant guarding ~57 lines. V1 is always
+        // editable here now, and v1Editable() is the one gate.
         visualEditor->readOnly = false;   // V1 is always editable (no Mono to mirror)
-        if (tab1Mono) {
-            // Show Mono's base LOR for all 4 poly lanes (Mono params are editor-ordered:
-            // MEL=0 OCT=1 REST=2 ACC=3 → editor lane == param index). V1 base belongs to
-            // Mono and is inoperable on East (locked by laneEditBlockedFn / readOnly). The mod
-            // arriving at East is shown by the V1 mod arcs (P6), not folded into this base.
-            // Show the V1 LOR for all 4 poly lanes. Read the engine MONO STRAND (which
-            // the manager has already written with Mono's base + East's V1 CV + Macro CV)
-            // so East's V1 LOR display REFLECTS the incoming modulation — matching Mono's
-            // CV-applied display. (Previously read Mono's static base params, so LOR mod
-            // arriving via East showed on Mono but not here.) editor lane → engine strand.
-            for (int l=0; l<dotModular::SandsGrid::POLY_LANES; ++l) {
-                int mLen = monsoon->engine.strandLen(l);
-                // (PHRASE FRAME SLIDE) draw the window where it is READ: the authored O plus the
-                // Phrase-mode frame slide (0 in Custom), matching the effective resolvers.
-                int mOff = (monsoon->engine.strandOff(l) + monsoon->engine.laneFrameSlide(dotModular::kMonoVoiceSlot.v)) & 31;
-                int mRot = monsoon->engine.strandRot(l);
-                visualEditor->currentState.lanes[l].setDisplayLOR(std::max(1,mLen), mOff, mRot);
-                int ph1130 = eng.started() ? eng.laneTick_[l] : -1;
-                // (fix/variation-scan-display) non-VAR lanes draw the SHARED window playhead;
-                // the VAR lane draws the engine SCANNED read index (stepAdvanceStrandIdx +
-                // scan delta) — the gate-mode scan-ahead chevron, in-window by construction.
-                visualEditor->setLanePlayStep(
-                    l, (l == SequencerEngine::EDITOR_LANE_VARIATION)
-                           ? variationLanePlayhead(eng)
-                           : calcPlayhead(ph1130, std::max(1,mLen), mOff, mRot));
-            }
-            // Spread (combo 7): East's V1 spread knobs FOLLOW Mono's spread (inoperable,
-            // locked). Mono's spread base is now STORE-BACKED (editor.spread[kMonoSlot,l],
-            // MVC step 1d) — was params[sprId(l)], now read the store. l is engine/spread
-            // order (REST=0,MEL=1,OCT=2,ACC=3); East's SPREAD_R/M/O/A match, so copy directly.
-            // This makes the knob track Mono and gives the V1 spread arc a real base to deflect from.
-            // (V1 SPREAD_*←getSpread mirror DELETED — MVC step 1d: store-backed knob reads editor.spread[0] directly.)
-            // CV-DEPTH attenuators on V1: these are East's OWN modulation controls (the
-            // user patches CV into East + sets depth to modulate V1). saveVoiceMacro only
-            // ever writes POLY slots, so the mono slot (kMonoSlot=0) — which the V1 CV
-            // mix-in in readStrand reads — stayed 0, making East V1 CV inaudible/invisible.
-            // (V1 atten proxy→mono-slot mirror DELETED — MVC step 1d: store-backed knob writes macroAtten[0] directly.)
-            // (V1 varleg atten proxy→mono-slot mirror DELETED — MVC step 1d: store-backed knob writes varlegAtten[0] directly.)
-            // P8: East's owner cells on V1 are locked (East can't delegate V1) but should
-            // SHOW the real V1 ownership, which Mono decides. Mono's owner is STORE-BACKED
-            // (editor.monoOwner via getMonoOwner); mirror it into East's ownerDispId so the cell
-            // draws filled/outline correctly. East ownerDispId is engine-lane indexed; Mono's
-            // store is editor-lane indexed (el).
-            // (V1+Mono owner mirror DELETED — MVC step 1d: the store-backed OwnerCell's getOwnsFn
-            //  reads getMonoOwner directly for the V1+Mono case, so no proxy mirror is needed.)
-            // Probabilities (CC_PROMPT_UI_TO_RESOLVER_SPEC step 2): the ONE accessor,
-            // Owner lens, explicit voiceSlot 0 — the manager's resolver-resolved V1
-            // spread + the ONE warp composition. (This block is currently dead —
-            // tab1Mono is always false — but kept consistent with the live V1 branches
-            // so a revival can't diverge.)
-            {
-                for (int el = 0; el < dotModular::SandsGrid::EAST_LANES; ++el)
-                    for (int s = 0; s < SandsVisualEditorV4::STEP_COUNT; ++s)
-                        visualEditor->currentState.lanes[el].probabilities[s] =
-                            monsoon->engine.effectiveProbability(
-                                dotModular::VoiceResolver::mono(), dotModular::LaneId{el}, s,
-                                SequencerEngine::ProbLens::Owner);
-            }
-        } else if (v1Editable()) {
+        if (v1Editable()) {
             // ── V1 (East-alone) persistence ──────────────────────────────────────────────
             // V1 has no per-voice bank (poly voices use lorIdEditor/interp params). Its
             // editable base LOR + spread live only in the editor/display, which

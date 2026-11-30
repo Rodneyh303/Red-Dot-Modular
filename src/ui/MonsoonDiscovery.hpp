@@ -74,7 +74,6 @@ inline bool isSuiteChainModel(const rack::Model* m) {
         || m == modelColonnades
         || m == modelColonnadesDuo
         || m == modelMonsoonShophouseMicro
-        || m == modelMonsoonSandsVisualExpander
         || m == modelStraitsEastSandsVisual
         || m == modelStraitsSandsMacroVisual
         || m == modelSandsDistributionExpander  // the Sands subpanel (hop-through — a foreign

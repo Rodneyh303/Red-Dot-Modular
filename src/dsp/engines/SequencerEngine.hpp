@@ -881,32 +881,21 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         std::array<uint64_t, kVoiceSlots> a{}; a.fill(kMaskLenMask); return a;
     }
     std::array<int, kVoiceSlots> maskKind_ = {};      // per-voice (East tier) kind
-    std::array<bool, kVoiceSlots> maskFollowR_ = {};      // the painted kind's rotation source
     std::array<bool, kVoiceSlots> maskLocalEast_ = {};      // false = follow the MACRO mask
     std::array<uint64_t, kVoiceSlots> maskAnchored_            = maskAllOnArr();
-    std::array<int, kVoiceSlots> maskAnchorR_ = {};      // the base R the copy is pinned to
     std::array<uint64_t, kVoiceSlots> maskLastPushed_          = maskAllOnArr();
     int      maskMacroKind_                        = MASK_CYCLE;
-    bool     maskMacroFollowR_                     = false;
     uint64_t maskMacroAnchored_                    = kMaskLenMask;
-    int      maskMacroAnchorR_                     = 0;
     uint64_t maskMacroLastPushed_                  = kMaskLenMask;
-    // The played steps move delta phrase steps EARLIER (the content direction — see
-    // the anchor note): new bit j = old bit (j + delta). Rotation rides the ring.
-    // (UAS ABS1+MASK) the ring is a PARAMETER: the EVALUATION ring is the current
-    // global phrase G — the low G bits rotate cyclically among themselves and the
-    // bits beyond G stay DORMANT (preserved on the 32-wide storage; they reappear
-    // when G grows back). The 32-wide default keeps the authoring/re-pin callers.
-    static uint64_t rotMaskRing(uint64_t m, int delta, int ring = kMaskRing) {
-        if (ring < 1) ring = 1;
-        if (ring > kMaskRing) ring = kMaskRing;
-        delta = ((delta % ring) + ring) % ring;
-        if (!delta) return m;
-        const uint64_t loMask = kMaskLenMask >> (kMaskRing - ring);   // the low ring bits
-        const uint64_t lo = m & loMask;
-        const uint64_t rot = ((lo >> delta) | (lo << (ring - delta))) & loMask;
-        return (m & ~loMask) | rot;   // the dormant high bits ride through untouched
-    }
+    // (FOLLOW-R DELETED 2026-11-30) maskFollowR_, maskMacroFollowR_, maskAnchorR_,
+    // maskMacroAnchorR_ and rotMaskRing are GONE. Follow-R was retired on 2026-11-21
+    // (the painted mask is static, fixed to global-step positions) and the push has
+    // hard-coded `followR = false` ever since, so every branch that read these was
+    // unreachable — a compile-time constant guarded it. The patch flag is still
+    // ACCEPTED by pushMaskEditor and ignored, so a patch saved with it on loads and
+    // plays static; test_follow_r_retired pins that. There is no anchor R any more:
+    // the anchored copy is the painted bits as authored, and maskLastPushed_ alone
+    // decides when to re-anchor (repaint or load).
     // (DESYNC abs1 ruling) the RING is a parameter: the output gate passes the CURRENT
     // GLOBAL PHRASE length (absolute = absolute-WITHIN-PHRASE — the global-phrase ring
     // bounds what sounds; a declared L ≥ the phrase sounds the whole phrase, the
@@ -938,7 +927,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // re-anchors the working copy at the pushed base R (a paint or a load — the
     // anchor law's "the paint was made at the painted R"); an unchanged pattern with
     // a moved base R re-pins (rotates) the working copy — the base knob moves the
-    // mask. Abs2 rows (followR off) never re-pin (fixed to absolute phrase steps).
+    // mask. Painted rows never re-pin on R (fixed to absolute phrase steps).
     void pushMaskEditor(const uint64_t* macroPatternBits, float macroKind, float macroFollowR,
                         const uint64_t* eastPatternBits, const float* eastKind,
                         const float* eastFollowR, const float* localEast);
@@ -966,30 +955,17 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         if (v < 0 || v >= kVoiceSlots) return false;
         return (maskLocalEast_[v] ? maskKind_[v] : maskMacroKind_) == MASK_DYNAMIC;
     }
-    // (A4) THE FOLLOW-R EVALUATION HOOK (the doc's "the rotation MODULATION offsets
-    // relative to the anchor" — implemented): the anchored copy is pinned to the BASE
-    // rotation at push; at evaluation the (possibly CV-folded) EFFECTIVE R offsets it
-    // by (R − anchorR) — the SAME rotMask16(+Δ) the re-pin applies on a base change,
-    // so a modulated R slides the pattern exactly as turning the base R does, while a
-    // real base edit re-pins (Δ resets to 0 — no double rotation). Without follow-R
-    // the anchored copy stands (static, fixed to absolute phrase steps).
+    // The painted overlay as authored. STATIC: fixed to global-step positions,
+    // independent of R and of the voice direction (follow-R retired 2026-11-21,
+    // machinery deleted 2026-11-30). The only timing the mask takes from the voice
+    // lane is the abs1 window in outputMaskPasses below, which reads
+    // effectiveVoiceLor — so the voice lane's LOR delegation governs ALL of the
+    // mask's timing, and maskLocalEast_ governs only the pattern and the kind
+    // (Rodney's ruling, 2026-11-30). The 32-wide storage is preserved: bits beyond
+    // the current G are dormant and reappear when G grows back.
     uint64_t effectiveOverlayPattern(int v) const {
         if (v < 0 || v >= kVoiceSlots) return kMaskLenMask;
-        const bool local = maskLocalEast_[v];
-        const uint64_t anchored = local ? maskAnchored_[v] : maskMacroAnchored_;
-        if (anchored == kMaskLenMask) return kMaskLenMask;
-        if (!(local ? maskFollowR_[v] : maskMacroFollowR_)) return anchored;
-        // The rotation source is the row the OVERLAY belongs to (the MASK's own
-        // delegation — voiceLorStore_ vs macroVoiceLor_), NOT effectiveVoiceLor's
-        // LOR delegation (a separate switch); this matches the anchor capture at
-        // push exactly, so both sides of Δ read the same row.
-        const int rowR    = local ? voiceLorStore_[v][LOR_ROT] : macroVoiceLor_[LOR_ROT];
-        const int anchorR = local ? maskAnchorR_[v] : maskMacroAnchorR_;
-        // (UAS ABS1+MASK) the follow-R rotation rides the CURRENT GLOBAL PHRASE ring:
-        // a painted mute at step k lands at (k − Δ) mod G — the mute travels with the
-        // content's rotation and composes with the re-anchor. The anchor/re-pin law
-        // is unchanged (the authoring plane stays on the 32-wide storage).
-        return rotMaskRing(anchored, rowR - anchorR, std::max(1, cachedLength));
+        return maskLocalEast_[v] ? maskAnchored_[v] : maskMacroAnchored_;
     }
     // THE ONE GATE: does this voice's output pass at phrase step s (0..15)? The
     // OutputGenerator multiplies the voice's GATE + CV OUT by this every sample.
@@ -1009,7 +985,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // the GLOBAL step is outside the voice LOR [O, O+L) — sound regions; the region
         // IS effectiveVoiceLor). The PAINTED OVERLAY composes ON TOP — an extra mute
         // ANDed with the base (paint + cycle, or paint + abs1), active whenever the
-        // pattern is not all-on; follow-R rotates it (the anchor). All output-only
+        // pattern is not all-on, and is STATIC (follow-R deleted). All output-only
         // gating against the global step; the READ is the base-mode law above (abs1
         // full phrase, cycle confined).
         if (kind == MASK_DYNAMIC) {   // abs1: the region IS the voice LOR
@@ -1019,7 +995,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             // immediate on a global change.
             if (!maskWindowContains(O, L, phraseStep, std::max(1, cachedLength))) return false;
         }
-        const uint64_t pat = effectiveOverlayPattern(v);   // the overlay ANDs (follow-R evaluates the mod)
+        const uint64_t pat = effectiveOverlayPattern(v);   // the painted overlay ANDs (static)
         if (pat != kMaskLenMask) return (pat >> phraseStep) & 1u;
         return true;
     }
@@ -1028,9 +1004,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // delegation + kind resolution outputMaskPasses applies per step, so the range
     // strip's paint surface shows EXACTLY what the output layer gates: CYCLE →
     // all-on; RANGE (dynamic) → the window bits (the extent tracks the range);
-    // PAINTED → the ANCHORED working copy (the rotation-resolved pattern — the
-    // follow-R re-pin is VISIBLE: turning R rotates the returned bits, abs2 does
-    // not). Display-reads-engine: the strip never re-derives the mask.
+    // PAINTED → the ANCHORED working copy, STATIC (turning R does not rotate the
+    // returned bits). Display-reads-engine: the strip never re-derives the mask.
     uint64_t effectiveOutputMask(dotModular::VoiceSlot bank) const {
         // The COMPOSED gate as a 16-bit play set (the display's read — exactly what
         // outputMaskPasses evaluates per step): the base (cycle = all-on | abs1 = the
@@ -1044,20 +1019,18 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             int L, O, R; LaneDir d; effectiveVoiceLor(v, L, O, R, d);
             m = windowMaskBits(L, O, std::max(1, cachedLength));   // (DESYNC abs1) the display tracks the gate's global-phrase ring
         }
-        const uint64_t pat = effectiveOverlayPattern(v);   // the overlay ANDs (follow-R evaluates the mod)
+        const uint64_t pat = effectiveOverlayPattern(v);   // the painted overlay ANDs (static)
         return (pat == kMaskLenMask) ? m : (m & pat);
     }
     // The MACRO tier's own pattern (the global strip's read — no voice delegation).
     uint64_t effectiveOutputMaskMacro() const {
-        // (UAS ABS1+MASK) the same G-ring as the per-voice tier: the window bits and
-        // the follow-R rotation both ride the current global phrase.
+        // (UAS ABS1+MASK) the window bits ride the current global phrase. The painted
+        // pattern is static (follow-R deleted 2026-11-30).
         const int G = std::max(1, cachedLength);
         uint64_t m = kMaskLenMask;
         if (maskMacroKind_ == MASK_DYNAMIC)
             m = windowMaskBits(macroVoiceLor_[LOR_LEN], macroVoiceLor_[LOR_OFF], G);
-        uint64_t pat = maskMacroAnchored_;
-        if (pat != kMaskLenMask && maskMacroFollowR_)     // the follow-R evaluation hook
-            pat = rotMaskRing(pat, macroVoiceLor_[LOR_ROT] - maskMacroAnchorR_, G);
+        const uint64_t pat = maskMacroAnchored_;
         return (pat == kMaskLenMask) ? m : (m & pat);
     }
 

@@ -1436,7 +1436,6 @@ int main() {
         // cell (0x1869F, was 0x869F); only the bits ≥ the ring (≥ 32) drop.
         const bool clampsOK = eng.maskMacroKind_ == 2            // lround(7.4) clamped -> 2
                            && eng.maskMacroAnchored_ == dotModular::kMaskLenMask   // ~0ULL & lenMask -> the ring's all-on (32 bits)
-                           && eng.maskMacroFollowR_ == false     // (FOLLOW-R RETIRED 2026-11-21) the flag is read and IGNORED: the painted mask is static
                            && eng.maskKind_[v2.v] == 0           // -1 -> 0 (cycle)
                            && eng.maskAnchored_[v2.v] == 0x1869FULL // 99999 & lenMask -> 0x1869F (the ring mask law at 32 — the ANCHORED copy; the write-only maskPainted_ echo is retired)
                            && eng.maskLocalEast_[v2.v] == true;  // 0.5 -> local

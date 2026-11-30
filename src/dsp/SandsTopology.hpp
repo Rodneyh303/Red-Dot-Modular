@@ -16,6 +16,18 @@
 // existing instance) has no home in this authority yet - see the 2026-11-30 review in
 // docs/design/SANDS_TOPOLOGY_RESOLVER_PLAN.md and DELEGATION_AND_TIME.md.
 //
+// ALSO NOT ANSWERED HERE: the VOICE LANE and the MASK. owner(voice, editorLane) ranges
+// over the 7 PROBABILITY lanes only. There are three lane TYPES (addendum 2026-11-30 in
+// the plan doc): probability lanes (LOR + probability + spread + per-step values, owned
+// per (voice,lane) via eastOwns), the voice lane (LOR + direction + cycle mode, one per
+// voice, owned via the engine's voiceLorLocalEast_) and the mask (pattern + kind, one per
+// voice, owned via maskLocalEast_; it borrows timing and owns no L/O/R). Four delegation
+// stores in two homes - this one reads eastOwns from Monsoon, the other three live in the
+// engine and this authority has never seen them. Do NOT fix that by making the voice lane
+// an eighth LaneId: it has no probability, mask, spread or per-step values, so every
+// probability loop would need to skip it, which is the privileged lane again in a new
+// place. The plan's addendum sets out the tagged-lane-set direction instead.
+//
 // DESIGN DECISIONS (settled — see plan §5):
 //  1. API speaks EDITOR LANE only; all engine/PE/mono-param conversions are baked
 //     inside. Callers never convert.
