@@ -30,6 +30,9 @@
 >    named, `varlegLocalEast_` is an obvious instance of it (per (voice, lane), delegating
 >    position, target mono) rather than an oddity, and it retires by migration like everything
 >    else rather than as a special fix.
+>    **CORRECTION 2026-11-30: the second half of that is wrong.** `TIME` was built
+>    (`SandsTopology::timeOwner`) and `varlegLocalEast_` is NOT an instance of it. See the
+>    second addendum below.
 > 2. **The voice lane as an ownable element.** `owner(voice, editorLane)` addresses probability
 >    lanes only. Per the 2026-11-30 rulings there are eight ownable elements per voice — the
 >    voice lane plus seven probability lanes — and the voice lane's owner decides that voice's
@@ -40,6 +43,46 @@
 >
 > Section 5's settled decisions still look sound; none of them assumed Mono. The body below is
 > kept for the survey and the reasoning, not as a description of current state.
+
+---
+
+## ADDENDUM 2026-11-30 (b) — `varlegLocalEast_` is a SIXTH question, not an instance of the fifth
+
+`TIME(voice, element)` now exists as `SandsTopology::timeOwner`. The review block above
+predicted `varlegLocalEast_` would then retire onto it by migration. That prediction is wrong,
+and the reason matters for what gets built next.
+
+**The two ask different things, with different answers.**
+
+| Question | Asks | Answers with |
+|---|---|---|
+| `timeOwner(voice, element)` | whose authored L/O/R defines this element's window | a **panel** — `EAST` / `MACRO` / `NONE` |
+| `varlegLocalEast_[v][lane]` | whose playhead this lane reads | a **voice** — this one, or V1 |
+
+They are independent axes and they compose. A voice's VARIATION lane can read its own position
+while its L/O/R comes from Macro by delegation. Forcing one onto the other would collapse two
+facts into one and lose a reachable configuration.
+
+So the full set is six questions, not five: OWNS, EDITABLE, LOCKED, WRITES_ENGINE,
+TIME(voice, element) → Role, and **POSITION(voice, element) → VoiceSlot**.
+
+**VAR and LEG are the only lanes that have the sixth.** `polyLaneStep(lane, voice)` handles all
+seven lanes uniformly — "all 7 lanes are handled", per its own comment — with no delegation
+check at all: it always reads the voice's own window on the voice's own tick. VAR and LEG also
+have a *second* read path, `getVariationStepForVoice` / `getLegatoStepForVoice`, which consults
+`varlegLocalEast_` and by default returns V1's position instead. The gate code uses that second
+path, not `polyLaneStep`.
+
+That is the privileged-lane residue in its exact form: two read paths for two lanes, one read
+path for the other five, and the privileged path is the one in use.
+
+**Retiring it is therefore a decision, not a migration.** Either POSITION becomes a real sixth
+question over all nine elements (uniform, but more machinery for a choice only two lanes expose),
+or `varlegLocalEast_` is deleted and VAR/LEG read their own position through the uniform
+`polyLaneStep` path like the other five. The second changes behaviour on existing patches,
+because the default today is delegate — a V2..V16 VAR/LEG lane currently mirrors V1 unless the
+East panel says otherwise. Rodney's note that the original chaos concern "was solved with
+correlation and spread" points at the second, but it needs a feel-test either way.
 
 ---
 
