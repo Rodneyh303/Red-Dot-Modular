@@ -208,6 +208,48 @@ int main() {
         CHECK(t.owner(99, Element::mask()) == Role::NONE, msg);
     }
 
+    // ── 10. The FLOAT-store overload (wired into production 2026-11-30) ─────────────────
+    // The live stores are floats — Monsoon's editor.voiceLorLocalEast[16] and
+    // editor.maskLocalEastMask[16], 0 = follow Macro — so production fills from
+    // fillSingletonOwnersFromStore rather than building bool copies. It must agree with the
+    // bool form exactly, and must use the engine's own test (`!= 0.f`), not a > 0.5
+    // threshold: the engine does `localEast[v] != 0.f` when it pushes, so a stored 0.25 is
+    // East-owned in the engine and has to be East-owned here too.
+    {
+        float vlF[16] = {}, mkF[16] = {};
+        bool  vlB[16] = {}, mkB[16] = {};
+        for (int v = 0; v < 16; ++v) {
+            const bool vlOn = (v % 3) == 0, mkOn = (v % 4) == 1;
+            // deliberately NOT 1.0f: 0.25 is non-zero but below any 0.5 threshold
+            vlF[v] = vlOn ? 0.25f : 0.f;   vlB[v] = vlOn;
+            mkF[v] = mkOn ? 1.0f  : 0.f;   mkB[v] = mkOn;
+        }
+        SandsTopology::Inputs inF; inF.eastPresent = true; inF.macroPresent = true;
+        inF.fillSingletonOwnersFromStore(vlF, mkF, true, true);
+        SandsTopology::Inputs inB; inB.eastPresent = true; inB.macroPresent = true;
+        inB.fillSingletonOwners(vlB, mkB, true, true);
+        SandsTopology tF = SandsTopology::build(inF), tB = SandsTopology::build(inB);
+        bool agree = true, sawQuarter = false;
+        for (int v = 0; v < 16; ++v) {
+            if (tF.owner(v, Element::voiceLane()) != tB.owner(v, Element::voiceLane())) agree = false;
+            if (tF.owner(v, Element::mask())      != tB.owner(v, Element::mask()))      agree = false;
+            if (vlF[v] == 0.25f) { sawQuarter = true;
+                if (tF.owner(v, Element::voiceLane()) != Role::EAST) agree = false; }
+        }
+        CHECK(agree, "the float overload agrees with the bool form for all 16 voices, both singletons");
+        CHECK(sawQuarter, "a 0.25 store value was actually exercised (non-zero but under 0.5)");
+
+        // The no-Macro short-circuit survives the overload: nothing to delegate to, East owns.
+        SandsTopology::Inputs solo; solo.eastPresent = true; solo.macroPresent = false;
+        float zeros[16] = {};
+        solo.fillSingletonOwnersFromStore(zeros, zeros, true, false);
+        SandsTopology tS = SandsTopology::build(solo);
+        CHECK(tS.owner(4, Element::voiceLane()) == Role::EAST,
+              "East alone: the float overload still short-circuits to East on an all-zero store");
+        CHECK(tS.owner(4, Element::mask()) == Role::EAST,
+              "East alone: same for the mask");
+    }
+
     if (failures == 0) { std::printf("%d passed, 0 failed\n", checks); return 0; }
     std::printf("%d failed\n", failures);
     return 1;

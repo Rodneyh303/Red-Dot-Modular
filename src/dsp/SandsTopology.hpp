@@ -104,6 +104,23 @@ struct SandsTopology {
         // rig can pin the whole matrix without constructing a SequencerEngine. The
         // !macroPresent short-circuit matches fillOwnersFromStore exactly: with nothing
         // to delegate TO, East owns every element and the stores go unread.
+        // The FLOAT-store overload — the shape the live stores actually have.
+        // Monsoon keeps editor.voiceLorLocalEast[16] and editor.maskLocalEastMask[16] as
+        // floats (0 = follow Macro), the same convention pushMaskEditor's localEast arg
+        // uses, so production fills from these directly rather than building bool copies.
+        // != 0.f is the engine's own test (SequencerEngine.cpp: `localEast[v] != 0.f`).
+        void fillSingletonOwnersFromStore(const float* voiceLorLocalEast16,
+                                          const float* maskLocalEastMask16,
+                                          bool eastPresent, bool macroPresent) {
+            if (!eastPresent) return;   // rows stay defaulted — the MACRO_SOLE semantics
+            for (int v = 0; v < 16; ++v) {
+                voiceLaneEastOwns[v] = !macroPresent
+                                     || (voiceLorLocalEast16 && voiceLorLocalEast16[v] != 0.f);
+                maskEastOwns[v]      = !macroPresent
+                                     || (maskLocalEastMask16 && maskLocalEastMask16[v] != 0.f);
+            }
+        }
+
         void fillSingletonOwners(const bool* voiceLaneLocalEast16,
                                  const bool* maskLocalEast16,
                                  bool eastPresent, bool macroPresent) {

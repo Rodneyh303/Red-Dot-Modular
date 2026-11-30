@@ -205,6 +205,14 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
             topoIn.fillOwnersFromStore(gMon->editor.eastOwns,
                                        /*eastPresent=*/expanderManager.cachedEastSandsVisual != nullptr,
                                        /*macroPresent=*/hasMacro);
+        // (UAS 2026-11-30) the two SINGLETON elements — the voice lane and the mask —
+        // alongside the 7 probability lanes. Without this, owner(voice, Element) and
+        // timeOwner(voice, Element) answer those two from the Inputs struct defaults
+        // (all-false = Macro-owned) instead of the live stores.
+            topoIn.fillSingletonOwnersFromStore(gMon->editor.voiceLorLocalEast,
+                                                gMon->editor.maskLocalEastMask,
+                                                /*eastPresent=*/expanderManager.cachedEastSandsVisual != nullptr,
+                                                /*macroPresent=*/hasMacro);
         } else {
             topoIn.fillOwners(/*eastPresent=*/expanderManager.cachedEastSandsVisual != nullptr,
                               [hasMacro](int, int) { return !hasMacro; });
