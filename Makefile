@@ -12,6 +12,7 @@ FLAGS += -Idep/include
 # header resolution (search order), so the headers are found as system headers.
 FLAGS += -isystem $(RACK_DIR)/include
 FLAGS += -isystem $(RACK_DIR)/dep/include
+#FLAGS += -DMONSOON_PROFILE
 
 
 # Link Time Optimization (LTO) can significantly improve performance
