@@ -157,6 +157,7 @@ TESTS=(
   "test_MpeRoundTrip|"     # tx→rx identity: drive MpeTransmitter with Keppel-style values, pipe its messages into MpeReceiver, assert note/bend/CC74/pressure/vel survive EXACTLY (MIDI-domain) and CV→encode→tx→rx→decode recovers the CV within quantisation — proves the two cores are exact inverses
   "test_multistep|"
   "test_note_length|$PE"   # DOTTED BUILD: the varyNoteIndex rank-window pins need PatternEngine.cpp
+  "test_topology_element_owner|"   # header-only: SandsTopology answers OWNS and the new TIME question over all NINE ownable elements (7 probability lanes + the voice lane + the mask), not just the 7. Pins (1) the probability-lane path is byte-identical — owner(v, Element::probLane(l)) == owner(v, l) for all 16x7 under every config and owner pattern — and (2) TIME is NOT OWNS: the mask owns no L/O/R, so a mask delegated to Macro while the voice lane is East still walks EAST timing (it borrows the voice lane through the one abs1 window read), and the mask is the ONLY element whose TIME can differ from its OWNS. Also the per-voice fill (voiceLorLocalEast_ / maskLocalEast_ -> Inputs), the no-Macro short-circuit, and that an allElements() ownership loop finds no hole
   "test_ownership_flip|$PE $SE $GS"   # layer-2 (ZAI_PROMPT_delegation_decision.md §4): the 16×7 owner-flip grid + warp-derivation pin — Rodney's 3-case rule fails a suite, not in ears
   "test_per_voice_articulation|$SE $GS $PE"
   "test_poly_slur_roll|"
