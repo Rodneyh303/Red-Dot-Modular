@@ -25,6 +25,7 @@
                      // another header leaking size_t into the global namespace, so it
                      // failed to compile when included first or after only <cstdint>,
                      // which contradicted the self-contained claim above.
+#include <concepts>  // ElementOwnershipPolicy (the resolver's pattern — a real concept)
 #include <cstdint>   // uint8_t (Element::Kind)
 
 namespace dotModular {
@@ -164,6 +165,108 @@ inline constexpr std::array<Element, (std::size_t)kElementCount> kAllElements = 
     Element::voiceLane(), Element::mask(),
 };
 inline constexpr const std::array<Element, (std::size_t)kElementCount>& allElements() { return kAllElements; }
+
+// ── WHERE an element's OWNERSHIP lives — the tier matrix, declared ONCE ───────
+// The problem this solves. Three sites switch on the element taxonomy by hand to find
+// where an element's ownership is held:
+//   SandsTopology::owner(voice, Element)      -> eastOwns / voiceLaneEastOwns / maskEastOwns
+//   SequencerEngine::eastOwnsElement(v, e)    -> voiceLorLocalEast_ / maskLocalEast_ / none
+//   the East panel's Macro-owned gate            -> via topology
+// Nothing kept those in step but the tests written alongside them. That is the same shape
+// as the defect this whole arc exists to unpick: one question answered independently in
+// several places, drifting silently.
+//
+// What this CANNOT do, stated plainly: collapse them into one accessor. The three tiers do
+// not share a type and must not — layering forbids the engine header including Monsoon, and
+// SandsTopology stays free of both. So each tier still writes its own read. What it DOES do
+// is make the per-element SHAPE one declaration that every tier derives from, and make the
+// concept bite if an element kind is added without answering every tier. The resolver's
+// SandsModifierPolicy is the model (src/dsp/SandsModifierResolver.hpp): a real C++20
+// concept, not a static_assert fallback.
+template <class P>
+concept ElementOwnershipPolicy = requires {
+    { P::kind }           -> std::convertible_to<Element::Kind>;
+    { P::perLane }        -> std::convertible_to<bool>;   // indexed by (voice, lane), not voice alone
+    { P::inMonsoonStore } -> std::convertible_to<bool>;   // Monsoon::editor holds the AUTHORED value
+    { P::inEngineFlag }   -> std::convertible_to<bool>;   // the engine holds a PUSHED flag
+    { P::inTopologyRow }  -> std::convertible_to<bool>;   // SandsTopology::Inputs carries a row
+};
+
+// A probability lane: owned per (voice, lane). Authored in Monsoon's eastOwns (16x7) and
+// carried by topology's eastV1Owner/eastPolyOwner. NO engine flag — the control tier
+// resolves it and the engine receives a resolved VALUE in lorStore_[v][lane], which is why
+// SequencerEngine::eastOwnsElement answers false for it rather than falling through to the
+// voice lane's flag.
+struct ProbLaneOwnership {
+    static constexpr Element::Kind kind = Element::Kind::ProbLane;
+    static constexpr bool perLane        = true;
+    static constexpr bool inMonsoonStore = true;
+    static constexpr bool inEngineFlag   = false;
+    static constexpr bool inTopologyRow  = true;
+};
+// The voice lane: one per voice. Monsoon editor.voiceLorLocalEast[16] (float, 0 = follow
+// Macro) -> engine voiceLorLocalEast_[16] -> topology voiceLaneEastOwns[16].
+struct VoiceLaneOwnership {
+    static constexpr Element::Kind kind = Element::Kind::VoiceLane;
+    static constexpr bool perLane        = false;
+    static constexpr bool inMonsoonStore = true;
+    static constexpr bool inEngineFlag   = true;
+    static constexpr bool inTopologyRow  = true;
+};
+// The mask: one per voice. Monsoon editor.maskLocalEastMask[16] -> engine maskLocalEast_[16]
+// -> topology maskEastOwns[16]. Governs the mask's PATTERN and KIND only; its TIMING comes
+// from the voice lane (ruling 2026-11-30), which is why timeOwner redirects it.
+struct MaskOwnership {
+    static constexpr Element::Kind kind = Element::Kind::Mask;
+    static constexpr bool perLane        = false;
+    static constexpr bool inMonsoonStore = true;
+    static constexpr bool inEngineFlag   = true;
+    static constexpr bool inTopologyRow  = true;
+};
+
+static_assert(ElementOwnershipPolicy<ProbLaneOwnership>);
+static_assert(ElementOwnershipPolicy<VoiceLaneOwnership>);
+static_assert(ElementOwnershipPolicy<MaskOwnership>);
+
+
+// The runtime view, for the tier reads that dispatch on a value rather than a type.
+struct ElementOwnershipTiers {
+    bool perLane, inMonsoonStore, inEngineFlag, inTopologyRow;
+    constexpr bool operator==(const ElementOwnershipTiers&) const = default;
+};
+constexpr ElementOwnershipTiers ownershipTiersOf(Element::Kind k) {
+    switch (k) {
+        case Element::Kind::ProbLane:  return { ProbLaneOwnership::perLane,  ProbLaneOwnership::inMonsoonStore,
+                                                ProbLaneOwnership::inEngineFlag,  ProbLaneOwnership::inTopologyRow };
+        case Element::Kind::VoiceLane: return { VoiceLaneOwnership::perLane, VoiceLaneOwnership::inMonsoonStore,
+                                                VoiceLaneOwnership::inEngineFlag, VoiceLaneOwnership::inTopologyRow };
+        case Element::Kind::Mask:      return { MaskOwnership::perLane,      MaskOwnership::inMonsoonStore,
+                                                MaskOwnership::inEngineFlag,      MaskOwnership::inTopologyRow };
+    }
+    return { false, false, false, false };   // unreachable for the three kinds above
+}
+constexpr ElementOwnershipTiers ownershipTiersOf(Element e) { return ownershipTiersOf(e.kind()); }
+// The matrix, pinned. These are the facts the three tier reads derive from, so if a future
+// element kind changes one of them the derived reads change with it instead of drifting.
+static_assert(ownershipTiersOf(Element::Kind::ProbLane).perLane
+          && !ownershipTiersOf(Element::Kind::VoiceLane).perLane
+          && !ownershipTiersOf(Element::Kind::Mask).perLane,
+              "exactly the probability lanes are owned per (voice, lane); the other two are per voice");
+static_assert(!ownershipTiersOf(Element::Kind::ProbLane).inEngineFlag
+          &&  ownershipTiersOf(Element::Kind::VoiceLane).inEngineFlag
+          &&  ownershipTiersOf(Element::Kind::Mask).inEngineFlag,
+              "the engine holds a pushed flag for the voice lane and the mask, and NONE for a "
+              "probability lane (its ownership is resolved at the control tier and arrives as a value)");
+static_assert(ownershipTiersOf(Element::Kind::ProbLane).inTopologyRow
+          && ownershipTiersOf(Element::Kind::VoiceLane).inTopologyRow
+          && ownershipTiersOf(Element::Kind::Mask).inTopologyRow,
+              "SandsTopology::Inputs carries a row for all three kinds");
+static_assert(ownershipTiersOf(Element::Kind::ProbLane).inMonsoonStore
+          && ownershipTiersOf(Element::Kind::VoiceLane).inMonsoonStore
+          && ownershipTiersOf(Element::Kind::Mask).inMonsoonStore,
+              "all three are AUTHORED in Monsoon::editor — that is the tier the panels write");
+static_assert(ownershipTiersOf(Element::probLane(LaneId(2))) == ownershipTiersOf(Element::Kind::ProbLane),
+              "the Element overload agrees with the Kind overload");
 
 // ── Compile-time self-checks (the voiceResolverIndexSelfTest_ pattern) ─────────
 static_assert(kLaneIdCount == 7, "7 lanes: MEL OCT QMIX REST ACC VAR LEG");
