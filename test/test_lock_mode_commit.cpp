@@ -29,11 +29,14 @@ static int g_fail = 0;
 struct Lock {
     bool locked = false;
     LockManager lk{locked};
-    bool tick(int col) { lk.tick(col); return lk.queueFires(); }
+    // The boundary is now PASSED IN (the engine's phrase-wrap flag), not inferred from the
+    // column. Default false = "not a boundary tick", which is what every bare tick() call in
+    // this file meant: the old column heuristic only reported a boundary on the wrap.
+    bool tick(int col, bool atBoundary = false) { lk.tick(col, atBoundary); return lk.queueFires(); }
     // climb to the wrap and return queueFires() AT the wrap step (the boundary).
     bool crossBoundary(int lenG) {
-        for (int c = 1; c < lenG; ++c) lk.tick(c);
-        lk.tick(0);                    // 0 < lenG-1 => boundaryNow
+        for (int c = 1; c < lenG; ++c) lk.tick(c, false);
+        lk.tick(0, true);              // the wrap: the engine would raise its phrase-wrap flag here
         return lk.queueFires();
     }
 };

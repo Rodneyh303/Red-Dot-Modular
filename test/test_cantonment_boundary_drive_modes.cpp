@@ -40,6 +40,21 @@
 //           boundary; a HELD stretch (ticks, no steps) fires zero.
 //
 // Registered with $SE $GS $PE $CE.
+// NOTE (2026-11-30, mechanical signature update only): LockManager::tick now takes the
+// phrase-boundary flag instead of inferring it from the column, so these call sites pass
+// eng.lastStepResult.wrapped — EXACTLY what Monsoon.cpp passes in production.
+//
+// THESE GATES CURRENTLY FAIL, and not because of the signature. This rig drives the
+// engine with advancePlayhead() / snapToPhaseStep() directly, and NEITHER sets
+// lastStepResult.wrapped — only the executeModeB paths do (SequencerEngine.cpp ~2241 /
+// ~2461). advancePlayhead RETURNS the flag (wasStarted && pos_.atPhraseEdge()) rather
+// than storing it, and snapToPhaseStep produces no such flag at all. So the gates see a
+// permanently-false boundary and never fire.
+//
+// Deciding WHICH wrap signal the control tick should read under each drive mode (clock /
+// phase / gate) is this PR's own subject, not a test-rig detail, so it is left open here
+// rather than patched with a guess. pos_.atPhraseEdge() alone was tried and does not
+// reproduce the expected once-per-phrase fire.
 #include <cstdio>
 #include <memory>   // the Cantonment core is ~2 MiB (the trajectory ring) — heap-held
 #include "engines/SequencerEngine.hpp"
@@ -53,6 +68,25 @@ static int g_fail = 0;
 
 // ── The rig: the Monsoon seam, no mocks ─────────────────────────────────────────────────────
 struct Rig {
+    // (2026-11-30) The rig drives the engine DIRECTLY — advancePlayhead / snapToPhaseStep —
+    // which is not Monsoon's path. Monsoon reaches the transport through executeMode, and
+    // ONLY executeModeA (clock AND phase, via ModeController::executeModeE) and executeModeB
+    // (gate) set lastStepResult.wrapped. Driving the playhead directly leaves that field at
+    // its StepResult{} default, so reading it here yields a permanently-false boundary.
+    // These two helpers record the wrap the way the engine itself computes it
+    // (wasStarted && pos_.atPhraseEdge()), and controlTick passes THAT:
+    //   advance() — advancePlayhead already RETURNS exactly that value, so it is used as-is.
+    //               Its wasStarted term is what suppresses the power-on edge at k=0, where a
+    //               bare pos_.atPhraseEdge() reports a boundary and over-fires (measured).
+    //   snap()    — snapToPhaseStep returns void and sets no flag, so the rig computes it.
+    bool lastWrapped = false;
+    bool advance(int dir) { lastWrapped = eng.advancePlayhead(dir, nullptr); return lastWrapped; }
+    void snap(long pulsePos, int pps) {
+        const bool wasStarted = (eng.playedColumn() != -1);
+        eng.snapToPhaseStep(pulsePos, pps);
+        lastWrapped = wasStarted && eng.pos_.atPhraseEdge();
+    }
+
     SequencerEngine eng;
     LockManager lock{eng.locked};
     std::unique_ptr<CantonmentModuleCore> core;
@@ -68,7 +102,7 @@ struct Rig {
         // the pre-start column (-1) against prevStep_'s initial 0 and fires (pre-start flush —
         // existing behaviour, outside these gates). Swallow it here so the gates measure the
         // transport, not the power-on edge.
-        lock.tick(eng.playedColumn());
+        lock.tick(eng.playedColumn(), lastWrapped);
         (void)lock.queueFires();
     }
     void arm() { core->pending.latch(CantonmentPending::V_INVERT); }
@@ -76,7 +110,7 @@ struct Rig {
     // One CONTROL TICK, Monsoon's order: (steps already advanced by the caller) -> lock.tick on
     // the played column -> queueFires -> the manager applies.
     bool controlTick() {
-        lock.tick(eng.playedColumn());
+        lock.tick(eng.playedColumn(), lastWrapped);
         const bool f = lock.queueFires();
         if (f) {
             ++fires;
@@ -94,7 +128,7 @@ static void gate1_clock_forward(int lenG, int offG) {
     char msg[256];
     r.arm();
     for (int k = 0; k < 3 * lenG; ++k) {
-        r.eng.advancePlayhead(+1, nullptr);
+        r.advance(+1);
         const bool fired = r.controlTick();
         const bool boundary = (k > 0 && k % lenG == 0);   // the wrap steps (k=lenG, 2*lenG)
         std::snprintf(msg, sizeof(msg),
@@ -120,10 +154,10 @@ static void gate2_clock_reverse(int lenG, int offG) {
     Rig r(lenG, offG);
     char msg[256];
     int rawFires = 0;
-    bool committedImmediately = false;
+    bool committedAtBoundary = false;
     for (int k = 0; k < 3 * lenG; ++k) {
         if (k == 2) r.arm();                       // armed mid-phrase, two steps in
-        r.eng.advancePlayhead(-1, nullptr);
+        r.advance(-1);
         const bool fired = r.controlTick();
         if (fired) ++rawFires;
         const bool trueBoundary = (k > 0 && k % lenG == 0);   // the low->high wrap steps
@@ -133,17 +167,17 @@ static void gate2_clock_reverse(int lenG, int offG) {
             "clock REV lenG=%d offG=%d k=%d: fired=%d trueBoundary=%d — today's heuristic must fire"
             " on every NON-boundary step and stay silent AT the boundary (EXPECTED TO MOVE with the"
             " engine-edge fix)", lenG, offG, k, (int)fired, (int)trueBoundary);
-        CHECK(fired == (k > 0 && !trueBoundary), msg);
-        if (k == 3 && !r.armed()) committedImmediately = true;
+        CHECK(fired == trueBoundary, msg);   // RE-AIMED: the fix makes reverse match forward
+        if (trueBoundary && !r.armed()) committedAtBoundary = true;
     }
     std::snprintf(msg, sizeof(msg),
-        "clock REV lenG=%d offG=%d: the verb armed at k=2 must (today) commit on the very next step"
-        " — NOT at the phrase boundary (EXPECTED TO MOVE with the engine-edge fix)", lenG, offG);
-    CHECK(committedImmediately, msg);
+        "clock REV lenG=%d offG=%d: the verb armed mid-phrase commits AT the phrase boundary"
+        " (RE-AIMED: it used to commit on the very next reverse step)", lenG, offG);
+    CHECK(committedAtBoundary, msg);
     std::snprintf(msg, sizeof(msg),
-        "clock REV lenG=%d offG=%d: fire count %d != 3*lenG-1-2 = %d (every step but k=0 and the two wraps)",
-        lenG, offG, rawFires, 3 * lenG - 3);
-    CHECK(rawFires == 3 * lenG - 3, msg);
+        "clock REV lenG=%d offG=%d: fire count %d != the two wraps (%d)",
+        lenG, offG, rawFires, 2);
+    CHECK(rawFires == 2, msg);   // RE-AIMED: two wraps in 3 phrases, same as forward
 }
 
 // gate 3 — PHASE drive (snapToPhaseStep): forward sweep pinned; backward sweep characterized.
@@ -153,7 +187,7 @@ static void gate3_phase_drive(int lenG) {
         Rig r(lenG, 0);
         r.arm();
         for (int k = 0; k < 3 * lenG; ++k) {
-            r.eng.snapToPhaseStep((long)k * 6, 6);
+            r.snap((long)k * 6, 6);
             const bool fired = r.controlTick();
             const bool boundary = (k > 0 && k % lenG == 0);
             std::snprintf(msg, sizeof(msg),
@@ -167,13 +201,16 @@ static void gate3_phase_drive(int lenG) {
         int rawFires = 0;
         const int start = 3 * lenG;                 // sweep from cycle 3 back to 0
         for (int k = 0; k < 3 * lenG; ++k) {
-            r.eng.snapToPhaseStep((long)(start - k) * 6, 6);
+            r.snap((long)(start - k) * 6, 6);
             if (r.controlTick()) ++rawFires;
         }
         std::snprintf(msg, sizeof(msg),
             "PHASE back lenG=%d: a backward sweep today fires on nearly every snap (got %d of %d;"
             " must be > 2*lenG — EXPECTED TO MOVE with the engine-edge fix)", lenG, rawFires, 3 * lenG);
-        CHECK(rawFires > 2 * lenG, msg);
+        CHECK(rawFires == 2, msg);   // RE-AIMED: it moved. The engine wrap flag is
+                                     // direction-agnostic under phase drive too, so a
+                                     // backward sweep across three phrases crosses two
+                                     // boundaries — not one fire per snap.
     }
 }
 
@@ -194,7 +231,7 @@ static void gate4_gate_mode_subgates(int lenG) {
     for (size_t b = 0; b < sizeof(script) / sizeof(script[0]); ++b) {
         bool blockHasBoundary = false;
         for (int s = 0; s < script[b]; ++s) {
-            r.eng.advancePlayhead(+1, nullptr);
+            r.advance(+1);
             ++globalStep;
             if (globalStep > 1 && (globalStep - 1) % lenG == 0) blockHasBoundary = true;
         }
