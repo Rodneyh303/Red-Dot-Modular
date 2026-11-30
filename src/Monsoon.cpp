@@ -1905,7 +1905,7 @@ void Monsoon::process(const ProcessArgs& args) {
         // (which only has PatternEngine&) can read it without a Monsoon pointer.
         for (int l = 0; l < 5; ++l)
             engine.pe.spreadTargetMode[l] = getSpreadTargetMode(l);
-        engine.beginStrandWriteBlock();   // debug-only: reset the per-block strand-writer ledger
+        engine.beginStrandWriteBlock();   // reset the per-block strand-writer ledger (ships; logs only)
         // Back-pointer set BEFORE processDNA: the SandsManager gMon null-walk rescue
         // reads it (see MonsoonSandsManager.cpp hardening). Idempotent — sync() below
         // uses the same pointer instead of findMonsoonEitherSide.

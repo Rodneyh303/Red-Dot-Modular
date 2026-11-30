@@ -157,12 +157,20 @@ enum class StrandWriter : uint8_t {
     MACRO,     // MonsoonExpanderManager Macro-only sync (Macro is the sole Sands visual)
 };
 
-// --- WriteLedger: generalised single-writer detector (debug-only; behaviour-inert in release) ---
+// --- WriteLedger: generalised single-writer detector (behaviour-inert: it only LOGS) ---
 // Generalises the StrandLedger idea (see setStrand) to arbitrary shared engine fields that have had
 // multi-writer "shape-A" drift bugs (restProb, accentProb, wrapped, lastSelectedScale, ...). Each
 // field records the ROLE that wrote it this block; a second differing role in the same block is a
 // conflict -> loud debug WARN at the moment of introduction, instead of a silent drift that ships.
-// ZERO release-path cost: every noteWrite() call and the ledger storage compile out under NDEBUG.
+// SHIPS IN RELEASE, deliberately (corrected 2026-11-30 — this line previously claimed "ZERO
+// release-path cost: every noteWrite() call and the ledger storage compile out under NDEBUG",
+// which was false). Rack's compile.mk sets only `-g -O3 -funsafe-math-optimizations
+// -fno-omit-frame-pointer` and never defines NDEBUG, so #ifndef NDEBUG is always TRUE in a
+// plugin build and this code has always been in the shipped binary. Keeping it is the choice:
+// it WARNs and continues rather than aborting, it costs a handful of byte writes per control
+// block against -O3 -flto, and a user's Rack log carrying a CONFLICT line is worth a lot for a
+// bug nobody can reproduce. If you ever do want it out, add -DNDEBUG to the Makefile's own
+// FLAGS — but note that flag would also delete any remaining runtime assert() bounds checks.
 // This is DATAFLOW step 1 -- the prerequisite that makes the rate-discipline pass verifiable
 // (re-timing a control can't silently reintroduce a two-writer drift; the ledger fires if it does).
 enum class WriteField : uint8_t {
@@ -1620,14 +1628,14 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     int& strandOffRef(int strand) { return lorRef(strand, LOR_OFF); }
     int& strandRotRef(int strand) { return lorRef(strand, LOR_ROT); }
 
-    // ── Strand-write ledger (debug-only assert; behaviour-inert in release) ──────
+    // ── Strand-write ledger (logs only — no assert, and it ships; see WriteLedger above) ──
     // strandWriter[strand] = the role that wrote this strand this block. Reset at the
     // top of each process block via beginStrandWriteBlock(). setStrand() records the
     // writer and, in debug, asserts no second role writes the same strand in one block.
     // Strand index domain is dotModular::STRAND_* (0..5). NONE means "not yet written".
     std::array<StrandWriter, dotModular::NUM_STRANDS> strandWriter = { StrandWriter::NONE };   // 7 strands incl QMIX
 
-    // Generalised single-writer detector for non-strand shared fields (debug-only). Reset with the
+    // Generalised single-writer detector for non-strand shared fields (ships; logs only). Reset with the
     // strand ledger at the top of each process block.
     WriteLedger writeLedger;
 

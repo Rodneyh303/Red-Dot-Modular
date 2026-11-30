@@ -55,6 +55,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <atomic>   // the one-shot bad-pool-access flag (see warpPoolBadAccess_)
+#include <cstdio>   // std::fprintf fallback when Rack's WARN is absent (unit tests)
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -171,6 +173,32 @@ struct TruncNormalWarp {
     friend bool operator==(const TruncNormalWarp& x, const TruncNormalWarp& y) { return x.mu == y.mu && x.sigma == y.sigma; }
 };
 
+// ── Bad-pool-access diagnostic (ONE-SHOT) ───────────────────────────────────────────────────────
+// A null pool or an out-of-range idx used to assert(), and a failed assert in a Rack plugin
+// ABORTS the host: Rack runs plugins in-process, so the user loses their unsaved patch. Rack's
+// own compile.mk sets only `-g -O3 -funsafe-math-optimizations -fno-omit-frame-pointer` and
+// NEVER defines NDEBUG, so those asserts shipped in release builds.
+//
+// The precedent is in this repo already — see the StrandLedger note in SequencerEngine.hpp: a
+// hard assert there crashed the plugin on a LOAD-TIME TRANSIENT that cleared itself a frame
+// later. Plugin invariants get violated transiently during load and teardown, which is exactly
+// when a crash costs the user most.
+//
+// So the guard STAYS (it was preventing a real out-of-bounds read of pool[idx]) and the failure
+// becomes the IDENTITY warp — the same values a slot with no drawn curve produces — plus one log
+// line. One-shot, because these are called per sample and a per-sample log would be its own
+// denial of service. Benign race on the flag: worst case two threads each log once.
+inline void warpPoolBadAccess_(const char* where) {
+    static std::atomic<bool> warned{false};
+    if (warned.exchange(true, std::memory_order_relaxed)) return;
+#ifdef WARN
+    WARN("[WarpF] %s: null curve pool or idx >= kWarpPoolCap — using the identity warp", where);
+#else
+    std::fprintf(stderr,
+        "[WarpF] %s: null curve pool or idx >= kWarpPoolCap — using the identity warp\n", where);
+#endif
+}
+
 // ── DrawnWarp — the drawn case: a pool index, NOT an inline curve ───────────────────────────────
 // MonotoneCurve is vector-backed → not trivially copyable → not inline in the variant.
 // These forward to pool[idx] — the same MonotoneCurve methods PchipDistribution calls
@@ -178,16 +206,24 @@ struct TruncNormalWarp {
 // be null for banks/slots that never evaluate a drawn curve.
 struct DrawnWarp {
     uint16_t idx = 0;   // slot in the owning bank's drawn-curve pool
+    // The identity fallbacks match MonotoneCurve's own identity curve (reset(): the two pinned
+    // endpoints = the uniform distribution), so a bad access degrades to "no warp" rather than
+    // to a crash or a garbage read. evalInverse pins u<=0 to 0 and u>=1 to 1; the clamp here
+    // keeps the fallback agreeing with it.
+    static double identityClamp_(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
+    bool poolUsable_(const MonotoneCurve* pool) const { return pool != nullptr && idx < kWarpPoolCap; }
+
     double invCDF(double u, const MonotoneCurve* pool) const {
-        assert(pool != nullptr && idx < kWarpPoolCap);
+        if (!poolUsable_(pool)) { warpPoolBadAccess_("DrawnWarp::invCDF"); return identityClamp_(u); }
         return pool[idx].evalInverse(u);
     }
     double cdf(double x, const MonotoneCurve* pool) const {
-        assert(pool != nullptr && idx < kWarpPoolCap);
+        if (!poolUsable_(pool)) { warpPoolBadAccess_("DrawnWarp::cdf"); return identityClamp_(x); }
         return pool[idx].evalCDF(x);
     }
     double pdf(double x, const MonotoneCurve* pool) const {
-        assert(pool != nullptr && idx < kWarpPoolCap);
+        // The uniform density on [0,1] — the derivative of the identity CDF above.
+        if (!poolUsable_(pool)) { warpPoolBadAccess_("DrawnWarp::pdf"); return 1.0; }
         return pool[idx].pdf(x);
     }
     const char* typeName() const { return "drawn"; }
@@ -774,8 +810,15 @@ struct WarpBank {
     int  poolSize() const { return (int)poolUsed; }
     bool poolFull() const { return poolUsed >= kWarpPoolCap; }
 
+    // No callers today, kept as the pool's read accessor. Out-of-range returns the IDENTITY
+    // curve rather than asserting — a reference has to point somewhere, and a default-
+    // constructed MonotoneCurve IS the identity (reset(): the two pinned endpoints).
     const MonotoneCurve& poolCurve(uint16_t idx) const {
-        assert(idx < kWarpPoolCap);
+        if (idx >= kWarpPoolCap) {
+            warpPoolBadAccess_("WarpBank::poolCurve");
+            static const MonotoneCurve kIdentity{};
+            return kIdentity;
+        }
         return pool[idx];
     }
 
