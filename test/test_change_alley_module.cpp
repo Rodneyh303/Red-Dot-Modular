@@ -200,13 +200,17 @@ int main() {
         eng.updateWindow((float)lenG, 0.f, false, 0.f, 0.f, false);
         eng.numPolyVoices = 4;
         LockManager lock{eng.locked};
-        lock.tick(eng.playedColumn(), eng.lastStepResult.wrapped); (void)lock.queueFires();   // swallow the power-on edge
+        // The wrap comes from advancePlayhead's RETURN value (wasStarted && pos_.atPhraseEdge()).
+        // lastStepResult.wrapped is set only by executeModeA/executeModeB, and this rig drives
+        // the playhead directly, so that field would stay false forever here.
+        bool wrapped = false;
+        lock.tick(eng.playedColumn(), wrapped); (void)lock.queueFires();   // swallow the power-on edge
 
         c->armRow(rowOf(0, 0, 0), 4, 0, 1, true, false);          // armed before the phrase runs
         int commitStep = -1;
         for (int k = 0; k < 2 * lenG; ++k) {
-            eng.advancePlayhead(+1, nullptr);
-            lock.tick(eng.playedColumn(), eng.lastStepResult.wrapped);
+            wrapped = eng.advancePlayhead(+1, nullptr);
+            lock.tick(eng.playedColumn(), wrapped);
             if (lock.queueFires()) {
                 const bool wasArmed = c->pendingRows[rowOf(0, 0, 0)].armed;
                 c->applyAtBoundary(eng.numPolyVoices + 1, 0b111u);
@@ -215,28 +219,29 @@ int main() {
         }
         CHECK(commitStep == lenG, "E1 forward: the verb committed exactly at the first phrase boundary");
     }
-    {   // E1 reverse: the inherited heuristic fires the commit OFF the boundary (characterized).
+    {   // E1 reverse: the commit lands ON the boundary now (was OFF it — the inherited defect).
         const int lenG = 8;
         auto c = freshCore();
         SequencerEngine eng; eng.reset();
         eng.updateWindow((float)lenG, 0.f, false, 0.f, 0.f, false);
         eng.numPolyVoices = 4;
         LockManager lock{eng.locked};
-        lock.tick(eng.playedColumn(), eng.lastStepResult.wrapped); (void)lock.queueFires();
+        bool wrapped = false;   // advancePlayhead's return — see the forward case above
+        lock.tick(eng.playedColumn(), wrapped); (void)lock.queueFires();
         c->armRow(rowOf(0, 0, 0), 4, 0, 1, true, false);
         int commitStep = -1;
         for (int k = 0; k < 2 * lenG; ++k) {
-            eng.advancePlayhead(-1, nullptr);
-            lock.tick(eng.playedColumn(), eng.lastStepResult.wrapped);
+            wrapped = eng.advancePlayhead(-1, nullptr);
+            lock.tick(eng.playedColumn(), wrapped);
             if (lock.queueFires()) {
                 const bool wasArmed = c->pendingRows[rowOf(0, 0, 0)].armed;
                 c->applyAtBoundary(eng.numPolyVoices + 1, 0b111u);
                 if (wasArmed && !c->pendingRows[rowOf(0, 0, 0)].armed && commitStep < 0) commitStep = k;
             }
         }
-        CHECK(commitStep == 1,
-              "E1 reverse: today's heuristic commits the verb on the FIRST reverse step, not the boundary"
-              " (the inherited defect, EXPECTED TO MOVE with the engine-edge fix)");
+        CHECK(commitStep == lenG,
+              "E1 reverse: the verb commits at the first phrase boundary, exactly as forward does"
+              " (RE-AIMED: the old heuristic committed it on the FIRST reverse step)");
     }
 
     if (g_fail) { std::printf("FAILED: %d check(s)\n", g_fail); return 1; }
