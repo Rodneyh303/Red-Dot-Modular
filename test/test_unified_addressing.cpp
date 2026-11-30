@@ -600,12 +600,16 @@ int main() {
         // O=5 R=7 (window 5..12): at global 1 the voice reads WINDOW-STEP 7 = phrase
         // 12, wrapping within 5..12 — reads 12,5,6,...,11,12,5,... Lane A = the mono
         // REST lane: L=4 O=1 R=3. Lane B = the mono MELODY lane: L=6 O=3 R=6. The
-        // lanes hit THEIR rotations exactly when the VOICE is at its window start
-        // (read 5) — the lane R re-base to voice-step-1, now reached one step after
-        // the wrap (the R=7 phase consumes the window's tail first).
+        // lanes hit THEIR rotations exactly when the VOICE is on ITS ROTATION CELL
+        // (O + R mod L = 5 + 7 = read 12), which under the rotation law is where the
+        // lane frame is anchored — not at the window start (read 5), which was the
+        // retired entry-extreme law.
         static const int kVoiceReads[16] = {12,5,6,7,8,9,10,11,12,5,6,7,8,9,10,11};
-        static const int kLaneA[16]      = {2,3,4,1,2,3,4,1,2,3,4,1,2,3,4,1};
-        static const int kLaneB[16]      = {7,6,7,8,3,4,5,6,7,6,7,8,3,4,5,6};
+        // (ROTATION LAW 2026-11-30) both lane columns shifted when the lane frame moved
+        // from the entry-extreme anchor to the rotation anchor, wrapMod(wnow - R_v, L_v).
+        // The VOICE column is untouched - rotation still decides what the voice reads.
+        static const int kLaneA[16]      = {3,4,1,2,3,4,1,2,3,4,1,2,3,4,1,2};
+        static const int kLaneB[16]      = {6,7,8,3,4,5,6,7,6,7,8,3,4,5,6,7};
         SequencerEngine eng; eng.reset();
         const auto M = dotModular::VoiceResolver::mono();
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;   // the Macro row: all voices follow
@@ -631,21 +635,23 @@ int main() {
         check(voiceOK, "STAGE2: the worked table — the voice reads exactly the doc's column");
         check(laneAOK, "STAGE2: the worked table — lane A (win 1..4, R=3) matches every row");
         check(laneBOK, "STAGE2: the worked table — lane B (win 3..8, R=6) matches every row");
-        // THE ANCHOR LAW: the lanes read their R when the VOICE is at its window start —
-        // wherever in the phrase that falls. Change the voice R to 6: the voice's phase
-        // shifts (rho = R), voice-step-1 moves (now global 3/11), and the lanes'
-        // rotations move WITH it (voice R propagates).
+        // THE ANCHOR LAW (rotation form, 2026-11-30): the lanes read their R when the
+        // VOICE is on ITS ROTATION CELL — wherever in the phrase that falls. Change the
+        // voice R to 6 and the rotation cell moves with it (5 + 6 = 11), and the lanes'
+        // rotations move WITH it. That propagation is the point of the gate; only the
+        // landmark changed, from the window start to the rotation cell.
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 6;
-        bool anchorOK = true; int atVoiceStart = 0;
+        const int vRotCell = 5 + (6 % 8);   // O + (R mod L) = 11
+        bool anchorOK = true; int atVoiceRot = 0;
         for (int k = 0; k < 16; ++k) {
             eng.advancePlayhead(+1);
-            if (eng.voiceReadPosition(M) == 5) {   // the voice at its window start
-                ++atVoiceStart;
+            if (eng.voiceReadPosition(M) == vRotCell) {   // the voice on its rotation cell
+                ++atVoiceRot;
                 anchorOK = anchorOK && eng.getRhythmStep() == 3 && eng.getMelodyStep() == 6;
             }
         }
-        check(anchorOK && atVoiceStart == 2,
-              "STAGE2: lanes read their R exactly at voice-step-1 (the re-based anchor, voice R propagates)");
+        check(anchorOK && atVoiceRot == 2,
+              "STAGE2: lanes read their R exactly when the voice is on its rotation cell (voice R propagates)");
     }
     {
         // DIRECTION — the sign product falls out of the chain (voice dir is RELATIVE to
@@ -1568,14 +1574,18 @@ int main() {
               "CCFIX ROTATION: R clamps to 0..L-1 (authored 15/20 at L=8 land on 7) and reads as window position 7 at global 1");
     }
     {
-        // LANE ANCHOR (the doc's check): a lane with R=k reads k when the VOICE is at
-        // its window start — NOT when the GLOBAL is at step 1. The corrected-spec row
-        // L=8 O=5 R=2 under the mapped 16@5 global: at global 1 the voice reads
-        // window-step 2 (read 7 = O+2) and the lane is NOT at its R; the voice hits its
-        // window start (read 5 = O) — the lane reads its R=3 THERE. The lanes hang off
-        // the offG-free frame VALUE, so the LANE law is unchanged; only the voice read
-        // positions used to DETECT the voice step dropped offG (RE-AIM,
-        // CC_FIX_VOICE_FRAME_READ_OFFSET: window-step 2 was 12, window start was 10).
+        // LANE ANCHOR (rotation form, 2026-11-30): a lane with R=k reads k when the VOICE
+        // is on ITS ROTATION CELL. The row L=8 O=5 R=2 under the mapped 16@5 global puts
+        // that cell at O + (R mod L) = 7, and the lane reads its R=3 there (global 1 and
+        // 9). The retired entry-extreme law looked for the window START instead (read 5,
+        // global 7 and 15), where the lane reads 1 — so the window start is the landmark
+        // that tells the two laws apart here, and the gate pins the edge reconstruction
+        // NOT hitting. The two landmarks coincide only at R_v = 0, which is why a suite
+        // run at R == 0 could not discriminate at all.
+        //
+        // This rig's voice happens to be ON its rotation cell at global step 1 (read
+        // 7 = O + R), so "not at global step 1" — what this gate pinned under the edge
+        // law — is no longer a statement about anchoring in this rig at all.
         SequencerEngine eng; eng.reset();
         eng.updateWindow(16.f, 0.f, false, 5.f, false, false);
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;
@@ -1584,18 +1594,24 @@ int main() {
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_LEN) = 4;
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_OFF) = 1;
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_ROT) = 2;   // anchor-form (3-1) mod 4
-        bool anchorOK = true; int atVoiceStart = 0;
+        bool anchorOK = true; int atRotCell = 0, atWindowStart = 0;
+        const int vRotCell    = 5 + (2 % 8);   // O + (R mod L) = 7, the rotation law's cell
+        const int vWindowStart = 5;            // O, where the retired entry-extreme law looked
         for (int k = 0; k < 16; ++k) {
             eng.advancePlayhead(+1);
             const int rp = eng.voiceReadPosition(dotModular::VoiceResolver::mono());
-            if (rp == 5) {   // the voice at its window start (read = O, no offG)
-                ++atVoiceStart;
+            if (rp == vRotCell) {   // the voice on its rotation cell (read = O + R, no offG)
+                ++atRotCell;
                 anchorOK = anchorOK && eng.getRhythmStep() == 3;   // the lane's R
             }
-            if (k == 0) anchorOK = anchorOK && rp == 7 && eng.getRhythmStep() != 3;   // global 1: NOT the lane anchor
+            if (rp == vWindowStart) {   // the edge reconstruction must NOT hit here
+                ++atWindowStart;
+                anchorOK = anchorOK && eng.getRhythmStep() != 3;
+            }
         }
-        check(anchorOK && atVoiceStart == 2,
-              "CCFIX LANE ANCHOR: the lane reads its R at voice-step-1 (global 7/15 here), not at global step 1");
+        check(anchorOK && atRotCell == 2 && atWindowStart == 2,
+              "CCFIX LANE ANCHOR: the lane reads its R when the voice is on its rotation cell "
+              "(read 7), not at the window start (read 5) the retired edge law used");
     }
     {
         // PAINTED FOLLOWS ROTATION, gate 1 (the sweep): with L=8 the painted figure
