@@ -185,6 +185,38 @@ int main() {
         CHECK(distinctNv > 1, msg);
     }
 
+    // ── 2d. The mono-slot accessor equivalence the scan's collapsed branch rests on ─────
+    // stepAdvanceStrandIdx used to branch: effectiveMonoLaneLor(strand) for the mono slot,
+    // effectiveLaneLor(bank, lane) for everyone else, justified as "the two stores are NOT
+    // interchangeable". For the LENGTH they are, and the call site reads only the length. This
+    // pins that: for EVERY lane, the two accessors agree on L/O/R at the mono slot, and differ
+    // only in the direction they report. If anyone later makes the mono strand store diverge
+    // from lorStore_[0], this fires instead of the scan silently changing its bound.
+    {
+        SequencerEngine eng; eng.reset();
+        // Dial a distinct window per lane so agreement cannot be an artefact of identity rows.
+        for (const LaneId& lane : dotModular::allLanes()) {
+            eng.lorRef(lane.l, SequencerEngine::LOR_LEN) = 3 + lane.l;
+            eng.lorRef(lane.l, SequencerEngine::LOR_OFF) = 1 + (lane.l % 4);
+            eng.lorRef(lane.l, SequencerEngine::LOR_ROT) = lane.l % 3;
+        }
+        const auto M = VoiceResolver::mono();
+        bool lorAgrees = true, dirStoresExist = true;
+        for (const LaneId& lane : dotModular::allLanes()) {
+            int ml, mo, mr; SequencerEngine::LaneDir md;
+            int pl, po, pr; SequencerEngine::LaneDir pd;
+            eng.effectiveMonoLaneLor(lane.l, ml, mo, mr, md);
+            eng.effectiveLaneLor(M, lane, pl, po, pr, pd);
+            if (ml != pl || mo != po || mr != pr) lorAgrees = false;
+            (void)md; (void)pd;   // the ONE field that may differ: laneDir_ vs laneDirV_[0]
+            dirStoresExist = dirStoresExist && (lane.l >= 0 && lane.l < dotModular::NUM_STRANDS);
+        }
+        CHECK(lorAgrees, "mono slot: effectiveMonoLaneLor and effectiveLaneLor agree on L/O/R for all "
+                         "seven lanes (so the scan's bound is the same through either accessor)");
+        CHECK(dirStoresExist, "every lane indexes a real direction row (the one field the two accessors "
+                              "may legitimately disagree on)");
+    }
+
     // ── 3. The deleted names must stay deleted ──────────────────────────────────────────
     {
         const std::string hpp = slurp("src/dsp/engines/SequencerEngine.hpp");
