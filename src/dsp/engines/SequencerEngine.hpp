@@ -818,7 +818,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // transport, so the modes are set explicitly below.
     std::array<redDot::cycle::CycleMode, kVoiceSlots> voiceCycleMode_ =
         [] { std::array<redDot::cycle::CycleMode, kVoiceSlots> a{};
-             for (auto& m : a) m = redDot::cycle::CycleMode::Custom; return a; }();
+             for (auto& m : a) { m = redDot::cycle::CycleMode::Custom; }
+             return a; }();
     redDot::cycle::CycleMode macroCycleMode_ = redDot::cycle::CycleMode::Custom;
     // The per-voice map's output caches, re-derived with the lane walks each event (the
     // HOLDER law): voiceDriver_ = the 1-based frame tick the voice's LANES hang under —
