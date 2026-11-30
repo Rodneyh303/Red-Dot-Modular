@@ -76,6 +76,10 @@ int main() {
 // ── 1+2. march equivalence + reversibility ──────────────────────────────────────
 {
     E e; e.reset();
+    // (THREE-WAY 2026-11-29d) FOLLOW is the pass-through mode: a row asks for it now instead
+    // of leaving its values at (cap,0,0,Forward). Every law pinned here is unchanged.
+    e.setMacroCycleMode(E::CycleMode::Follow);
+    for (int vv = 0; vv < E::kVoiceSlots; ++vv) e.setVoiceCycleMode(vv, E::CycleMode::Follow);
     e.numPolyVoices = 3;
     authorNonDiv(e);
     std::vector<std::vector<int>> fwd;   // per step: the watched reads
@@ -113,6 +117,10 @@ int main() {
 // ── 3. the re-anchor law (a mid-run length change == f(t, newLen)) ─────────────
 {
     E e; e.reset();
+    // (THREE-WAY 2026-11-29d) FOLLOW is the pass-through mode: a row asks for it now instead
+    // of leaving its values at (cap,0,0,Forward). Every law pinned here is unchanged.
+    e.setMacroCycleMode(E::CycleMode::Follow);
+    for (int vv = 0; vv < E::kVoiceSlots; ++vv) e.setVoiceCycleMode(vv, E::CycleMode::Follow);
     e.numPolyVoices = 1;
     e.lorRef(dm::STRAND_RHYTHM, E::LOR_LEN) = 7;
     for (int64_t i = 1; i <= 20; ++i) e.advancePlayhead();
@@ -154,6 +162,10 @@ int main() {
 // ── 4. the warm-phase law (pass-through → mapped → pass-through) ───────────────
 {
     E e; e.reset();
+    // (THREE-WAY 2026-11-29d) FOLLOW is the pass-through mode: a row asks for it now instead
+    // of leaving its values at (cap,0,0,Forward). Every law pinned here is unchanged.
+    e.setMacroCycleMode(E::CycleMode::Follow);
+    for (int vv = 0; vv < E::kVoiceSlots; ++vv) e.setVoiceCycleMode(vv, E::CycleMode::Follow);
     e.numPolyVoices = 2;
     e.lorRef(dm::STRAND_RHYTHM, E::LOR_LEN) = 7;   // non-div: the phase-carried case
     bool exact = true;
@@ -178,6 +190,10 @@ int main() {
 // ── 5. the anchor law (reset / phase snap / hard reset) ────────────────────────
 {
     E e; e.reset();
+    // (THREE-WAY 2026-11-29d) FOLLOW is the pass-through mode: a row asks for it now instead
+    // of leaving its values at (cap,0,0,Forward). Every law pinned here is unchanged.
+    e.setMacroCycleMode(E::CycleMode::Follow);
+    for (int vv = 0; vv < E::kVoiceSlots; ++vv) e.setVoiceCycleMode(vv, E::CycleMode::Follow);
     e.numPolyVoices = 2;
     e.lorRef(dm::STRAND_RHYTHM, E::LOR_LEN) = 7;
     e.advancePlayhead();
@@ -228,6 +244,10 @@ int main() {
 // ── 7. the write-site law (the transport's own position) ───────────────────────
 {
     E e; e.reset();
+    // (THREE-WAY 2026-11-29d) FOLLOW is the pass-through mode: a row asks for it now instead
+    // of leaving its values at (cap,0,0,Forward). Every law pinned here is unchanged.
+    e.setMacroCycleMode(E::CycleMode::Follow);
+    for (int vv = 0; vv < E::kVoiceSlots; ++vv) e.setVoiceCycleMode(vv, E::CycleMode::Follow);
     e.numPolyVoices = 1;
     e.advancePlayhead();
     check(e.transportTick_ == 1, "WRITE SITE: the advance event moves the transport's own position +1");

@@ -161,6 +161,11 @@ int main() {
     // ── GATE 4: the default march — the classic-16 lane reads + the len-7 free-run ──
     {
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-29d) the free-run regime is the FOLLOW mode now; at the cap
+        // default it used to be implied by the row's values. The pinned law is unchanged.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.lorRef(0, SequencerEngine::LOR_LEN) = 7;   // the MEL lane authored len 7
         bool ok = true;
         for (int t = 0; t < 36; ++t) {
@@ -178,6 +183,11 @@ int main() {
         SequencerEngine eng; eng.reset();
         eng.updateWindow(16.f, 0.f, false, 0.f, 0.f, false);
         eng.lorRef(0, SequencerEngine::LOR_LEN) = 7;
+        // (THREE-WAY 2026-11-29d) ask for FOLLOW: the free-run regime is a mode now, no
+        // longer implied by leaving the row at (cap,0,0,Forward). The pinned law is unchanged.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         bool ok = true;
         for (int t = 0; t < 21; ++t) {
             eng.advancePlayhead(1, nullptr);
@@ -191,6 +201,11 @@ int main() {
         SequencerEngine eng; eng.reset();
         eng.updateWindow(10.f, 0.f, false, 2.f, 0.f, false);
         eng.lorRef(0, SequencerEngine::LOR_LEN) = 7;
+        // (THREE-WAY 2026-11-29d) ask for FOLLOW: the free-run regime is a mode now, no
+        // longer implied by leaving the row at (cap,0,0,Forward). The pinned law is unchanged.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         bool ok = true;
         for (int t = 0; t < 21; ++t) {
             eng.advancePlayhead(1, nullptr);

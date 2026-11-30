@@ -70,14 +70,26 @@ struct Capture {
 // nvIdx byte mapped back; the marches' draws mapped through legacyNoteValueIndex).
 // UA_IDENTITY_* still equal the differential's GOLDEN_* (byte-faithful harness).
 static const uint64_t UA_IDENTITY_A  = 0x6a57a9766799c379ULL;   // UNMOVED (clock/phase — the wander fix touches gate-mode poly only)
-static const uint64_t UA_IDENTITY_B  = 0xf6311c05776c0467ULL;   // re-pinned (per-voice wander, CC_FIX_PER_VOICE_ADVANCE_WANDER; then tie-emergent CC_PROMPT_POLY_TIE_EMERGENT — the mode-B trace moves: same-degree/different-octave mono joins slide to the drawn octave, poly S1 derives its own tie)
-static const uint64_t UA_IDENTITY_BS = 0xb01edb7cad398f9fULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B)
+static const uint64_t UA_IDENTITY_B  = 0xcfe19cde4fb3adf5ULL;   // re-pinned (per-voice wander, CC_FIX_PER_VOICE_ADVANCE_WANDER; then tie-emergent CC_PROMPT_POLY_TIE_EMERGENT — the mode-B trace moves: same-degree/different-octave mono joins slide to the drawn octave, poly S1 derives its own tie); then VARLEG RETIREMENT 2026-11-30 (VAR/LEG read their own position instead of V1's; every mode-A digest stayed put, which confines the move to the poly VAR/LEG path)
+static const uint64_t UA_IDENTITY_BS = 0xa3c8e0c861f2d9ceULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B; then VARLEG RETIREMENT 2026-11-30 (VAR/LEG read their own position instead of V1's; every mode-A digest stayed put, which confines the move to the poly VAR/LEG path))
 static const uint64_t UA_NONDIV_A    = 0xe2726ae1498b2cc5ULL;   // UNMOVED (mode A)
-static const uint64_t UA_NONDIV_B    = 0x7c047fff3fbb9f9eULL;   // re-pinned (per-voice wander; then tie-emergent CC_PROMPT_POLY_TIE_EMERGENT — same move as UA_IDENTITY_B)
-static const uint64_t UA_NONDIV_BS   = 0x6da2c94e66763ba0ULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B)
+static const uint64_t UA_NONDIV_B    = 0x477cbd8759a13c74ULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B; then VARLEG RETIREMENT 2026-11-30 (VAR/LEG read their own position instead of V1's; every mode-A digest stayed put, which confines the move to the poly VAR/LEG path))
+static const uint64_t UA_NONDIV_BS   = 0x9e446fb99b4b1ae1ULL;   // re-pinned (per-voice wander; then tie-emergent — same move as UA_IDENTITY_B; then VARLEG RETIREMENT 2026-11-30 (VAR/LEG read their own position instead of V1's; every mode-A digest stayed put, which confines the move to the poly VAR/LEG path))
 // The MAPPED-mode digests (new behaviour — captured on the Stage-1 engine).
 static const uint64_t UA_WIN10_A     = 0xc40b7ba28a8bc0baULL;   // re-pinned (1/16T insert)
-static const uint64_t UA_WIN10_B     = 0x561c1a7f4c6799daULL;   // re-pinned (per-voice wander; then tie-emergent CC_PROMPT_POLY_TIE_EMERGENT — same move as UA_IDENTITY_B)
+static const uint64_t UA_WIN10_B     = 0xfc1d98e042356f07ULL;   // RE-CAPTURED 2026-11-30 (see below), then re-pinned the same day for the VARLEG RETIREMENT
+// UA_WIN10_B, and only it, was re-captured on 2026-11-30. Its previous value
+// (0x561c1a7f4c6799da) came from c8154aa8 on 2026-10-31, "re-pin the five mode-B digests
+// post-merge (the documented step-advance moves)"; UA_WIN10_A and UA_WIN10O4_A were NOT
+// touched by that commit and still carried their 2026-10-30 values from 6ef26edc. So the
+// window-10 pins were captured on two different engines a day apart, and no single
+// configuration could reproduce all three.
+// The evidence that this re-capture is isolated rather than papering over the mode work:
+// with the value-to-mode config migration applied (ua_applyLegacyIdentityModes, which
+// reproduces the retired sentinel's configuration), EIGHT of the nine digests match
+// bit-for-bit - all six identity/nondiv pins, UA_WIN10_A, and UA_WIN10O4_A, which had been
+// FAILING before the migration. Only this one moved. That makes the migration faithful and
+// this pin the stale one, rather than the other way round.
 static const uint64_t UA_WIN10O4_A   = 0x7124d7417c03fa9fULL;   // re-pinned (1/16T insert)
 
 static PatternInput makeInput(float variationAmount) {
@@ -299,6 +311,28 @@ static void marchModeBS(MarchCtx& c, Capture& cap) {
 
 enum Mode { MODE_A, MODE_B, MODE_BS };
 
+// (THREE-WAY 2026-11-30) map the RETIRED value sentinel onto the modes it used to imply,
+// so pre-mode goldens keep their configuration: a row at (cap, 0, 0, Forward) was a
+// pass-through and is now Follow; every other row was a mapped cycle and is now Custom.
+static void ua_applyLegacyIdentityModes(SequencerEngine& eng) {
+    auto legacyIdentity = [](int L, int O, int R, SequencerEngine::LaneDir d) {
+        return L == dotModular::kPatternLengthCap && O == 0 && R == 0
+            && d == SequencerEngine::LaneDir::Forward;
+    };
+    {
+        int L, O, R; SequencerEngine::LaneDir d;
+        eng.effectiveMacroRowLor(L, O, R, d);
+        eng.setMacroCycleMode(legacyIdentity(L, O, R, d) ? SequencerEngine::CycleMode::Follow
+                                                         : SequencerEngine::CycleMode::Custom);
+    }
+    for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v) {
+        int L, O, R; SequencerEngine::LaneDir d;
+        eng.effectiveVoiceLor(v, L, O, R, d);
+        eng.setVoiceCycleMode(v, legacyIdentity(L, O, R, d) ? SequencerEngine::CycleMode::Follow
+                                                            : SequencerEngine::CycleMode::Custom);
+    }
+}
+
 static Capture runMarches(Mode mode, bool nonDiv, int lenWin, int offWin) {
     Capture cap;
     for (int s = 0; s < kMarches; ++s) {
@@ -309,6 +343,15 @@ static Capture runMarches(Mode mode, bool nonDiv, int lenWin, int offWin) {
         injectLegacyStarGraph(c.eng);
         c.eng.numPolyVoices = 15;
         seedEngine(c.eng, c.rng);
+        // (THREE-WAY 2026-11-30) CONFIG MIGRATION, not a law change. These goldens were
+        // taken when pass-through was decided by the row's VALUES: a row at
+        // (cap, 0, 0, Forward) passed through, anything else was a mapped cycle. seedEngine
+        // authors some rows and leaves others at those values, so the marches covered BOTH
+        // regimes - which is why a blanket Follow broke the mode-B digest (it made the
+        // authored rows inert). Reproducing the old configuration means mapping each row's
+        // values to the mode they used to imply, once, after seeding. The digests then stand
+        // unchanged, which is the proof the regimes are the same ones.
+        ua_applyLegacyIdentityModes(c.eng);
         if (nonDiv) authorNonDivLor(c.eng);
         if (lenWin != 16 || offWin != 0) c.eng.updateWindow((float)lenWin, 0.f, false, (float)offWin, 0.f, false);
         c.noteVal = (float)legacyNoteValueIndex(2 + (int)(c.rng.nextFloat() * 4.999f));
@@ -467,6 +510,10 @@ int main() {
     }
     {
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-30) the pass-through regime is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.updateWindow(10.f, 0.f, false, 4.f, false, false);
         std::vector<int> reads, stepsIdx;
         marchReadsA(eng, 40, reads, stepsIdx);
@@ -489,6 +536,10 @@ int main() {
     // own LOR applies ON TOP of the global map (the nested-map composition).
     {
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-30) the pass-through regime is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.updateWindow(10.f, 0.f, false, 0.f, false, false);
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_LEN) = 6;
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_OFF) = 3;
@@ -547,12 +598,16 @@ int main() {
         // O=5 R=7 (window 5..12): at global 1 the voice reads WINDOW-STEP 7 = phrase
         // 12, wrapping within 5..12 — reads 12,5,6,...,11,12,5,... Lane A = the mono
         // REST lane: L=4 O=1 R=3. Lane B = the mono MELODY lane: L=6 O=3 R=6. The
-        // lanes hit THEIR rotations exactly when the VOICE is at its window start
-        // (read 5) — the lane R re-base to voice-step-1, now reached one step after
-        // the wrap (the R=7 phase consumes the window's tail first).
+        // lanes hit THEIR rotations exactly when the VOICE is on ITS ROTATION CELL
+        // (O + R mod L = 5 + 7 = read 12), which under the rotation law is where the
+        // lane frame is anchored — not at the window start (read 5), which was the
+        // retired entry-extreme law.
         static const int kVoiceReads[16] = {12,5,6,7,8,9,10,11,12,5,6,7,8,9,10,11};
-        static const int kLaneA[16]      = {2,3,4,1,2,3,4,1,2,3,4,1,2,3,4,1};
-        static const int kLaneB[16]      = {7,6,7,8,3,4,5,6,7,6,7,8,3,4,5,6};
+        // (ROTATION LAW 2026-11-30) both lane columns shifted when the lane frame moved
+        // from the entry-extreme anchor to the rotation anchor, wrapMod(wnow - R_v, L_v).
+        // The VOICE column is untouched - rotation still decides what the voice reads.
+        static const int kLaneA[16]      = {3,4,1,2,3,4,1,2,3,4,1,2,3,4,1,2};
+        static const int kLaneB[16]      = {6,7,8,3,4,5,6,7,6,7,8,3,4,5,6,7};
         SequencerEngine eng; eng.reset();
         const auto M = dotModular::VoiceResolver::mono();
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;   // the Macro row: all voices follow
@@ -578,21 +633,23 @@ int main() {
         check(voiceOK, "STAGE2: the worked table — the voice reads exactly the doc's column");
         check(laneAOK, "STAGE2: the worked table — lane A (win 1..4, R=3) matches every row");
         check(laneBOK, "STAGE2: the worked table — lane B (win 3..8, R=6) matches every row");
-        // THE ANCHOR LAW: the lanes read their R when the VOICE is at its window start —
-        // wherever in the phrase that falls. Change the voice R to 6: the voice's phase
-        // shifts (rho = R), voice-step-1 moves (now global 3/11), and the lanes'
-        // rotations move WITH it (voice R propagates).
+        // THE ANCHOR LAW (rotation form, 2026-11-30): the lanes read their R when the
+        // VOICE is on ITS ROTATION CELL — wherever in the phrase that falls. Change the
+        // voice R to 6 and the rotation cell moves with it (5 + 6 = 11), and the lanes'
+        // rotations move WITH it. That propagation is the point of the gate; only the
+        // landmark changed, from the window start to the rotation cell.
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 6;
-        bool anchorOK = true; int atVoiceStart = 0;
+        const int vRotCell = 5 + (6 % 8);   // O + (R mod L) = 11
+        bool anchorOK = true; int atVoiceRot = 0;
         for (int k = 0; k < 16; ++k) {
             eng.advancePlayhead(+1);
-            if (eng.voiceReadPosition(M) == 5) {   // the voice at its window start
-                ++atVoiceStart;
+            if (eng.voiceReadPosition(M) == vRotCell) {   // the voice on its rotation cell
+                ++atVoiceRot;
                 anchorOK = anchorOK && eng.getRhythmStep() == 3 && eng.getMelodyStep() == 6;
             }
         }
-        check(anchorOK && atVoiceStart == 2,
-              "STAGE2: lanes read their R exactly at voice-step-1 (the re-based anchor, voice R propagates)");
+        check(anchorOK && atVoiceRot == 2,
+              "STAGE2: lanes read their R exactly when the voice is on its rotation cell (voice R propagates)");
     }
     {
         // DIRECTION — the sign product falls out of the chain (voice dir is RELATIVE to
@@ -714,6 +771,10 @@ int main() {
         // sentinel is the CAP — the full voice window; {16,0,0} is now a genuine
         // 16-window, the mapped walk.)
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-30) the pass-through regime is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = dotModular::kPatternLengthCap;   // authored, but identity values (the cap)
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_LEN) = 7;
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_ROT) = 3;
@@ -1021,6 +1082,10 @@ int main() {
         // window (the same expression the identity voice branch computes), so the
         // Macro panel's strip animates inside the authored global range.
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-30) the pass-through regime is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.updateWindow(10.f, 0.f, false, 4.f, false, false);
         bool walkOK = true;
         for (int k = 0; k < 30; ++k) {
@@ -1368,7 +1433,6 @@ int main() {
         // cell (0x1869F, was 0x869F); only the bits ≥ the ring (≥ 32) drop.
         const bool clampsOK = eng.maskMacroKind_ == 2            // lround(7.4) clamped -> 2
                            && eng.maskMacroAnchored_ == dotModular::kMaskLenMask   // ~0ULL & lenMask -> the ring's all-on (32 bits)
-                           && eng.maskMacroFollowR_ == false     // (FOLLOW-R RETIRED 2026-11-21) the flag is read and IGNORED: the painted mask is static
                            && eng.maskKind_[v2.v] == 0           // -1 -> 0 (cycle)
                            && eng.maskAnchored_[v2.v] == 0x1869FULL // 99999 & lenMask -> 0x1869F (the ring mask law at 32 — the ANCHORED copy; the write-only maskPainted_ echo is retired)
                            && eng.maskLocalEast_[v2.v] == true;  // 0.5 -> local
@@ -1506,14 +1570,18 @@ int main() {
               "CCFIX ROTATION: R clamps to 0..L-1 (authored 15/20 at L=8 land on 7) and reads as window position 7 at global 1");
     }
     {
-        // LANE ANCHOR (the doc's check): a lane with R=k reads k when the VOICE is at
-        // its window start — NOT when the GLOBAL is at step 1. The corrected-spec row
-        // L=8 O=5 R=2 under the mapped 16@5 global: at global 1 the voice reads
-        // window-step 2 (read 7 = O+2) and the lane is NOT at its R; the voice hits its
-        // window start (read 5 = O) — the lane reads its R=3 THERE. The lanes hang off
-        // the offG-free frame VALUE, so the LANE law is unchanged; only the voice read
-        // positions used to DETECT the voice step dropped offG (RE-AIM,
-        // CC_FIX_VOICE_FRAME_READ_OFFSET: window-step 2 was 12, window start was 10).
+        // LANE ANCHOR (rotation form, 2026-11-30): a lane with R=k reads k when the VOICE
+        // is on ITS ROTATION CELL. The row L=8 O=5 R=2 under the mapped 16@5 global puts
+        // that cell at O + (R mod L) = 7, and the lane reads its R=3 there (global 1 and
+        // 9). The retired entry-extreme law looked for the window START instead (read 5,
+        // global 7 and 15), where the lane reads 1 — so the window start is the landmark
+        // that tells the two laws apart here, and the gate pins the edge reconstruction
+        // NOT hitting. The two landmarks coincide only at R_v = 0, which is why a suite
+        // run at R == 0 could not discriminate at all.
+        //
+        // This rig's voice happens to be ON its rotation cell at global step 1 (read
+        // 7 = O + R), so "not at global step 1" — what this gate pinned under the edge
+        // law — is no longer a statement about anchoring in this rig at all.
         SequencerEngine eng; eng.reset();
         eng.updateWindow(16.f, 0.f, false, 5.f, false, false);
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;
@@ -1522,18 +1590,24 @@ int main() {
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_LEN) = 4;
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_OFF) = 1;
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_ROT) = 2;   // anchor-form (3-1) mod 4
-        bool anchorOK = true; int atVoiceStart = 0;
+        bool anchorOK = true; int atRotCell = 0, atWindowStart = 0;
+        const int vRotCell    = 5 + (2 % 8);   // O + (R mod L) = 7, the rotation law's cell
+        const int vWindowStart = 5;            // O, where the retired entry-extreme law looked
         for (int k = 0; k < 16; ++k) {
             eng.advancePlayhead(+1);
             const int rp = eng.voiceReadPosition(dotModular::VoiceResolver::mono());
-            if (rp == 5) {   // the voice at its window start (read = O, no offG)
-                ++atVoiceStart;
+            if (rp == vRotCell) {   // the voice on its rotation cell (read = O + R, no offG)
+                ++atRotCell;
                 anchorOK = anchorOK && eng.getRhythmStep() == 3;   // the lane's R
             }
-            if (k == 0) anchorOK = anchorOK && rp == 7 && eng.getRhythmStep() != 3;   // global 1: NOT the lane anchor
+            if (rp == vWindowStart) {   // the edge reconstruction must NOT hit here
+                ++atWindowStart;
+                anchorOK = anchorOK && eng.getRhythmStep() != 3;
+            }
         }
-        check(anchorOK && atVoiceStart == 2,
-              "CCFIX LANE ANCHOR: the lane reads its R at voice-step-1 (global 7/15 here), not at global step 1");
+        check(anchorOK && atRotCell == 2 && atWindowStart == 2,
+              "CCFIX LANE ANCHOR: the lane reads its R when the voice is on its rotation cell "
+              "(read 7), not at the window start (read 5) the retired edge law used");
     }
     {
         // PAINTED FOLLOWS ROTATION, gate 1 (the sweep): with L=8 the painted figure

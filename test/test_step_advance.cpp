@@ -756,6 +756,10 @@ int main() {
         // driver is exactly clock + offset; offset-0 voices read the clock.
         SequencerEngine eng; eng.reset();
         eng.numPolyVoices = 4;
+        // (THREE-WAY 2026-11-29d) the pass-through window is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.advanceOffset_[2] = 5;
         eng.advancePlayhead();
         // (POSITION_HOLDER_MODEL port: the transport's +1 reads on the global walk holder
@@ -772,6 +776,9 @@ int main() {
         // (the driverTickAt fold) — still exactly k window steps.
         SequencerEngine eng2; eng2.reset();
         eng2.numPolyVoices = 4;
+        eng2.setMacroCycleMode(SequencerEngine::CycleMode::Follow);   // the pass-through mode
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng2.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng2.setWindow(7, 3);   // (holder port: the window is authored through setWindow —
                                 //  the re-author anchor re-bounds the global walk to (tick−1) mod 7,
                                 //  exactly what the old f(counter) closed form evaluated)
@@ -799,10 +806,13 @@ int main() {
         check(monoSame, "PLUMB: the mono lanes are untouched (the transport is the mono decision)");
     }
 
-    // ── PER-VOICE STEP-ADVANCE STAGE 2 — the divergence pins (CC_PER_VOICE_ADVANCE_
-    //    SIGNOFF: the gate is the VAR-lane delegation — setVarlegLocalEast(v,0,true)
-    //    makes a voice's advance PER-VOICE; delegated voices stay GLOBAL/locked, and
-    //    the default battery already proved that locked path bit-identical) ────────
+    // ── PER-VOICE STEP-ADVANCE STAGE 2 — the divergence pins ─────────────────────
+    //    RE-AIMED 2026-11-30: the gate used to be the VAR-lane delegation —
+    //    setVarlegLocalEast(v,0,true) made a voice's advance PER-VOICE while delegated
+    //    voices stayed GLOBAL/locked. That worked INDIRECTLY: a delegated voice read
+    //    MONO's VAR step, so every voice decided at the same cell and could not diverge.
+    //    VAR/LEG position delegation is retired, so per-voice advance is now the only
+    //    behaviour and the enabling calls are gone. The pins below are unchanged.
     {
         const auto v2 = dotModular::VoiceResolver::slot(2);   // bank.v 1 (laneTickV_[1])
         const auto v3 = dotModular::VoiceResolver::slot(3);   // bank.v 2
@@ -817,9 +827,6 @@ int main() {
             SequencerEngine eng; eng.reset();
             eng.numPolyVoices = 4;
             seedEngine(eng, rng, 1.0f);                 // mono p=+1: the transport advances every rise
-            eng.setVarlegLocalEast(v2, 0, true);
-            eng.setVarlegLocalEast(v3, 0, true);
-            eng.setVarlegLocalEast(v4, 0, true);
             eng.voices[v2].variationProb = +1.0f;
             eng.voices[v3].variationProb =  0.0f;
             eng.voices[v4].variationProb = -1.0f;
@@ -869,7 +876,6 @@ int main() {
             eng.numPolyVoices = 2;
             eng.tieAcrossRests = true;
             seedEngine(eng, rng, 0.0f);                 // mono p=0: the fall decision HOLDS
-            eng.setVarlegLocalEast(v2, 0, true);
             eng.voices[v2].variationProb = +1.0f;       // the voice's own fall decision: FORWARD
             const PatternInput in = makeInput(0.5f);
             eng.executeModeB(true, true, 3.f, in);      // the seed rise
@@ -900,8 +906,6 @@ int main() {
             SequencerEngine eng; eng.reset();
             eng.numPolyVoices = 4;
             seedEngine(eng, rng, 0.618034f);            // mono: draw-dependent mid-range
-            eng.setVarlegLocalEast(v2, 0, true);
-            eng.setVarlegLocalEast(v3, 0, true);
             eng.voices[v2].variationProb = 0.381966f;
             eng.voices[v3].variationProb = -0.5f;
             const PatternInput in = makeInput(0.5f);
@@ -925,15 +929,15 @@ int main() {
                   "PV: the mixed-delegation march digest (per-voice positions/offsets/scans)");
         }
 
-        // WANDER (CC_FIX_PER_VOICE_ADVANCE_WANDER's test #1): DELEGATED voices wander
-        // independently on the GLOBAL threshold — the same p for every voice, but each
-        // reads its OWN window draw -> different decisions -> divergent positions and
-        // offsets (ONE control, many draws, many outcomes — the every-lane principle).
+        // WANDER (CC_FIX_PER_VOICE_ADVANCE_WANDER's test #1): voices wander independently
+        // on the GLOBAL threshold — the same p for every voice, but each reads its OWN
+        // window draw -> different decisions -> divergent positions and offsets (ONE
+        // control, many draws, many outcomes — the every-lane principle).
         // And at p=0 every voice holds while scanning ITS OWN window.
         {
             PhiloxRng rng; rng.seed64(0x4A1DEull);
             SequencerEngine eng; eng.reset();
-            eng.numPolyVoices = 4;                  // ALL DELEGATED (the default — no setVarlegLocalEast)
+            eng.numPolyVoices = 4;                  // (no delegation left to set — every voice is per-voice)
             seedEngine(eng, rng, 0.5f);             // mono p (the transport), mid-range
             for (int v = 2; v <= 16; ++v)           // the GLOBAL threshold for every voice
                 eng.voices[dotModular::VoiceResolver::slot(v)].variationProb = 0.5f;
@@ -948,8 +952,8 @@ int main() {
                     sawSplit = sawSplit || eng.laneTickV_[v][dotModular::STRAND_VARIATION]
                                           != eng.laneTickV_[1][dotModular::STRAND_VARIATION];
             }
-            check(sawOffset, "WANDER: a delegated voice's own decision moved its offset (the global threshold)");
-            check(sawSplit, "WANDER: delegated voices' positions DIVERGE (own draws, one threshold)");
+            check(sawOffset, "WANDER: a voice's own decision moved its offset (the global threshold)");
+            check(sawSplit, "WANDER: voices' positions DIVERGE (own draws, one threshold)");
             // p=0: every voice holds (nothing moves anywhere) AND does NOT scan — the
             // chevron repeats in place. (CC_PROMPT_VARIATION_CENTRE: at the centre the
             // ESCAPE PROBABILITY is zero — the threshold is 0, so no scanned cell is ever

@@ -250,13 +250,22 @@ void Monsoon::updateExpanderPointers() {
         }
 
         engine.reset();
-        // CC_PROMPT_UAS_CYCLE_PHRASE_MODE: Phrase is the product DEFAULT (the voice window follows
-        // the global phrase, O=0, R=transport offset). The engine itself defaults to Custom so the
-        // bare-engine tests/goldens are unchanged; the module opts every row in here. At the default
-        // transport (cap) this resolves to the old (cap,0,0) — sound-identical until a global length
-        // is authored. dataFromJson overrides per the saved patch (absent field -> stays Phrase).
-        engine.setMacroCyclePhrase(true);
-        for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v) engine.setVoiceCyclePhrase(v, true);
+        // (2026-11-29f, Rodney) DRIFT is the product DEFAULT: "the default should be the
+        // 'follow' mode which is the only one honest without a panel." The reason is what each
+        // mode needs from the voice lane - Drift needs NOTHING (the transport is the cycle),
+        // Phrase needs rotation and direction, Custom needs L/O/R and direction. With no Macro
+        // or East panel attached there is no surface to see or edit those with, so Phrase and
+        // Custom would both be following values the user cannot reach. Drift is defined
+        // entirely by the transport, so it is the only default that means what it says on a
+        // bare module. A fresh Monsoon therefore free-runs its lanes against the transport and
+        // re-syncs on reset, instead of re-anchoring every lap.
+        // The engine itself still defaults to Custom so the bare-engine tests and goldens are
+        // unchanged; the module opts every row in here. Patch compatibility is deliberately not
+        // a concern (Rodney, 2026-11-29f). NEEDS A RACK FEEL-TEST: nothing here can verify what
+        // a fresh module sounds like.
+        engine.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v)
+            engine.setVoiceCycleMode(v, SequencerEngine::CycleMode::Follow);
 
         bpm = 120.f;
         clock.reset();
@@ -1896,7 +1905,7 @@ void Monsoon::process(const ProcessArgs& args) {
         // (which only has PatternEngine&) can read it without a Monsoon pointer.
         for (int l = 0; l < 5; ++l)
             engine.pe.spreadTargetMode[l] = getSpreadTargetMode(l);
-        engine.beginStrandWriteBlock();   // debug-only: reset the per-block strand-writer ledger
+        engine.beginStrandWriteBlock();   // reset the per-block strand-writer ledger (ships; logs only)
         // Back-pointer set BEFORE processDNA: the SandsManager gMon null-walk rescue
         // reads it (see MonsoonSandsManager.cpp hardening). Idempotent — sync() below
         // uses the same pointer instead of findMonsoonEitherSide.

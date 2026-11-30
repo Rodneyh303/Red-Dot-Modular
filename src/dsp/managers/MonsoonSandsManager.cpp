@@ -21,7 +21,6 @@ using namespace rack;
 using namespace MonsoonIds;
 // NOTE: NOT using namespace SandsMonoVisualIds or StraitsMacroVisualIds
 // to avoid ambiguous cvId/attenId/sprId calls — qualify explicitly below.
-namespace Mono  = SandsMonoVisualIds;
 namespace Macro = StraitsMacroVisualIds;
 namespace East  = StraitsEastVisualIds;   // for the voice-1 mix-in (interp. Y)
 
@@ -102,7 +101,6 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
     // plain state only. Nothing forest-shaped is derived per sample anywhere.
     engine.rdm.materializeIfStale();
     // ── Expander-presence / activity flags (names chosen to avoid the old trap) ──
-    //   hasMonoVisual    : the SANDS MONO editor is attached (NOT "any visual"; NOT Macro).
     //   hasMacro         : the MACRO visual is attached (standalone counts — the right flag
     //                      for Macro's DISPLAY/spread, which works without an output path).
     //   hasEastVisual    : the East Sands visual is attached.
@@ -111,11 +109,9 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
     //   macroDrivesOutput: Macro attached AND polyBaseActive — Macro modulation reaches real
     //                      OUTPUT voices. NOT "Macro is on": standalone Macro still drives its
     //                      own display, just no output.
-    const bool hasMonoVisual = (expanderManager.cachedSandsVisualExpander != nullptr);
     //const bool hasKnobs  = (expanderManager.cachedDnaExpander          != nullptr);
     const bool hasMacro  = (expanderManager.cachedMacroSandsVisual     != nullptr);
 
-    auto* monoVis  = expanderManager.cachedSandsVisualExpander;
     auto* macroVis = expanderManager.cachedMacroSandsVisual;
     // MVC step 1c: Macro's GLOBAL scope now lives in the store, not in Macro's params.
     // Resolved once here; the lambdas below capture it by reference. (Macro's widget
@@ -132,12 +128,10 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
     // control tick on a static rack. Same pointers (the same segment-rule walk),
     // BIT-IDENTICAL to the per-site walks both replaced.
     Monsoon* const macroHost = macroVis ? redDot::lookupMonsoon(macroVis) : nullptr;
-    Monsoon* const monoHost  = monoVis  ? redDot::lookupMonsoon(monoVis)  : nullptr;
     Monsoon* const eastHost  = expanderManager.cachedEastSandsVisual
                              ? redDot::lookupMonsoon(expanderManager.cachedEastSandsVisual) : nullptr;
     Monsoon* gMon = nullptr;
-    if (macroVis)      gMon = macroHost;
-    else if (monoVis)  gMon = monoHost;
+    if (macroVis) gMon = macroHost;
     // HARDENING (mmOwn precedent — delegation-bug round): the chain walk can return null
     // at a rack boundary even with the expander attached; the old code then filled
     // ownership via the !hasMacro lambda = ALL-EAST, and warp followed East with
@@ -225,10 +219,6 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
         if (gMon) std::memcpy(lastTopoSig_.own.data(), gMon->editor.eastOwns, sizeof lastTopoSig_.own);
         else      std::memset(lastTopoSig_.own.data(), 0, sizeof lastTopoSig_.own);
     }
-    if (monoVis) {
-        // MVC step 1d: owner is STORE-BACKED (editor.monoOwner via getMonoOwner). Was params[ownerDispId].
-        // SANDS CONSOLIDATION Step 7: monoV1Owner removed — V1 ownership now via eastV1Owner only.
-    }
     // (was: build a fresh topology every tick; now the gate reuses the cached one —
     // a const REF, so every topo.owner() read below is the identical value the fresh
     // build would have produced.)
@@ -288,7 +278,7 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
     // sample. Macro STANDALONE (hasMacro, no base expander) now applies its global spread
     // to the voices (see the else-branch below), so include it here too — otherwise that
     // work was silently overwritten and the spread knob looked dead.
-    engine.pe.setSandsActive(hasMonoVisual || macroDrivesOutput || (hasEastVisual && polyBaseActive) || hasMacro);
+    engine.pe.setSandsActive(macroDrivesOutput || (hasEastVisual && polyBaseActive) || hasMacro);   // (hasMonoVisual dropped 2026-11-30: always false)
     // Hint assignment + HINT-RISE REFILL (V16-flicker round-2, finding 2): the
     // load-time redraw runs BEFORE the first processDNA sets the hint (hint=0 there),
     // so the poly voices' slewed*/pubs stay ALL-ZERO until the first roll — every poly
@@ -305,16 +295,7 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
         engine.pe.numPolyVoicesHint = effPolyVoices;   // gated + output-bounded: display matches audio
     }
 
-    // ── Helper: apply mono CV offset at read site ─────────────────────────
-    auto applyMonoCV = [&](float base, int lane, int param, float lo, float hi) -> float {
-        if (!monoVis || !monoVis->inputs[Mono::cvId(lane, param)].isConnected()) return base;
-        float cv  = monoVis->inputs[Mono::cvId(lane, param)].getVoltage() / 10.f;
-        // MVC step 1d: atten is STORE-BACKED (editor.monoAtten[lane,param], lane=editor).
-        // Was params[attenId(lane,param)]; gMon now resolves via monoVis too, so CV depth works
-        // even without Macro attached.
-        float att = gMon ? gMon->getMonoAtten(lane, param) : 0.f;
-        return clamp(base + cv * att * (hi - lo), lo, hi);
-    };
+    // (applyMonoCV deleted 2026-11-30 — its only callers were in the Mono-dead block.)
 
     // (applyMacroCV — the macro CV-offset read-site helper — moved VERBATIM into
     //  publishGlobalProduce_ with its only caller, the RATE MANAGER S4 extraction.)
@@ -334,309 +315,14 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
     // Spread interpolation is now centralised in redDot::SpreadInterp (see
     // src/dsp/SpreadInterp.hpp) — the single source of truth.
 
-    if (hasMonoVisual) 
+    // (MONO-DEAD BLOCK DELETED 2026-11-30) what stood here was `if (hasMonoVisual) { ~300
+    // lines } else { the body below }`. hasMonoVisual reads cachedSandsVisualExpander, which
+    // is only ever assigned when a module's model == modelMonsoonSandsVisualExpander, and that
+    // Model has been nullptr since the Mono visual was killed in SANDS CONSOLIDATION Step 6.
+    // No module has a null model, so the cache was never populated and the Mono arm never ran.
+    // The else arm — East or nothing drives the mono strands — is all that executed, so it is
+    // now unconditional. Deleting unreachable code cannot change behaviour.
     {
-        // readStrand: read a mono strand's base L/O/R from the visual params,
-        // apply mono CV, and write the clamped result to the engine strand for
-        // editor lane l. Editor lane == engine strand (identity since the
-        // lane-index unification; the old MONO_LANE_TO_STRAND table is deleted),
-        // so this stays a loop over lane constants rather than a hand-ordered
-        // call list that could drift. (DNA-expander base path is retired;
-        // base always comes from the visual params. cvRow == editor lane.)
-        auto readStrand = [&](int l) {
-            // MVC step 1d: LOR base is STORE-BACKED (editor.lorBase[kMonoSlot, bank, c]). Was
-            // params[lenId/offId/rotId(l)] (removed). l is the EDITOR lane; bank = engine lane for
-            // poly (0..4), self for VAR/LEG (5,6) — East's lorBank. gMon resolves via monoVis so
-            // it's valid without Macro. Defaults (16/0/0) match the identity init if store is empty.
-            const int bLor = dotModular::lorStoreBank(l);   // single canonical editor→lorBase bank (covers VAR/LEG)
-            float baseLen = gMon ? gMon->getLorBase(dotModular::VoiceResolver::kMonoSlot, bLor, 0) : 16.f;
-            float baseOff = gMon ? gMon->getLorBase(dotModular::VoiceResolver::kMonoSlot, bLor, 1) : 0.f;
-            float baseRot = gMon ? gMon->getLorBase(dotModular::VoiceResolver::kMonoSlot, bLor, 2) : 0.f;
-
-            // V1 ownership (poly lanes only: editor 0..4 = MEL/OCT/QMIX/REST/ACC). When
-            // Mono CEDES a lane (ownerDispId == 0) and Macro is attached, V1's base
-            // comes from Macro's GLOBAL base for that lane instead of Mono's own LOR
-            // edit — mirroring how poly voices switch base by ownerId. LEG/VAR (l>=4)
-            // are mono-only and always Mono-owned. (macroBase is published later in
-            // this same block → one control-block lag, same as the macroMix delta.)
-            // POLY_LANE_COUNT (5) not 4: editor lanes 0..4 = MEL/OCT/QMIX/REST/ACC are ALL poly
-            // lanes and can be delegated to Macro; the old < 4 dropped ACCENT (editor lane 4).
-            if (l < dotModular::POLY_LANE_COUNT && hasMacro && macroVis) {
-                // STEP 3b: delegated ⟺ topo.owner(0,l) == MACRO.
-                const bool delegated = (topo.owner(0, l) == dotModular::SandsTopology::Role::MACRO);
-                if (delegated) {
-                    // Delegated → track Macro's base + the CEDING VOICE's tapped CV delta
-                    // (P9b per-voice: the ceding voice here is the mono strand, slot 0 —
-                    // its own macroTap lerps between the published endpoints). PRE (tap=0)
-                    // = raw CV even when the left atten is 0; POST (tap=1) = CV × atten.
-                    // (Was the Macro-GLOBAL tap baked into one macroSendDelta — every
-                    // receiving voice forced onto the same pre/post choice.)
-                    auto* mmDeleg = macroHost;   // PERF: once-per-call walk memo (see top of processDNA)
-                    const float tapL = (mmDeleg ? mmDeleg->getMacroTap(dotModular::VoiceResolver::kMonoSlot, l, 0) : 1.f);
-                    baseLen = macroVis->macroBase[l][0] + macroVis->tappedDelta(tapL, l, 0);
-                    baseOff = macroVis->macroBase[l][1] + macroVis->tappedDelta(tapL, l, 1);
-                    baseRot = macroVis->macroBase[l][2] + macroVis->tappedDelta(tapL, l, 2);
-                }
-            }
-
-            // SANDS CONSOLIDATION Step 7: V1 base CV applies only to lanes the V1 editor OWNS.
-            // A delegated lane tracks Macro exclusively — V1's CV must not additionally modulate it.
-            // V1 editor is EAST (or MACRO_SOLE). The applyMonoCV lambda is now a no-op (Mono visual
-            // killed in Step 6 — monoVis is always nullptr), but the guard stays for future East CV.
-            const bool v1OwnsLane = (topo.owner(0, l) == dotModular::SandsTopology::Role::EAST);
-            if (v1OwnsLane) {
-                // F (CC_FIX_VOICE_RANGE_STRIP_INTERACTION): the lane-window bounds are the
-                // NAMED constants — LEN 1..kLaneLengthMax, OFF 0..kLaneOffsetMax (was the
-                // literal 1..16/0..15 spans — the midpoint snap: an offset past the old 15
-                // pinned here while the editor authors 0..31). ROT follows the LANES' RULE:
-                // hi = the lane's length − 1 (the length landed on the line above), never a
-                // fixed 15.
-                baseLen = applyMonoCV(baseLen, l, 0, 1.f, (float)dotModular::kLaneLengthMax);
-                baseOff = applyMonoCV(baseOff, l, 1, 0.f, (float)dotModular::kLaneOffsetMax);
-                baseRot = applyMonoCV(baseRot, l, 2, 0.f, baseLen - 1.f);
-            }
-
-            // INTERPRETATION Y — voice-1 mix-in. The mono master strand is voice 1 of
-            // the ensemble; like every poly voice it can receive the East per-lane CV
-            // and the Macro global-CV mix-in, summed on top of the mono base. We use
-            // SLOT 0 of the East/Macro per-voice banks — which is now voice 1 / mono under
-            // the voice-number (N→N) indexing (slot v = voice v+1 — i.e. EXACTLY
-            // VoiceResolver::voiceSlot: V1→0, V2→1, …, V16→15; the ONE slot convention,
-            // the same one fillOwners/warpDelegated_/the warp banks use). Poly voices read
-            // slot v+1, so they no longer collide with this mono slot.
-            // Only when the respective module is attached. Lane/item→East(r,c) mirrors
-            // the poly combineLOR mapping. (Base stays mono's — this is modulation only.)
-            auto* eastVis = expanderManager.cachedEastSandsVisual;
-            // East per-lane CV folded onto voice 1 (voice-0 depth × East CV ch0).
-            // ADDITIVE: East CV is summed on top of Mono's base (base stays Mono's;
-            // this is V1 modulation only — combo 7/8 "East CV into V1 adds to V1 mod").
-            // (engLane, item) addresses East's CV jack exactly as the gen binds it
-            // (cvId(engineLane, item)); previously this used a wrong l*2 2-rows-per-lane
-            // scheme — the same class as the poly CV crosstalk bug.
-            // Returns the UNCLAMPED East CV delta (0 when unpatched). Mods are summed first and the
-            // TOTAL is clamped once by the caller — clamping each term as it lands discards headroom
-            // and makes the result order-dependent (East-then-Macro != Macro-then-East).
-            auto eastDelta = [&](int engLane, int item, float lo, float hi)->float {
-                if (!eastVis || !eastVis->inputs[East::cvId(engLane,item)].isConnected()) return 0.f;
-                float att = (eastHost ? eastHost->getMacroAtten(dotModular::VoiceResolver::kMonoSlot, engLane*4 + item) : 0.f);   // slot 0 = mono — PERF: walk memo (was TWO walks per call)
-                float cv  = eastVis->inputs[East::cvId(engLane,item)].getVoltage(0) / 10.f; // ch0
-                return cv * att * (hi - lo);
-            };
-            // Macro global CV distributed to voice 1 (voice-0 send × macroCVDelta).
-            // The send bank AND macroCVDelta/macroSendDelta are indexed by the UNIFIED
-            // poly lane (publishGlobal's loop) — editor l IS that lane (identity), so
-            // pass l directly.
-            // NOTE: macroCVDelta is published by the Macro block LATER in this same
-            // processDNA (after the mono strand), so voice 1 reads the PREVIOUS control
-            // block's delta — a one-block (sub-ms, control-rate) lag. Imperceptible.
-            // Returns the UNCLAMPED Macro send delta (0 when no Macro). Summed with East's, clamped once.
-            auto macroDelta = [&](int engLane, int item)->float {
-                if (!hasMacro || !macroVis) return 0.f;
-                auto* mm = macroHost;   // slot 0 = mono (V1) — PERF: walk memo
-                float send = (mm ? mm->getMacroSend(dotModular::VoiceResolver::kMonoSlot, engLane, item) : 0.f);
-                // P9b: the PER-VOICE tapped delta — V1's own macroTap selects between the
-                // published pre/post endpoints (was the Macro-global tap, one choice for all).
-                const float tap = (mm ? mm->getMacroTap(dotModular::VoiceResolver::kMonoSlot, engLane, (item == 3 ? 1 : 0)) : 1.f);
-                return macroVis->tappedDelta(tap, engLane, item) * send;
-            };
-            // East CV exists only for the 4 poly lanes (MEL/OCT/REST/ACC); VAR/LEG
-            // (editor l>=4) are mono-only with no East jack → skip the eastMix there.
-            // A DELEGATED lane tracks Macro's value exclusively (set above) — it takes
-            // neither East's CV nor the Macro SEND on top (that would double-count Macro's
-            // modulation, already in the delegated base). Only OWNED lanes receive these.
-            // (CC_PROMPT_CADENCE_C1B STAGE B) the base/CV split: wLen/wOff/wRot hold
-            // the BASE-ONLY row (the same clamps with the CV terms absent — the same
-            // rounding); the fold below keeps the combined row VERBATIM and the total
-            // contribution goes to the engine's pending lane-CV push as delta =
-            // combined − base_only. With no CV patched the deltas are 0 and the
-            // base-only write is byte-identical to the pre-split combined write.
-            float wLen = baseLen, wOff = baseOff, wRot = baseRot;
-            std::array<int, 3> dMono = {0, 0, 0};
-            if (l < dotModular::SandsGrid::POLY_LANES && v1OwnsLane) {
-                const float lenOnly = math::clamp(baseLen, 1.f, (float)dotModular::kLaneLengthMax);
-                const float offOnly = math::clamp(baseOff, 0.f, (float)dotModular::kLaneOffsetMax);
-                const float rotOnly = math::clamp(baseRot, 0.f, lenOnly - 1.f);
-                wLen = lenOnly; wOff = offOnly; wRot = rotOnly;
-                // Sum ALL mods (East CV + Macro send) onto the base, then clamp the END RESULT once.
-                // F: the named lane-window bounds (was the literal 1..16/0..15 spans — the
-                // midpoint snap). ROT's hi is the FINAL length − 1 — the length's clamp landed
-                // on the line above, so the rotation domain is the lane's own window (the
-                // lanes' rule).
-                baseLen = math::clamp(baseLen + eastDelta(l, 0, 1.f, (float)dotModular::kLaneLengthMax) + macroDelta(l, 0),  1.f, (float)dotModular::kLaneLengthMax);
-                baseOff = math::clamp(baseOff + eastDelta(l, 1, 0.f, (float)dotModular::kLaneOffsetMax) + macroDelta(l, 1),  0.f, (float)dotModular::kLaneOffsetMax);
-                baseRot = math::clamp(baseRot + eastDelta(l, 2, 0.f, baseLen - 1.f) + macroDelta(l, 2),  0.f, baseLen - 1.f);
-                dMono[0] = (int)std::round(baseLen) - (int)std::round(wLen);
-                dMono[1] = (int)std::round(baseOff) - (int)std::round(wOff);
-                dMono[2] = (int)std::round(baseRot) - (int)std::round(wRot);
-            }
-
-            // LOR is LATCH (LOCK_SEMANTICS §9): under lock, do NOT re-push the strand window --
-            // the engine's LOR state persists, so skipping the write holds the pre-lock resolved
-            // value (base + latched CV). This also latches OWNER for free: owner selects which base
-            // feeds baseLen above, and freezing the apply freezes that selection's effect too.
-            // SCOPE (LOCK_SCOPE_MENU): per-strand R/M — MELODY/OCTAVE strands are the melody axis,
-            // the rest (RHYTHM/VAR/LEG/ACCENT) rhythm. strand is the engine strand for this lane.
-            // q-mix is its OWN Sands axis (SB_SANDS_Q), not rhythm (the old lorMelodyAxis=false
-            // default put STRAND_QMIX on the rhythm bit — split-brain vs its melody-axis spread).
-            const bool lorMelodyAxis = (l == dotModular::STRAND_MELODY || l == dotModular::STRAND_OCTAVE);
-            const bool lorLive = (l == dotModular::STRAND_QMIX)
-                ? (!engine.locked || (engine.scopeLiveMask & (1u << 13)) != 0)   // == dotModular::SB_SANDS_Q
-                : dotModular::LockManager::liveNow(dotModular::Control::Lor, engine.locked, engine.scopeLiveMask, lorMelodyAxis);
-            if (lorLive) {
-                engine.setStrand(StrandWriter::MONO, l,
-                                 (int)std::round(wLen),
-                                 (int)std::round(wOff),
-                                 (int)std::round(wRot));
-            }
-            // (C1b Stage B) the pending CV pushes regardless (the engine's commit
-            // gate holds it under lock); slot 0 IS the mono strands' row (the F2 law).
-            engine.pushLaneLorCvPoly(dotModular::VoiceResolver::slot(dotModular::VoiceResolver::kMonoSlot + 1), l, dMono.data());
-        };
-
-        // Spread: base trimpot + per-lane spread CV. Lane index is the UNIFIED order
-        // (editor == engine == PL_*: 0=MEL, 1=OCT, 2=QMIX, 3=REST, 4=ACC, 5=VAR, 6=LEG).
-       // if (hasMonoVisual) 
-       // {
-            // REST/MEL/OCT/ACCENT spread (engine/spread lanes 0..3). Accent is now
-            // wired like the others (was previously skipped: loop l<3 + spreadEffective[3]=0,
-            // so Mono accent spread did nothing). sprId(3)=accent base; East spread CV
-            // jack cvId(3,3); Macro send/delta lane 3.
-            for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {
-                // Delegation: if Mono CEDES this poly spread lane to Macro, the spread
-                // tracks Macro's global spread (base + tapped send delta) exclusively —
-                // no Mono base, no Mono/East CV (parallel to the LOR delegation above).
-                // l is the UNIFIED poly lane (editor == engine — identity); the owner
-                // store and monoMacroOwnsEngineLane both speak the same unified order.
-                // Effective spread amount via the single authority (SpreadResolver). All inputs are
-                // read from exactly the same places the previous inline arithmetic did; the resolver
-                // replicates the manager's step-wise clamping, so this is behaviour-inert. Topology
-                // decides delegation (owner()==MACRO, via monoMacroOwnsEngineLane); the resolver only
-                // consumes that boolean. l is the unified poly lane.
-                auto* eastVisS = expanderManager.cachedEastSandsVisual;
-                // MVC step 1d: spread base + atten are now STORE-BACKED (editor.spread /
-                // editor.monoAtten), not params. gMon is the store owner; was NOT in scope here.
-                Monsoon* gMon = monoHost;   // PERF: walk memo (was a per-lane re-walk)
-                redDot::SpreadResolver::Inputs sin;
-                sin.delegated    = hasMacro && macroVis &&
-                                   SandsMonoVisualIds::monoMacroOwnsEngineLane(monoVis, l);
-                sin.macroPresent = (hasMacro && macroVis);
-                // base: editor.spread[kMonoSlot, l] (l = unified poly lane). Was params[sprId(l)].
-                sin.base         = gMon ? gMon->getSpread(dotModular::VoiceResolver::kMonoSlot, l) : 0.f;
-                // Own Mono spread CV (sprCvId jack + sprAttenId), unit-scaled /10.
-                if (monoVis->inputs[Mono::sprCvId(l)].isConnected()) {
-                    sin.ownCv.connected   = true;
-                    sin.ownCv.unitVoltage = monoVis->inputs[Mono::sprCvId(l)].getVoltage() / 10.f;
-                    // atten: editor.monoAtten is lane-indexed (col 3 = spread atten) — identity,
-                    // the SAME lane index the widget's StoreKnob writes. Was params[sprAttenId(l)].
-                    sin.ownCv.atten       = gMon ? gMon->getMonoAtten(l, 3) : 0.f;   // identity: spread lane == editor lane
-                }
-                // East V1 spread CV add (cvId(engineLane,3) jack + attenId(mono slot,l,3)).
-                if (eastVisS && eastVisS->inputs[East::cvId(l,3)].isConnected()) {
-                    sin.eastCv.connected   = true;
-                    sin.eastCv.unitVoltage = eastVisS->inputs[East::cvId(l,3)].getVoltage(0) / 10.f;
-                    sin.eastCv.atten       = (eastHost ? eastHost->getMacroAtten(dotModular::VoiceResolver::kMonoSlot, l*4 + 3) : 0.f);   // PERF: walk memo (was TWO walks)
-                }
-                if (sin.macroPresent) {
-                    sin.macroBase      = macroVis->macroBase[l][3];
-                    // P9b: both endpoints + the ceding voice's (mono slot) tap — the
-                    // resolver lerps (SpreadResolver::effective → tappedDelta).
-                    sin.macroPreDelta  = macroVis->macroPreDelta[l][3];
-                    sin.macroPostDelta = macroVis->macroPostDelta[l][3];
-                    sin.macroTap       = (macroHost ? macroHost->getMacroTap(dotModular::VoiceResolver::kMonoSlot, l, 1) : 1.f);    // PERF: walk memo (was TWO walks)
-                    sin.macroSend      = (macroHost ? macroHost->getMacroSend(dotModular::VoiceResolver::kMonoSlot, l, 3) : 0.f);  // PERF: walk memo (was TWO walks)
-                }
-                engine.spreadERef(0, l) = redDot::SpreadResolver::effective(sin);   // slot 0 = mono/V1
-            }
-            // engine.spread[slot][editorLane] is the engine's own spread state (was monoVis->
-            // spreadEffective — MVC: the model no longer reaches into the visual). Accessed
-            // via spreadE/spreadERef in the UNIFIED order (0=MEL,1=OCT,2=QMIX,3=REST,4=ACCENT,
-            // 5=VAR,6=LEG — editor == engine). SANDS
-            // CONSOLIDATION Step 3: lanes 5/6 (VAR/LEG) are now spread-active (the loop above runs
-            // l < POLY_LANES=7); the old 'lanes 4/5 unused (LEG/VAR mono-only)' note was stale.
-
-            // ── Sands spread→final (Option W, Model 1) ───────────────────────
-            // Mono owns the MONO final arrays: read the SLEWED draw, apply
-            // per-lane spread for REST/MEL/OCT (converge toward the poly-incl-
-            // mono average), pass LEG/ACC/VAR raw, write the FINAL arrays the
-            // sequencer reads. setSandsActive(true) stops slew copying the
-            // un-spread draw over the top.
-            // When LOCKED, leave the final arrays frozen (skip the rewrite) so
-            // lock freezes the audible output — spread CV won't leak through.
-            engine.pe.setSandsActive(true);
-            // Spread scope (LOCK_SCOPE_MENU): PER-AXIS. sprR gates the rhythm-axis arrays (rhythm,
-            // legato, accent, variation), sprM the melody-axis arrays (melody, octave). A frozen axis
-            // skips its writes so slew leaves the pre-lock spread-applied values in place (setSandsActive
-            // stays true, so the frozen arrays are NOT overwritten by the raw draw either).
-            const bool sprR = dotModular::LockManager::liveNow(dotModular::Control::Spread, engine.locked, engine.scopeLiveMask, /*melodyAxis=*/false);
-            const bool sprM = dotModular::LockManager::liveNow(dotModular::Control::Spread, engine.locked, engine.scopeLiveMask, /*melodyAxis=*/true);
-            // QMIX is its OWN axis (SB_SANDS_Q), not melody. Spread is LATCH: !locked OR the q-mix bit.
-            const bool sprQ = !engine.locked || (engine.scopeLiveMask & (1u << 13)) != 0;   // == dotModular::SB_SANDS_Q
-            if (sprR || sprM || sprQ) {
-            // GATE 2 (perf round 2): the 16×N applyMono pass below is a pure function of
-            // (per-lane spread values, spreadTargetMode, the mono slewed + pre-remap rows)
-            // — and it writes random_[0], so the sig also carries the row AS LAST WRITTEN:
-            // ANY other writer of the row (pin-remap promote, rotates, resets) breaks the
-            // match and the pass re-runs, preserving the unconditional version's every-tick
-            // healing exactly. Inputs unchanged AND row still ours ⇒ the pass would rewrite
-            // bit-identical cells ⇒ skip is value-identical. (The assert path's pe.ca*Src
-            // reads are compiled out wherever this TU ships — REDDOT_SPREAD_ASSERT is 0 by
-            // default and the test rig does not compile this file.)
-            const float sigSpM[7] = {
-                engine.spreadE(0, SequencerEngine::PL_MELODY),
-                engine.spreadE(0, SequencerEngine::PL_OCTAVE),
-                engine.spreadE(0, SequencerEngine::PL_QMIX),
-                engine.spreadE(0, SequencerEngine::PL_REST),
-                engine.spreadE(0, SequencerEngine::PL_ACCENT),
-                engine.spreadE(0, SequencerEngine::PL_VARIATION),
-                engine.spreadE(0, SequencerEngine::PL_LEGATO),
-            };
-            if (v1SpreadDirty_(sprR, sprM, sprQ, sigSpM)) {
-            for (int i = 0; i < 16; ++i) {
-                if (sprR) {
-                    // LANE UNIFICATION (Phase 2): the spread-value stores are ALL unified
-                    // (menu EDITOR_LONG, East binds, the pipeline loop above) — so the
-                    // spreadE fetch must use PL_* too. The old raw literals (0/1/2/3/4/5/6
-                    // under the dead spread order) read the WRONG lane's knob.
-                    engine.pe.rhythmRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_REST, i,
-                        engine.spreadE(0, SequencerEngine::PL_REST));
-                    // VAR/LEG spread: applyMono, not the raw slewed copy. Under
-                    // anchor-V1 this is a self-target no-op, but under follow-CA (V1 pinned) it
-                    // interpolates own(pre-remap) vs target(post-remap) — meaningful. Either way
-                    // the spread value is now read/published instead of dropped on the floor.
-                    engine.pe.variationRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_VARIATION, i,
-                        engine.spreadE(0, SequencerEngine::PL_VARIATION));
-                    engine.pe.legatoRandom[i]    = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_LEGATO, i,
-                        engine.spreadE(0, SequencerEngine::PL_LEGATO));
-                    engine.pe.accentRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_ACCENT, i,
-                        engine.spreadE(0, SequencerEngine::PL_ACCENT));
-                }
-                if (sprM) {
-                    engine.pe.melodyRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_MELODY, i,
-                        engine.spreadE(0, SequencerEngine::PL_MELODY));
-                    engine.pe.octaveRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_OCTAVE, i,
-                        engine.spreadE(0, SequencerEngine::PL_OCTAVE));
-                }
-                if (sprQ) {
-                    // QMIX spread on its OWN axis (SB_SANDS_Q): applyMono lane = PL_QMIX.
-                    engine.pe.qmixRandom[i] = redDot::SpreadInterp::applyMono(
-                        engine.pe, SequencerEngine::PL_QMIX, i,
-                        engine.spreadE(0, SequencerEngine::PL_QMIX));
-                }
-            }
-            v1SpreadCapture_(sprR, sprM, sprQ, sigSpM);
-            }  // end GATE 2 dirty check (perf round 2)
-            }  // end if(sprR || sprM || sprQ)
-        //}
-        // Drive all 6 mono strands via the single-source-of-truth lane map.
-        for (int l = 0; l < dotModular::SandsGrid::MONO_LANES; ++l) readStrand(l);
-
-    } else {
         // No Mono visual. If East is present and acting as the V1 editor (combo 3:
         // East, no Mono), East writes the engine mono strands itself (from its V1
         // editor) — do NOT reset them here, or we'd clobber East's V1 edits every
