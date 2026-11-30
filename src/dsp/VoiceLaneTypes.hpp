@@ -21,6 +21,11 @@
 // "same thing decided in multiple places drifts" no longer compiles here.
 
 #include <array>
+#include <cstddef>   // std::size_t — QUALIFIED below: this header was relying on
+                     // another header leaking size_t into the global namespace, so it
+                     // failed to compile when included first or after only <cstdint>,
+                     // which contradicted the self-contained claim above.
+#include <cstdint>   // uint8_t (Element::Kind)
 
 namespace dotModular {
 
@@ -64,10 +69,101 @@ inline constexpr int kLaneIdCount = 7;
 
 // ALL lanes — the supported "loop over lanes" range. Iterating allLanes() cannot
 // stop at 4 and silently drop VAR/LEG (the lane-drop bug class).
-inline constexpr std::array<LaneId, (size_t)kLaneIdCount> kAllLanes = {
+inline constexpr std::array<LaneId, (std::size_t)kLaneIdCount> kAllLanes = {
     LaneId(0), LaneId(1), LaneId(2), LaneId(3), LaneId(4), LaneId(5), LaneId(6),
 };
-inline constexpr const std::array<LaneId, (size_t)kLaneIdCount>& allLanes() { return kAllLanes; }
+inline constexpr const std::array<LaneId, (std::size_t)kLaneIdCount>& allLanes() { return kAllLanes; }
+
+// ── Element — the OWNABLE things on ONE voice ──────────────────────────────────
+// Nine of them: the 7 probability lanes, the voice lane, the mask. Three TYPES with
+// different operations (Rodney, 2026-11-30):
+//
+//   probability lane — LOR, direction, probability, spread, per-step values
+//   voice lane       — LOR, direction, cycle mode.  ONE per voice.
+//   mask             — painted pattern, kind. ONE per voice. Owns no L/O/R: it
+//                      borrows timing from the voice lane (the abs1 window read).
+//
+// Element is deliberately NOT a widening of LaneId to 9. Two reasons:
+//
+//  1. LaneId indexes a REPEATED set. The voice lane and the mask are SINGLETONS per
+//     voice — one each — so they are not members of such a set.
+//  2. Widening would make every probability loop responsible for skipping the two
+//     members that have no probability, and a forgotten skip is a silently wrong
+//     answer rather than a compile error. That "iterate everything, skip what does
+//     not apply" shape is exactly what let the voice lane slip past FOUR separate
+//     unification passes — LaneMapping, VoiceLaneTypes, VoiceResolver and
+//     SandsModifierResolver were each built to make voices and lanes consistent and
+//     to find privileged ones, and all four ranged over the lane index, which the
+//     voice lane has never been part of. See the 2026-11-30 addendum in
+//     docs/design/SANDS_TOPOLOGY_RESOLVER_PLAN.md.
+//
+// So allLanes() stays exactly 7 and keeps its static_assert, and ownership and time
+// range over Element instead. They are different TYPES, so neither can be passed
+// where the other is meant — the drift this file exists to prevent cannot come back
+// through a loop that quietly covers the wrong set.
+//
+// Mint-only, like VoiceSlot: the constructor is private and the three named mints
+// are the only way in, so there is no Element{2, 5} at a call site and no implicit
+// conversion from a bare lane index.
+struct Element {
+    enum class Kind : uint8_t { ProbLane = 0, VoiceLane = 1, Mask = 2 };
+
+    // ── The mints ─────────────────────────────────────────────────────────────
+    static constexpr Element probLane(LaneId l) { return Element(Kind::ProbLane, l.l); }
+    static constexpr Element voiceLane()        { return Element(Kind::VoiceLane, -1); }
+    static constexpr Element mask()             { return Element(Kind::Mask, -1); }
+
+    constexpr Kind kind() const        { return kind_; }
+    constexpr bool isProbLane() const  { return kind_ == Kind::ProbLane; }
+    constexpr bool isVoiceLane() const { return kind_ == Kind::VoiceLane; }
+    constexpr bool isMask() const      { return kind_ == Kind::Mask; }
+
+    // The probability lane this element IS. Only meaningful when isProbLane();
+    // otherwise LaneId(-1), which every lane-indexed accessor rejects, so a stray
+    // call lands as a loud bad index instead of silently reading lane 0.
+    constexpr LaneId lane() const { return LaneId(isProbLane() ? lane_ : -1); }
+
+    // ── Capabilities — what operations this element carries ───────────────────
+    // Ask these instead of testing the kind at a call site: a new element type
+    // then answers the existing questions rather than needing every site edited.
+    // hasDirection covers BOTH lane types: probability lanes have per-voice
+    // per-lane direction (laneDirV_[v][strand]), the voice lane has its own
+    // (voiceLorDir_[v]). The mask has neither — its pattern is static.
+    constexpr bool hasLor() const            { return kind_ != Kind::Mask; }
+    constexpr bool hasDirection() const      { return kind_ != Kind::Mask; }
+    constexpr bool hasProbability() const    { return isProbLane(); }
+    constexpr bool hasSpread() const         { return isProbLane(); }
+    constexpr bool hasPerStepValues() const  { return isProbLane(); }
+    constexpr bool hasCycleMode() const      { return isVoiceLane(); }
+    constexpr bool hasPaintedPattern() const { return isMask(); }
+    // The mask reads its timing from the voice lane rather than owning any. Which
+    // is why the voice lane's LOR delegation governs mask timing and maskLocalEast_
+    // governs only pattern and kind (ruling, 2026-11-30).
+    constexpr bool borrowsTiming() const     { return isMask(); }
+
+    constexpr bool operator==(Element o) const { return kind_ == o.kind_ && lane_ == o.lane_; }
+    constexpr bool operator!=(Element o) const { return !(*this == o); }
+
+private:
+    constexpr Element(Kind k, int l) : kind_(k), lane_(l) {}
+    Kind kind_;
+    int  lane_;
+};
+
+// Count of ownable elements per voice: 7 probability lanes + voice lane + mask.
+inline constexpr int kElementCount = kLaneIdCount + 2;
+
+// EVERY ownable element on one voice, each exactly once — the range an ownership or
+// time loop walks. Probability lanes first, in LaneId order, so the first 7 entries
+// line up with allLanes() index for index.
+inline constexpr std::array<Element, (std::size_t)kElementCount> kAllElements = {
+    Element::probLane(LaneId(0)), Element::probLane(LaneId(1)),
+    Element::probLane(LaneId(2)), Element::probLane(LaneId(3)),
+    Element::probLane(LaneId(4)), Element::probLane(LaneId(5)),
+    Element::probLane(LaneId(6)),
+    Element::voiceLane(), Element::mask(),
+};
+inline constexpr const std::array<Element, (std::size_t)kElementCount>& allElements() { return kAllElements; }
 
 // ── Compile-time self-checks (the voiceResolverIndexSelfTest_ pattern) ─────────
 static_assert(kLaneIdCount == 7, "7 lanes: MEL OCT QMIX REST ACC VAR LEG");
@@ -76,6 +172,43 @@ static_assert(allLanes()[0] == LaneId(0) && allLanes()[6] == LaneId(6), "allLane
 static_assert(allLanes()[2] == LaneId(2) && allLanes()[5] == LaneId(5), "QMIX 2 / VAR 5 in range");
 static_assert(LaneId(0) == LaneId(0) && LaneId(0) != LaneId(6), "LaneId compares by value");
 static_assert(kMonoVoiceSlot.v == 0, "kMonoVoiceSlot is the mono anchor (slot 0)");
+
+// Element: the count, the exact cover, the kinds, and the capability matrix. These
+// are the pins that stop a new element type being added without its capabilities
+// being decided, and stop allElements() drifting out of step with allLanes().
+static_assert(kElementCount == 9, "9 ownable elements per voice: 7 prob lanes + voice lane + mask");
+static_assert(kElementCount == kLaneIdCount + 2, "allElements is allLanes plus the two singletons");
+static_assert(allElements().size() == (std::size_t)kElementCount, "allElements covers exactly kElementCount");
+static_assert(allElements()[0] == Element::probLane(LaneId(0)), "prob lanes come first, in LaneId order");
+static_assert(allElements()[6] == Element::probLane(LaneId(6)), "the 7th entry is LEG, the last prob lane");
+static_assert(allElements()[7] == Element::voiceLane(), "the voice lane follows the prob lanes");
+static_assert(allElements()[8] == Element::mask(),      "the mask is last");
+static_assert(Element::probLane(LaneId(3)).lane() == LaneId(3), "a prob lane reports its own LaneId");
+static_assert(Element::voiceLane().lane() == LaneId(-1), "the voice lane has no LaneId (-1, a loud bad index)");
+static_assert(Element::mask().lane()      == LaneId(-1), "the mask has no LaneId (-1, a loud bad index)");
+static_assert(Element::probLane(LaneId(2)) != Element::probLane(LaneId(5)), "prob lanes compare by lane");
+static_assert(Element::voiceLane() != Element::mask(), "the two singletons are distinct elements");
+// The capability matrix, stated once. Direction belongs to BOTH lane types.
+static_assert(Element::probLane(LaneId(0)).hasLor()
+           && Element::voiceLane().hasLor()
+           && !Element::mask().hasLor(),            "LOR: both lane types, not the mask");
+static_assert(Element::probLane(LaneId(0)).hasDirection()
+           && Element::voiceLane().hasDirection()
+           && !Element::mask().hasDirection(),      "direction: both lane types, not the mask");
+static_assert(Element::probLane(LaneId(0)).hasProbability()
+           && !Element::voiceLane().hasProbability()
+           && !Element::mask().hasProbability(),    "probability: prob lanes only");
+static_assert(Element::probLane(LaneId(0)).hasSpread()
+           && !Element::voiceLane().hasSpread(),    "spread: prob lanes only (spread[112] is 16 x 7)");
+static_assert(Element::probLane(LaneId(0)).hasPerStepValues()
+           && !Element::mask().hasPerStepValues(),  "per-step values: prob lanes only");
+static_assert(Element::voiceLane().hasCycleMode()
+           && !Element::probLane(LaneId(0)).hasCycleMode()
+           && !Element::mask().hasCycleMode(),      "cycle mode: the voice lane only");
+static_assert(Element::mask().hasPaintedPattern()
+           && !Element::probLane(LaneId(0)).hasPaintedPattern(), "painted pattern: the mask only");
+static_assert(Element::mask().borrowsTiming()
+           && !Element::voiceLane().borrowsTiming(), "only the mask borrows timing");
 // (VoiceSlot minting math is asserted in VoiceResolver.hpp, where the friend lives.)
 
 } // namespace dotModular
