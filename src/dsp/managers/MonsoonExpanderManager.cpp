@@ -11,7 +11,7 @@
 #include "../../StraitsEastSandsVisual.hpp"
 #include "../../ui/VisualExpanderHelpers.hpp"   // legacy include (transitive Monsoon complete type); no walk helpers used here anymore — adjacency reads ride the memoized lookupMonsoon
 #include "../../StraitsSandsMacroVisual.hpp"
-#include "../../MonsoonSandsVisualExpander.hpp"   // SandsMonoVisualIds::dirDispId for mono direction push
+#include "../../MonsoonSandsVisualExpander.hpp"   // the Mono stub type (SandsMonoVisualIds no longer read here)
 #include "../../MonsoonChangeAlleyV2.hpp"           // single-module transforms
 #include "../../MonsoonCantonment.hpp"             // containment boundary apply (the CA-sibling driver)
 #include "../ChangeAlleyTransforms.hpp"           // restructure verbs (§10)
@@ -74,14 +74,10 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
     // src/dsp/SpreadInterp.hpp) — the single source of truth shared with the
     // mono/macro path and the visual display.
 
-    // VAR/LEG delegation fallback (§4d): default every voice to follow-mono BEFORE the
-    // East-gated block. If East is absent or detached, the block below is skipped and this
-    // stands — so "no East ⇒ follow mono" holds even after East is removed mid-session (no
-    // stale Local-East state). When East IS present, the block re-asserts Local East per param.
-    // voiceSlot convention: dv = 1..effPolyVoices (V2..V(effPolyVoices+1)).
-    // BUG FIX: was dv=0..effPolyVoices-1 (0-based poly) — V2's reset went to
-    // varlegLocalEast_[0] = V1's slot (the reader uses voiceSlot). Off-by-one.
-    for (int dv = 1; dv <= effPolyVoices; ++dv) { engine.setVarlegLocalEast(dotModular::VoiceResolver::slot(dv + 1), 0, false); engine.setVarlegLocalEast(dotModular::VoiceResolver::slot(dv + 1), 1, false); }
+    // (VAR/LEG delegation fallback DELETED 2026-11-30.) It defaulted every voice to
+    // follow-mono so that "no East => follow mono" survived East being detached. There is
+    // no follow-mono state left: VAR/LEG read their own position always, like the other
+    // five lanes.
 
     // Change Alley V2: single module, runs INDEPENDENTLY of the old Change Alley.
     // (The V2 application was nested inside if(cachedChangeAlleyExpander) and never fired
@@ -432,9 +428,11 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
                 // SANDS CONSOLIDATION: East owning the VAR/LEG lane (macroOwn > 0.5) ALSO implies
                 // Local East — the two flags are unified so taking East ownership of a VAR/LEG
                 // lane automatically un-delegates (otherwise the per-voice LOR is written but
-                // short-circuited by varlegDelegated before generation reads it).
-                engine.setVarlegLocalEast(dotModular::VoiceResolver::slot(v + 1), 0, mmOwn && (mmOwn->getVarlegDeleg(v, 0) > 0.5f || mmOwn->ownerIsEast(v, PL::PL_VARIATION)));
-                engine.setVarlegLocalEast(dotModular::VoiceResolver::slot(v + 1), 1, mmOwn && (mmOwn->getVarlegDeleg(v, 1) > 0.5f || mmOwn->ownerIsEast(v, PL::PL_LEGATO)));
+                // short-circuited before generation reads it; varlegDelegated is retired).
+                // (the two setVarlegLocalEast pushes DELETED 2026-11-30 — the engine no
+                //  longer has a VAR/LEG position-delegation flag to push to. Lane OWNERSHIP
+                //  still reaches the engine through the normal per-lane path, so a VAR or LEG
+                //  lane delegated to Macro still uses Macro's L/O/R values.)
 
                 // Per-voice LANE DIRECTION, from East's bank — same shape as the delegation
                 // push above. This is what frees direction from the widget: the editor owns the
@@ -478,10 +476,8 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
                     // LEG store bank = POLY_LANES(5) + 1 = 6 (was the stale pre-QMIX bank 5).
                     const int legBank = dotModular::SandsGrid::POLY_LANES + 1;   // = 6
                     if ((r2c++ & 0x1FFFF) < 15)
-                        INFO("[R2 push ] v=%2d VARp=%.2f LEGp=%.2f legLOR=(%d,%d,%d)",
+                        INFO("[R2 push ] v=%2d legLOR=(%d,%d,%d)",
                             v,
-                            (mmOwn ? mmOwn->getVarlegDeleg(v, 0) : 0.f),
-                            (mmOwn ? mmOwn->getVarlegDeleg(v, 1) : 0.f),
                             (int)std::lround(math::clamp(mmOwn ? mmOwn->getLorBase(slot, legBank, 0) : 16.f, 1.f, (float)dotModular::kLaneLengthMax)),
                             (int)std::lround(math::clamp(mmOwn ? mmOwn->getLorBase(slot, legBank, 1) : 0.f, 0.f, (float)dotModular::kLaneOffsetMax)),
                             (int)std::lround(math::clamp(mmOwn ? mmOwn->getLorBase(slot, legBank, 2) : 0.f, 0.f, (float)dotModular::kLaneOffsetMax)));
@@ -783,7 +779,6 @@ bool MonsoonExpanderManager::macroPopulationCompare_(const SequencerEngine& engi
     if ((uint64_t)(uintptr_t)cachedMacroSandsVisual    != sig.macroVis)    return true;
     if ((uint64_t)(uintptr_t)cachedEastSandsVisual     != sig.eastVisual)  return true;
     if ((uint64_t)(uintptr_t)cachedPolyVoiceExpander   != sig.straits)     return true;
-    if ((uint64_t)(uintptr_t)cachedSandsVisualExpander != sig.monoVis)     return true;
     const bool polyBaseActive = (cachedPolyVoiceExpander != nullptr) && (engine.numPolyVoices >= 1);
     if ((int32_t)(polyBaseActive ? math::clamp(engine.numPolyVoices, 0, 15) : 0) != sig.effPolyVoices) return true;
     { const uint8_t l = engine.locked ? 1 : 0;      if (l != sig.locked) return true; }
@@ -853,7 +848,6 @@ void MonsoonExpanderManager::macroPopulationCapture_(const SequencerEngine& engi
     img.macroVis   = (uint64_t)(uintptr_t)cachedMacroSandsVisual;
     img.eastVisual = (uint64_t)(uintptr_t)cachedEastSandsVisual;
     img.straits    = (uint64_t)(uintptr_t)cachedPolyVoiceExpander;
-    img.monoVis    = (uint64_t)(uintptr_t)cachedSandsVisualExpander;
     const bool polyBaseActive = (cachedPolyVoiceExpander != nullptr) && (engine.numPolyVoices >= 1);
     img.effPolyVoices = polyBaseActive ? math::clamp(engine.numPolyVoices, 0, 15) : 0;
     img.locked        = engine.locked ? 1 : 0;

@@ -16,8 +16,22 @@ ARE the durable memory; the chat is just the reasoning that produced them.
   with a test that FAILS before and PASSES after. When in doubt, read the code.
 - You CANNOT verify Rack/behavioural things (no Rack here). Give yourself TESTED, MECHANICAL
   tasks; say "needs Rack feel-test" for anything you can't run. The human feel-tests in Rack.
-- Branch discipline: `lane-expander-refactor` is the live branch (NOT master). Cut feature/fix
-  branches off it and open PRs INTO it. Never push straight to master.
+- Branch discipline: `master` is the live branch and the target for all PRs (the old
+  `lane-expander-refactor` is fully merged and STALE — do not base work on it). Cut
+  feature/fix branches off `master` and open PRs INTO it. Never push straight to master.
+  Transport/position work often STACKS (netsteps arc, phase-sync arc): check open PRs'
+  base branches before cutting a new one.
+
+## HOW TO WRITE (chat, commit messages, PR bodies, code comments)
+Plain, direct language. No AI clichés, buzzwords or pseudo-profound metaphors.
+- Don't use the overused AI vocabulary: "load-bearing", "delve", "tapestry", "testament",
+  "crucial", "underscore", "navigate", "landscape", "foster", "game-changer", "pivotal".
+- No construction or engineering metaphors for abstract ideas. Instead of calling something
+  "load-bearing" or "foundational", say exactly what breaks or changes if it is removed.
+- Replace vague importance words ("key", "vital", "essential") with the concrete fact,
+  example or consequence.
+- No dramatic contrasts: "It's not X — it's Y", "More than just X, it's Y".
+- Short, natural sentences. Simple verbs, not inflated corporate or academic phrasing.
 
 ## BUILD + TEST
 - Unit tests (pure, no Rack): `bash test/run_all.sh` (all) or `bash test/run_all.sh <name>`

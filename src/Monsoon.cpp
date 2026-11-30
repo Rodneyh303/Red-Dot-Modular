@@ -250,6 +250,22 @@ void Monsoon::updateExpanderPointers() {
         }
 
         engine.reset();
+        // (2026-11-29f, Rodney) DRIFT is the product DEFAULT: "the default should be the
+        // 'follow' mode which is the only one honest without a panel." The reason is what each
+        // mode needs from the voice lane - Drift needs NOTHING (the transport is the cycle),
+        // Phrase needs rotation and direction, Custom needs L/O/R and direction. With no Macro
+        // or East panel attached there is no surface to see or edit those with, so Phrase and
+        // Custom would both be following values the user cannot reach. Drift is defined
+        // entirely by the transport, so it is the only default that means what it says on a
+        // bare module. A fresh Monsoon therefore free-runs its lanes against the transport and
+        // re-syncs on reset, instead of re-anchoring every lap.
+        // The engine itself still defaults to Custom so the bare-engine tests and goldens are
+        // unchanged; the module opts every row in here. Patch compatibility is deliberately not
+        // a concern (Rodney, 2026-11-29f). NEEDS A RACK FEEL-TEST: nothing here can verify what
+        // a fresh module sounds like.
+        engine.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v)
+            engine.setVoiceCycleMode(v, SequencerEngine::CycleMode::Follow);
 
         bpm = 120.f;
         clock.reset();
@@ -411,7 +427,11 @@ float Monsoon::getBasePolyQmix(int voiceIdx) {
         int ch = voiceIdx + 1;                       // INTENTIONAL cable-boundary +1 (not debt): ch0 = mono/V1; poly voice i (0=V2) → channel i+1
         return (ch < n) ? base : 0.f;                 // beyond source channels → generate
     }
-    if (cachedCv2Connected) return base;              // CV2 is mono → broadcasts to all voices
+    // CV2 ROLE CLASH (MODE_COLLAPSE_6_TO_3 §"CV2 role clash", mirrored from the MONO path):
+    // CV2 is a quantise-pitch source ONLY in cv2Mode 5 ("Quantiser in"). In modes 0..4 it is a
+    // modulation target — treating it as patched here made every poly voice quantise the
+    // MODULATION voltage (idling near 0 V ⇒ constant C, the green-C feel-test bug).
+    if (cv2Mode == 5 && cachedCv2Connected) return base;   // CV2 (quantiser mode) is mono → broadcasts
     return 0.f;                                       // nothing patched → generate
 }
 float Monsoon::getEffectivePolyQmix(int voiceIdx) {
@@ -443,11 +463,32 @@ float Monsoon::getEffectivePolyQmix(int voiceIdx) {
         int ch = voiceIdx + 1;                       // INTENTIONAL cable-boundary +1 (not debt): ch0 = mono/V1; poly voice i (0=V2) → channel i+1
         return (ch < n) ? eff : 0.f;                 // beyond source channels → generate
     }
-    if (cachedCv2Connected) return eff;              // CV2 is mono → broadcasts to all voices
+    // CV2 counts only in quantiser mode (cv2Mode 5) — see the role-clash note in getBasePolyQmix.
+    if (cv2Mode == 5 && cachedCv2Connected) return eff;   // CV2 (quantiser mode) is mono → broadcasts
     return 0.f;                                      // nothing patched → generate
 }
 // Voice-1 / MONO q-mix — apply the Causeway MONO_QMIX_ATT (+ global) to CV channel 0 of the q-mix
 // CV input, added onto the mono base (QMIX_LEVEL_PARAM). Mirrors getEffectiveMonoRest/Accent.
+// Is this voice's quantiser pitch SOURCE patched (port presence, per channel — never the
+// value; 0 V is a valid pitch)? Mirrors the degree's patched-detection exactly so the octave
+// axis generates when unpatched, the SAME way the degree already does. storageSlot 0 = mono
+// (ch0, always within a patched source); i>=1 = poly channel i (ch = voiceIdx+1 = i).
+bool Monsoon::qmixSourcePatched(int storageSlot) {
+    auto* straits = expanderManager.cachedPolyVoiceExpander;
+    const bool straitsOn = straits && straits->inputs[StraitsIds::QUANT_CV_INPUT].isConnected();
+    if (storageSlot <= 0) {
+        // mono: mirror getEffectiveMonoQmix's pitchPatched (Straits ch0, or CV2 only in mode 5)
+        return straitsOn || (cv2Mode == 5 && cachedCv2Connected);
+    }
+    // poly: mirror getEffectivePolyQmix — channel storageSlot < channel count, else CV2 broadcast
+    if (straitsOn) {
+        int n = std::max(1, straits->inputs[StraitsIds::QUANT_CV_INPUT].getChannels());
+        return storageSlot < n;
+    }
+    if (cv2Mode == 5 && cachedCv2Connected) return true;   // CV2 counts only in quantiser mode (role clash)
+    return false;                          // nothing patched → generate
+}
+
 float Monsoon::getEffectiveMonoQmix(float base) {
     auto* cway = expanderManager.cachedCausewayPolyExpander;
     if (cway) {
@@ -587,16 +628,28 @@ float Monsoon::semitoneToVolts(int semitone) {
         //     loudness now, enabled is the mask). So the quantizer snaps only to in-scale degrees, and an
         //     in-scale weight-0 degree stays a legitimate snap target.
         //   • otherwise → Monsoon's own 12 ScaleManager-gated faders (byte-identical to legacy).
+        // MEMBERSHIP (fallback-ladder ruling): beside the weights, pass the governing SCALE SET so the
+        // engine's no-preference fallback (all faders down ⇒ uniform over members ⇒ nearest-note snap)
+        // has a target set independent of the weights. Micro path: enabled[] (dmtune/authored scale
+        // within the tuning; all-true default = whole tuning). Host path: the ScaleManager mask (the
+        // context-menu scale; Chromatic/all-12 arbiter fall-through when none selected). Lock does NOT
+        // enter the fallback: the menu scale is the user's declared preference whether or not it is
+        // being enforced on the faders.
         if (engine.pe.tuning.maskAuthored) {
             float masked[dotModular::TuningTable::MAXN];
             const int nD = engine.pe.tuning.N;
             for (int i = 0; i < nD; ++i)
                 masked[i] = engine.pe.tuning.enabled[i] ? engine.pe.tuning.weight[i] : 0.f;
-            engine.rebuildScaleCache(masked, nD);
+            engine.rebuildScaleCache(masked, nD, engine.pe.tuning.enabled);
         } else {
             float weights[12];
-            for (int i = 0; i < 12; ++i) weights[i] = scaleManager->getSemitoneWeight(i, *paramManager);
-            engine.rebuildScaleCache(weights, 12);
+            bool  members[12];
+            const uint16_t mask = scaleManager ? scaleManager->activeScaleMask : 0x0FFF;
+            for (int i = 0; i < 12; ++i) {
+                weights[i] = scaleManager->getSemitoneWeight(i, *paramManager);
+                members[i] = ((mask >> i) & 1u) != 0;
+            }
+            engine.rebuildScaleCache(weights, 12, members);
         }
     }
 
@@ -764,6 +817,15 @@ void Monsoon::onPhraseBoundary_() {
 // PolyVoice.  If DNA is present, PolyVoice is expected to the right of DNA
 // and is reached by walking one step further.  If no DNA is present,
 // PolyVoice may attach directly to Monsoon's right.
+// Deletion is the event onExpanderChange cannot see: removing a module with no
+// adjacent neighbour fires no slot-change handler anywhere, so an event-only
+// epoch keeps every memoized pointer to the removed Monsoon alive after free
+// (ModuleLookupCore). onRemove is the missing bump (L6 grep-gate pins this).
+void Monsoon::onRemove(const RemoveEvent& e) {
+    Module::onRemove(e);
+    redDot::bumpTopologyEpoch();
+}
+
 void Monsoon::onExpanderChange(const ExpanderChangeEvent& e) {
     // THE LOOKUP AUTHORITY (CC_PROMPT_MODULE_LOOKUP_AUTHORITY_START): the event is
     // the sole trigger — it bumps the global topology epoch (every consumer's memo
@@ -1216,7 +1278,13 @@ void Monsoon::process(const ProcessArgs& args) {
             // At 24 the two coincide bit-for-bit (p16 = 6 there); at 48 the step rate
             // doubles at the same BPM (a step is a 1/32 of the 48 grid).
             if (modeSelect == 0) return clock.stepEdge;            // clock origin (was A/C)
-            return phase.stepEdge;                                 // phase origin (was E/F)
+            // phase origin (was E/F): OR in the STARTUP DOWNBEAT — the held-at-start
+            // analogue for phase drive (see PhaseEngine::startupDownbeat). Without it a
+            // ramp seated at phase 0 misses beat 1 (the seed sample is contractually
+            // edge-less); with it the seated step gates once at the origin and a phase
+            // Monsoon starts step-synced with a clock Monsoon. One-shot: entering flips
+            // engine.started().
+            return phase.stepEdge || phase.startupDownbeat(engine.started());
         }();
         rateManager.advance(redDot::Rate::PPQN,
                             (modeSelect == 2) ? phase.pulseEdge : clock.pulseEdge);   // phase origin vs clock
@@ -1233,6 +1301,13 @@ void Monsoon::process(const ProcessArgs& args) {
         }
 
         if (rateManager.ticked(redDot::Rate::Step)) {
+            // PARKED SEAT-BEHIND (see PhaseEngine::parkedSeatBehind): a phase-drive
+            // execute from the park would enter at col 0 regardless of where the ramp
+            // sits — seat one pulse behind the ramp first, so the execute advances onto
+            // the crossed/seated step. No-op at pulsePos 0 (the sync origin) and in
+            // relative-origin mode (seed pulse is always 0).
+            if (modeSelect == 2 && phase.parkedSeatBehind(engine.started()))
+                engine.snapToPhaseStep((phase.pulsePos / PULSES_PER_STEP) * PULSES_PER_STEP - 1, PULSES_PER_STEP);
             mc.executeMode(modeSelect, input, tc.getGate2High());
 
             // Latch each poly voice's sounding decision (Mode B poly gate-width follow).  In Mode B
@@ -1734,7 +1809,25 @@ void Monsoon::process(const ProcessArgs& args) {
                     faderCache[i] = w; // Update the cache!
                 }
             }
-            if (faderDirty || activeSemiCount == 0) rebuildSemiCache_();
+            // MEMBERSHIP dirty check (fallback-ladder ruling): the no-preference fallback set depends on
+            // the governing scale membership, which can change with NO fader movement (menu scale change
+            // with lock off, Shophouse override push, a Micro's enabled[] edit while all faders are
+            // down). Fold a membership signature into the rebuild trigger so the fallback set follows.
+            // Signature: host path = the 12-bit activeScaleMask; Micro path = bit 31 + N in bits 24..28
+            // + enabled[] in bits 0..23 (MAXN = 24, so it fits).
+            uint32_t membershipSig;
+            if (engine.pe.tuning.maskAuthored) {
+                membershipSig = 0x80000000u | ((uint32_t)engine.pe.tuning.N << 24);
+                const int nD = engine.pe.tuning.N < 24 ? engine.pe.tuning.N : 24;
+                for (int i = 0; i < nD; ++i)
+                    if (engine.pe.tuning.enabled[i]) membershipSig |= (1u << i);
+            } else {
+                membershipSig = scaleManager ? scaleManager->activeScaleMask : 0x0FFFu;
+            }
+            if (faderDirty || activeSemiCount == 0 || membershipSig != lastMembershipSig_) {
+                lastMembershipSig_ = membershipSig;
+                rebuildSemiCache_();
+            }
         }
 
         engine.pe.refreshVisualCache(modeController->currentPatternInput);
@@ -1812,7 +1905,7 @@ void Monsoon::process(const ProcessArgs& args) {
         // (which only has PatternEngine&) can read it without a Monsoon pointer.
         for (int l = 0; l < 5; ++l)
             engine.pe.spreadTargetMode[l] = getSpreadTargetMode(l);
-        engine.beginStrandWriteBlock();   // debug-only: reset the per-block strand-writer ledger
+        engine.beginStrandWriteBlock();   // reset the per-block strand-writer ledger (ships; logs only)
         // Back-pointer set BEFORE processDNA: the SandsManager gMon null-walk rescue
         // reads it (see MonsoonSandsManager.cpp hardening). Idempotent — sync() below
         // uses the same pointer instead of findMonsoonEitherSide.

@@ -57,6 +57,15 @@ static void seed(SequencerEngine& eng, int nVoices, bool mappedRows) {
     PhiloxRng rng; rng.seed64(12345u);
     eng.reset();
     eng.numPolyVoices = nVoices;
+    // (THREE-WAY 2026-11-29d) "identity-delegated" (the !mappedRows arm, per the comment
+    // above) is the FOLLOW mode now - the anchor is the global phrase entry. The mapped arm
+    // authors its own L=8 frame, so it stays CUSTOM.
+    {
+        const auto m = mappedRows ? SequencerEngine::CycleMode::Custom
+                                  : SequencerEngine::CycleMode::Follow;
+        eng.setMacroCycleMode(m);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv) eng.setVoiceCycleMode(vv, m);
+    }
     for (int i = 0; i < 16; ++i) {
         eng.pe.melodyRandom[i]=rng.nextFloat(); eng.pe.octaveRandom[i]=rng.nextFloat();
         eng.pe.qmixRandom[i]=rng.nextFloat();   eng.pe.rhythmRandom[i]=rng.nextFloat();
@@ -93,8 +102,13 @@ static int wrapModL(int64_t v, int m) { int64_t r = v % m; if (r < 0) r += m; re
 static bool anchoredEdge(const SequencerEngine& eng, int slot) {
     int L, O, R; SequencerEngine::LaneDir d;
     eng.effectiveVoiceLor(slot, L, O, R, d);
-    if (L == dotModular::kPatternLengthCap && O == 0 && R == 0 && d == SequencerEngine::LaneDir::Forward)
-        return eng.pos_.phrasePos() == 0;   // the identity row: the global phrase entry
+    // (THREE-WAY 2026-11-29d) ASK the engine. This was a value-written mirror of the identity
+    // law (L == cap && O == 0 && R == 0 && Forward), and it was the ONLY thing that broke when
+    // a Follow row began reporting the transport's window: the engine's own behaviour was
+    // byte-identical either way (18032 instrumented log lines matched apart from the reported
+    // L). Identity is the FOLLOW MODE now, so the mirror has to ask rather than guess.
+    if (eng.voiceLorIdentity(slot))
+        return eng.pos_.phrasePos() == 0;   // the Follow row: the global phrase entry
     if (L < 1) L = 1;
     const int lenG = eng.cachedLength > 0 ? eng.cachedLength : 1;
     const int64_t sPosV = (eng.pos_.direction() > 0) ? (int64_t)eng.pos_.phrasePos()

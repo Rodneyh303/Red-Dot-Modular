@@ -4,6 +4,8 @@
 #include "RhythmDecisionCore.hpp"   // RDM: MonoDecision + ParentView — the R-2 seam (plan §2)
 #include "PatternEngine.hpp"
 #include "../SpreadInterp.hpp"   // effectiveProbability's spread term (the a2ccb842 one-accessor design it subsumes was deleted by UI_TO_RESOLVER step 2)
+#include <cstdlib>
+#include "../CycleModeCore.hpp"   // CC_PROMPT_UAS_CYCLE_PHRASE_MODE: resolveCycle — the Phrase/Custom window law
 #include "../gates/GateState.hpp"
 #ifdef MONSOON_PROFILE
 #include "../../MonsoonProfile.hpp"   // CC_PROMPT_cpu_section_profile: Suspect-A call counter (empty flag-off)
@@ -155,12 +157,20 @@ enum class StrandWriter : uint8_t {
     MACRO,     // MonsoonExpanderManager Macro-only sync (Macro is the sole Sands visual)
 };
 
-// --- WriteLedger: generalised single-writer detector (debug-only; behaviour-inert in release) ---
+// --- WriteLedger: generalised single-writer detector (behaviour-inert: it only LOGS) ---
 // Generalises the StrandLedger idea (see setStrand) to arbitrary shared engine fields that have had
 // multi-writer "shape-A" drift bugs (restProb, accentProb, wrapped, lastSelectedScale, ...). Each
 // field records the ROLE that wrote it this block; a second differing role in the same block is a
 // conflict -> loud debug WARN at the moment of introduction, instead of a silent drift that ships.
-// ZERO release-path cost: every noteWrite() call and the ledger storage compile out under NDEBUG.
+// SHIPS IN RELEASE, deliberately (corrected 2026-11-30 — this line previously claimed "ZERO
+// release-path cost: every noteWrite() call and the ledger storage compile out under NDEBUG",
+// which was false). Rack's compile.mk sets only `-g -O3 -funsafe-math-optimizations
+// -fno-omit-frame-pointer` and never defines NDEBUG, so #ifndef NDEBUG is always TRUE in a
+// plugin build and this code has always been in the shipped binary. Keeping it is the choice:
+// it WARNs and continues rather than aborting, it costs a handful of byte writes per control
+// block against -O3 -flto, and a user's Rack log carrying a CONFLICT line is worth a lot for a
+// bug nobody can reproduce. If you ever do want it out, add -DNDEBUG to the Makefile's own
+// FLAGS — but note that flag would also delete any remaining runtime assert() bounds checks.
 // This is DATAFLOW step 1 -- the prerequisite that makes the rate-discipline pass verifiable
 // (re-timing a control can't silently reintroduce a two-writer drift; the ledger fires if it does).
 enum class WriteField : uint8_t {
@@ -644,7 +654,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // array-ified — [0] is THE mono/locked scan (every pre-existing reader; the
     // scanHold_() below is its increment). The per-voice slots [1..] stay 0/unread
     // in the locked build; Stage 2's divergence gates them on the VAR-lane
-    // delegation (varlegDelegated) and resets them at the decision sites.
+    // delegation (retired 2026-11-30) and resets them at the decision sites.
     std::array<int, kVoiceSlots> scanOfsV_ = {};
     // (CC_PROMPT_VARIATION_CENTRE) THE CENTRE GATE: at the neutral centre (|p| <= eps)
     // the ESCAPE PROBABILITY is zero — the advance threshold is 0, so the draw can never
@@ -676,16 +686,19 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     void scanHoldFor_(dotModular::VoiceSlot bank) {   // spelled out: the VoiceSlot alias is declared further below
         const float p = voices[bank].variationProb;
         if (p < kVariationCentreEps && p > -kVariationCentreEps) return;   // the centre: HOLD with NO scan
-        // The window bound is selected BY BANK — the two stores are NOT interchangeable:
-        // mono reads the STRAND store (lor), a poly voice its OWN lorStore_ row (polyLOR).
-        // A swap here would silently change the mono vs poly window bound.
-        // (C0 FAMILY 2) the bound reads through the lane chokepoints — the same
-        // values the raw lor()/polyLOR() reads returned, the same bank split.
+        // (MONO BRANCH DELETED 2026-11-30.) This used to pick effectiveMonoLaneLor for the
+        // mono slot and effectiveLaneLor for everyone else, on the grounds that "the two
+        // stores are NOT interchangeable". For the LENGTH they are. For the mono slot the two
+        // accessors agree field for field except ONE: the direction store they read
+        // (laneDir_[strand] vs laneDirV_[0][el]) — the header note on effectiveLaneLor says
+        // so. Both read lorStore_[0][5] (EDITOR_LANE_VARIATION == STRAND_VARIATION == 5, and
+        // editorLane() is identity over 0..6), both add laneLorCv_[0][5], both apply
+        // lorRowClamp_, and both slide by laneFrameSlide(0). And this call site uses ONLY vl —
+        // vo, vrr and vd are never read. So the branch existed to choose a direction store
+        // whose value is discarded. One mono special case fewer; the equivalence it rests on
+        // is pinned in test_varleg_uniformity.
         int vl, vo, vrr; LaneDir vd;
-        if (bank.v == dotModular::kMonoVoiceSlot.v)
-            effectiveMonoLaneLor(dotModular::STRAND_VARIATION, vl, vo, vrr, vd);
-        else
-            effectiveLaneLor(bank, LaneId{EDITOR_LANE_VARIATION}, vl, vo, vrr, vd);
+        effectiveLaneLor(bank, LaneId{EDITOR_LANE_VARIATION}, vl, vo, vrr, vd);
         const int varLen = vl;
         // (CC_FIX_GLOBAL_BELOW_VOICE_PHASE_DESYNC) the scan bound follows the
         // window's DECLARED geometry — the driver row's authored window (ABS1's
@@ -789,6 +802,27 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     int     macroVoiceLor_[LOR_ITEMS]               = {};   // the Macro (global) voice range
     LaneDir macroVoiceLorDir_                       = LaneDir::Forward;
     std::array<bool, kVoiceSlots> voiceLorLocalEast_ = {};   // false = follow Macro (default)
+    // CC_PROMPT_UAS_CYCLE_PHRASE_MODE — per-row cycle mode. false = Custom (own authored L/O/R, the
+    // pre-mode behaviour); true = Phrase (the voice window is LOCKED to the transport: O=0, R=the
+    // transport offset, L=the transport length; the authored L/O/R are ignored, direction stays
+    // free). UI NAMES (Rodney 2026-11-24): this flag true == the "Global" base mode; false == the
+    // "Cycle" base mode; the third UI mode "Absolute" is the separate abs1 mask kind (unaffected
+    // here). The ENGINE defaults to Custom so every existing test/golden is byte-identical; the
+    // MODULE sets Phrase/"Global" as the product default (at the default transport = cap it resolves
+    // to the same cap/0/0, so a fresh module is sound-identical until a global length is authored).
+    static_assert(dotModular::kPatternLengthCap == redDot::cycle::kMaxLen,
+                  "resolveCycle's kMaxLen must match the engine's pattern-length cap");
+    // (THREE-WAY 2026-11-29d) the per-row cycle MODE. The engine default is CUSTOM, which is
+    // what a bare engine did before: an authored window takes effect. Follow is no longer
+    // implied by leaving the values at (cap,0,0,Forward) - a row must ASK for it, which is the
+    // whole point of making it a mode. Monsoon.cpp opts every row into Phrase at construction,
+    // the product default. Custom = 1 is also the zero-init-safe choice to avoid: a default-
+    // constructed array would otherwise read as Phrase (0) and silently lock rows to the
+    // transport, so the modes are set explicitly below.
+    std::array<redDot::cycle::CycleMode, kVoiceSlots> voiceCycleMode_ =
+        [] { std::array<redDot::cycle::CycleMode, kVoiceSlots> a{};
+             for (auto& m : a) m = redDot::cycle::CycleMode::Custom; return a; }();
+    redDot::cycle::CycleMode macroCycleMode_ = redDot::cycle::CycleMode::Custom;
     // The per-voice map's output caches, re-derived with the lane walks each event (the
     // HOLDER law): voiceDriver_ = the 1-based frame tick the voice's LANES hang under —
     // the BOUNDED window-walk representative now (pass-through config: ((t+offset−1) mod
@@ -858,32 +892,21 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         std::array<uint64_t, kVoiceSlots> a{}; a.fill(kMaskLenMask); return a;
     }
     std::array<int, kVoiceSlots> maskKind_ = {};      // per-voice (East tier) kind
-    std::array<bool, kVoiceSlots> maskFollowR_ = {};      // the painted kind's rotation source
     std::array<bool, kVoiceSlots> maskLocalEast_ = {};      // false = follow the MACRO mask
     std::array<uint64_t, kVoiceSlots> maskAnchored_            = maskAllOnArr();
-    std::array<int, kVoiceSlots> maskAnchorR_ = {};      // the base R the copy is pinned to
     std::array<uint64_t, kVoiceSlots> maskLastPushed_          = maskAllOnArr();
     int      maskMacroKind_                        = MASK_CYCLE;
-    bool     maskMacroFollowR_                     = false;
     uint64_t maskMacroAnchored_                    = kMaskLenMask;
-    int      maskMacroAnchorR_                     = 0;
     uint64_t maskMacroLastPushed_                  = kMaskLenMask;
-    // The played steps move delta phrase steps EARLIER (the content direction — see
-    // the anchor note): new bit j = old bit (j + delta). Rotation rides the ring.
-    // (UAS ABS1+MASK) the ring is a PARAMETER: the EVALUATION ring is the current
-    // global phrase G — the low G bits rotate cyclically among themselves and the
-    // bits beyond G stay DORMANT (preserved on the 32-wide storage; they reappear
-    // when G grows back). The 32-wide default keeps the authoring/re-pin callers.
-    static uint64_t rotMaskRing(uint64_t m, int delta, int ring = kMaskRing) {
-        if (ring < 1) ring = 1;
-        if (ring > kMaskRing) ring = kMaskRing;
-        delta = ((delta % ring) + ring) % ring;
-        if (!delta) return m;
-        const uint64_t loMask = kMaskLenMask >> (kMaskRing - ring);   // the low ring bits
-        const uint64_t lo = m & loMask;
-        const uint64_t rot = ((lo >> delta) | (lo << (ring - delta))) & loMask;
-        return (m & ~loMask) | rot;   // the dormant high bits ride through untouched
-    }
+    // (FOLLOW-R DELETED 2026-11-30) maskFollowR_, maskMacroFollowR_, maskAnchorR_,
+    // maskMacroAnchorR_ and rotMaskRing are GONE. Follow-R was retired on 2026-11-21
+    // (the painted mask is static, fixed to global-step positions) and the push has
+    // hard-coded `followR = false` ever since, so every branch that read these was
+    // unreachable — a compile-time constant guarded it. The patch flag is still
+    // ACCEPTED by pushMaskEditor and ignored, so a patch saved with it on loads and
+    // plays static; test_follow_r_retired pins that. There is no anchor R any more:
+    // the anchored copy is the painted bits as authored, and maskLastPushed_ alone
+    // decides when to re-anchor (repaint or load).
     // (DESYNC abs1 ruling) the RING is a parameter: the output gate passes the CURRENT
     // GLOBAL PHRASE length (absolute = absolute-WITHIN-PHRASE — the global-phrase ring
     // bounds what sounds; a declared L ≥ the phrase sounds the whole phrase, the
@@ -915,7 +938,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // re-anchors the working copy at the pushed base R (a paint or a load — the
     // anchor law's "the paint was made at the painted R"); an unchanged pattern with
     // a moved base R re-pins (rotates) the working copy — the base knob moves the
-    // mask. Abs2 rows (followR off) never re-pin (fixed to absolute phrase steps).
+    // mask. Painted rows never re-pin on R (fixed to absolute phrase steps).
     void pushMaskEditor(const uint64_t* macroPatternBits, float macroKind, float macroFollowR,
                         const uint64_t* eastPatternBits, const float* eastKind,
                         const float* eastFollowR, const float* localEast);
@@ -943,30 +966,17 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         if (v < 0 || v >= kVoiceSlots) return false;
         return (maskLocalEast_[v] ? maskKind_[v] : maskMacroKind_) == MASK_DYNAMIC;
     }
-    // (A4) THE FOLLOW-R EVALUATION HOOK (the doc's "the rotation MODULATION offsets
-    // relative to the anchor" — implemented): the anchored copy is pinned to the BASE
-    // rotation at push; at evaluation the (possibly CV-folded) EFFECTIVE R offsets it
-    // by (R − anchorR) — the SAME rotMask16(+Δ) the re-pin applies on a base change,
-    // so a modulated R slides the pattern exactly as turning the base R does, while a
-    // real base edit re-pins (Δ resets to 0 — no double rotation). Without follow-R
-    // the anchored copy stands (static, fixed to absolute phrase steps).
+    // The painted overlay as authored. STATIC: fixed to global-step positions,
+    // independent of R and of the voice direction (follow-R retired 2026-11-21,
+    // machinery deleted 2026-11-30). The only timing the mask takes from the voice
+    // lane is the abs1 window in outputMaskPasses below, which reads
+    // effectiveVoiceLor — so the voice lane's LOR delegation governs ALL of the
+    // mask's timing, and maskLocalEast_ governs only the pattern and the kind
+    // (Rodney's ruling, 2026-11-30). The 32-wide storage is preserved: bits beyond
+    // the current G are dormant and reappear when G grows back.
     uint64_t effectiveOverlayPattern(int v) const {
         if (v < 0 || v >= kVoiceSlots) return kMaskLenMask;
-        const bool local = maskLocalEast_[v];
-        const uint64_t anchored = local ? maskAnchored_[v] : maskMacroAnchored_;
-        if (anchored == kMaskLenMask) return kMaskLenMask;
-        if (!(local ? maskFollowR_[v] : maskMacroFollowR_)) return anchored;
-        // The rotation source is the row the OVERLAY belongs to (the MASK's own
-        // delegation — voiceLorStore_ vs macroVoiceLor_), NOT effectiveVoiceLor's
-        // LOR delegation (a separate switch); this matches the anchor capture at
-        // push exactly, so both sides of Δ read the same row.
-        const int rowR    = local ? voiceLorStore_[v][LOR_ROT] : macroVoiceLor_[LOR_ROT];
-        const int anchorR = local ? maskAnchorR_[v] : maskMacroAnchorR_;
-        // (UAS ABS1+MASK) the follow-R rotation rides the CURRENT GLOBAL PHRASE ring:
-        // a painted mute at step k lands at (k − Δ) mod G — the mute travels with the
-        // content's rotation and composes with the re-anchor. The anchor/re-pin law
-        // is unchanged (the authoring plane stays on the 32-wide storage).
-        return rotMaskRing(anchored, rowR - anchorR, std::max(1, cachedLength));
+        return maskLocalEast_[v] ? maskAnchored_[v] : maskMacroAnchored_;
     }
     // THE ONE GATE: does this voice's output pass at phrase step s (0..15)? The
     // OutputGenerator multiplies the voice's GATE + CV OUT by this every sample.
@@ -986,7 +996,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // the GLOBAL step is outside the voice LOR [O, O+L) — sound regions; the region
         // IS effectiveVoiceLor). The PAINTED OVERLAY composes ON TOP — an extra mute
         // ANDed with the base (paint + cycle, or paint + abs1), active whenever the
-        // pattern is not all-on; follow-R rotates it (the anchor). All output-only
+        // pattern is not all-on, and is STATIC (follow-R deleted). All output-only
         // gating against the global step; the READ is the base-mode law above (abs1
         // full phrase, cycle confined).
         if (kind == MASK_DYNAMIC) {   // abs1: the region IS the voice LOR
@@ -996,7 +1006,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             // immediate on a global change.
             if (!maskWindowContains(O, L, phraseStep, std::max(1, cachedLength))) return false;
         }
-        const uint64_t pat = effectiveOverlayPattern(v);   // the overlay ANDs (follow-R evaluates the mod)
+        const uint64_t pat = effectiveOverlayPattern(v);   // the painted overlay ANDs (static)
         if (pat != kMaskLenMask) return (pat >> phraseStep) & 1u;
         return true;
     }
@@ -1005,9 +1015,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // delegation + kind resolution outputMaskPasses applies per step, so the range
     // strip's paint surface shows EXACTLY what the output layer gates: CYCLE →
     // all-on; RANGE (dynamic) → the window bits (the extent tracks the range);
-    // PAINTED → the ANCHORED working copy (the rotation-resolved pattern — the
-    // follow-R re-pin is VISIBLE: turning R rotates the returned bits, abs2 does
-    // not). Display-reads-engine: the strip never re-derives the mask.
+    // PAINTED → the ANCHORED working copy, STATIC (turning R does not rotate the
+    // returned bits). Display-reads-engine: the strip never re-derives the mask.
     uint64_t effectiveOutputMask(dotModular::VoiceSlot bank) const {
         // The COMPOSED gate as a 16-bit play set (the display's read — exactly what
         // outputMaskPasses evaluates per step): the base (cycle = all-on | abs1 = the
@@ -1021,20 +1030,18 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             int L, O, R; LaneDir d; effectiveVoiceLor(v, L, O, R, d);
             m = windowMaskBits(L, O, std::max(1, cachedLength));   // (DESYNC abs1) the display tracks the gate's global-phrase ring
         }
-        const uint64_t pat = effectiveOverlayPattern(v);   // the overlay ANDs (follow-R evaluates the mod)
+        const uint64_t pat = effectiveOverlayPattern(v);   // the painted overlay ANDs (static)
         return (pat == kMaskLenMask) ? m : (m & pat);
     }
     // The MACRO tier's own pattern (the global strip's read — no voice delegation).
     uint64_t effectiveOutputMaskMacro() const {
-        // (UAS ABS1+MASK) the same G-ring as the per-voice tier: the window bits and
-        // the follow-R rotation both ride the current global phrase.
+        // (UAS ABS1+MASK) the window bits ride the current global phrase. The painted
+        // pattern is static (follow-R deleted 2026-11-30).
         const int G = std::max(1, cachedLength);
         uint64_t m = kMaskLenMask;
         if (maskMacroKind_ == MASK_DYNAMIC)
             m = windowMaskBits(macroVoiceLor_[LOR_LEN], macroVoiceLor_[LOR_OFF], G);
-        uint64_t pat = maskMacroAnchored_;
-        if (pat != kMaskLenMask && maskMacroFollowR_)     // the follow-R evaluation hook
-            pat = rotMaskRing(pat, macroVoiceLor_[LOR_ROT] - maskMacroAnchorR_, G);
+        const uint64_t pat = maskMacroAnchored_;
         return (pat == kMaskLenMask) ? m : (m & pat);
     }
 
@@ -1142,6 +1149,24 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // edit lands immediately while unlocked) + the COMMITTED CV delta (the boundary
     // sample); the row invariants re-applied; the direction stays live (C3's slice).
     // effectiveVoiceLorLive is the BASE-only read (what the managers write).
+    // CC_PROMPT_UAS_CYCLE_PHRASE_MODE: Phrase mode replaces the authored window with the transport
+    // window (resolveCycle is the one law) — O=0, R=transport offset, L=transport length. Direction
+    // is untouched (Phrase locks only the window). Custom mode is a no-op (keep authored).
+    inline void phraseWindow_(int& L, int& O, int& R, redDot::cycle::CycleMode mode) const {
+        // The incoming L/O/R are the row's AUTHORED (+CV) values. Phrase overrides L and O
+        // with the transport's; R passes through resolveCycle as the authored cycle so the
+        // user's phase survives (FREED 2026-11-29b) - which also means R CV modulation keeps
+        // working in Phrase mode.
+        const auto c = redDot::cycle::resolveCycle(mode, cachedLength, cachedOffset, {L, O, R});
+        L = c.L; O = c.O; R = c.R;
+    }
+    // The effective mode for a voice row follows the same delegation as its L/O/R.
+    inline redDot::cycle::CycleMode voiceCycleModeEffective_(int v) const {
+        return (v >= 0 && v < kVoiceSlots && voiceLorLocalEast_[v]) ? voiceCycleMode_[v] : macroCycleMode_;
+    }
+    inline bool voicePhraseEffective_(int v) const {
+        return voiceCycleModeEffective_(v) == redDot::cycle::CycleMode::Phrase;
+    }
     void effectiveVoiceLor(int v, int& L, int& O, int& R, LaneDir& d) const {
         if (v < 0 || v >= kVoiceSlots) { L = kPatternLengthCap; O = 0; R = 0; d = LaneDir::Forward; return; }   // (bucket 2) the out-of-range fallback = the identity values (the cap — was the literal 16, which read as a MAPPED row)
         if (voiceLorLocalEast_[v]) {
@@ -1154,6 +1179,20 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             O = macroVoiceLor_[LOR_OFF] + voiceLorCvMacro_[LOR_OFF];
             R = macroVoiceLor_[LOR_ROT] + voiceLorCvMacro_[LOR_ROT];
             d = macroVoiceLorDir_;
+        }
+        // Only PHRASE rewrites the window. A FOLLOW row's L/O/R are INERT - the row is a
+        // pass-through, so nothing on the audio path reads them, and leaving them authored
+        // keeps Follow byte-identical to the old value sentinel. (Display still shows the
+        // authored values in Follow; the controls are greyed there, and showing the
+        // transport's window instead is a separate UI change.)
+        // PHRASE and FOLLOW both report the transport's window; only Custom keeps the
+        // authored one. For a Follow row the window is what it READS, and the engine's
+        // behaviour does not depend on it (proven by instrumenting both ways: 18032 log
+        // lines identical apart from the reported L) - the row is a pass-through, so the
+        // numbers are informational, and reporting the transport's keeps the panel honest.
+        {
+            const auto m_ = voiceCycleModeEffective_(v);
+            if (m_ != redDot::cycle::CycleMode::Custom) phraseWindow_(L, O, R, m_);
         }
         lorRowClamp_(L, O, R);
     }
@@ -1175,6 +1214,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         L = macroVoiceLor_[LOR_LEN] + voiceLorCvMacro_[LOR_LEN];
         O = macroVoiceLor_[LOR_OFF] + voiceLorCvMacro_[LOR_OFF];
         R = macroVoiceLor_[LOR_ROT] + voiceLorCvMacro_[LOR_ROT];
+        if (macroCycleMode_ != redDot::cycle::CycleMode::Custom)
+            phraseWindow_(L, O, R, macroCycleMode_);   // Phrase and Follow: the transport's window
         lorRowClamp_(L, O, R);
         d = macroVoiceLorDir_;
     }
@@ -1188,9 +1229,29 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // CC_PROMPT_MACRO_RESOLVER_AND_IDENTITY): the identity sentinel is
     // kPatternLengthCap — the FULL voice window, independent of the global
     // pattern length (was the literal 16, the 16→32 migration leftover).
+    // (ROTATION-SYNC take 2 follow-up, 2026-11-29d) THE IDENTITY SENTINEL'S SCOPE.
+    // "A cap-length row at O=0 R=0 forward imposes no restriction, so pass through to
+    // the global" is true only against an UNRESTRICTED GLOBAL. Against a WINDOWED
+    // transport (16@8, say) that row is a 32-step cycle running against a 16-step
+    // transport - a real restriction - and the sentinel silently turned it into a
+    // pass-through: the voice walked the GLOBAL range and entered at the GLOBAL OFFSET
+    // instead of its own rotation cell. Rodney's feel-test: "cycle length 32 and
+    // rotation at step 1 cycles over the global transport range instead of hitting
+    // rotation when transport is at its start step"; L=31 or rotation at step 2 behaved
+    // correctly, which is the tell - the sentinel was a ONE-POINT HOLE in an otherwise
+    // continuous parameter space, so turning the rotation knob one notch changed the
+    // KIND of row rather than its phase. Identity now also requires the global to
+    // impose nothing, i.e. the row's window to COINCIDE with the transport's.
+    // (2026-11-29f - Rodney: "Drift (Follow) should behave the same in forward and reverse
+    // mode, only sync at reset.") NO DIRECTION TEST. The old `d == Forward` was a leftover
+    // from when identity was a value test and Forward was one of the magic values; carried
+    // across to the mode test it made a reverse Drift row fall through to the frame path and
+    // RE-ANCHOR every lap, so Drift silently stopped drifting in reverse. A Drift row has no
+    // cycle of its own, so its direction is as inert as its L/O/R: the voice follows the
+    // transport, including the transport's direction. Measured before the change: forward
+    // free-ran, the other three re-anchored, and all four ignored the row's L/O/R.
     bool voiceLorIdentity(int v) const {
-        int L, O, R; LaneDir d; effectiveVoiceLor(v, L, O, R, d);
-        return L == kPatternLengthCap && O == 0 && R == 0 && d == LaneDir::Forward;
+        return voiceCycleModeEffective_(v) == CycleMode::Follow;
     }
     // (CC_FIX_MACRO_LANE_SEED Part 2) the MACRO ROW's own identity test —
     // voiceLorIdentity's twin reading the shared row DIRECTLY (the Macro lanes and
@@ -1199,8 +1260,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // (C0) now reads through effectiveMacroRowLor — the same four compares on the
     // accessor's outputs, bit-identical.
     bool macroRowIdentity() const {
-        int L, O, R; LaneDir d; effectiveMacroRowLor(L, O, R, d);
-        return L == kPatternLengthCap && O == 0 && R == 0 && d == LaneDir::Forward;
+        return macroCycleMode_ == CycleMode::Follow;   // no direction test - see voiceLorIdentity
     }
     // Store accessors (the manager/UI author these; tests author them rack-free).
     // dotModular::VoiceSlot spelled out: the VoiceSlot alias is declared further below.
@@ -1322,34 +1382,33 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     static constexpr int EDITOR_LANE_LEGATO    = 6;
 
     // SANDS CONSOLIDATION Step 5: perVoiceArticulation flag REMOVED entirely.
-    // The per-voice VAR/LEG draw is always-on (Step 2 promoted it). The delegation
-    // system (varlegLocalEast_) is the sole control. Lantern now reads pv.gs.slurForward
-    // directly (no flag check). Menu item and persistence removed.
+    // The per-voice VAR/LEG draw is always-on (Step 2 promoted it). Lantern reads
+    // pv.gs.slurForward directly (no flag check). Menu item and persistence removed.
+    // The varlegLocalEast_ delegation that used to be "the sole control" is retired too
+    // (2026-11-30) — there is no control now: VAR/LEG read their own position always.
 
-    // VAR/LEG per-voice delegation (EAST_EXTRA_LANES §4d). false (default) = delegate to
-    // mono → the voice reads MONO's VAR/LEG position, so it mirrors mono (silent). true =
-    // Local East → the voice reads its OWN LOR slot and may diverge. Indexed [bank][lane],
-    // bank 0..14 = V2..V16, lane 0 = VAR, 1 = LEG. Zero-init = all-delegate = follow mono,
-    // which is also the correct fallback when East is absent (nothing sets Local East).
-    // Pushed each cycle by MonsoonExpanderManager from the East delegation params.
-    std::array<std::array<bool, 2>, kVoiceSlots> varlegLocalEast_ = {};
-    // TIGHTEN (CC_PROMPT_STRONG_TYPES): VoiceSlot-only. (lane stays int: 0=VAR/1=LEG is
-    // the 2-wide varleg axis, NOT a PL_ LaneId.)
-    void setVarlegLocalEast(VoiceSlot bank, int lane, bool localEast) {
-        if (bank.v >= 0 && bank.v < kVoiceSlots && lane >= 0 && lane < 2) varlegLocalEast_[bank.v][lane] = localEast;
-    }
-    // VAR = lane 0, LEG = lane 1.
-    bool varlegDelegated(VoiceSlot bank, int lane) const {
-        return !(bank.v >= 0 && bank.v < kVoiceSlots && lane >= 0 && lane < 2 && varlegLocalEast_[bank.v][lane]);
-    }
+    // (VARLEG POSITION DELEGATION DELETED 2026-11-30 — Rodney: "var and legato should not
+    // be getting special treatment".) The per-(voice,lane) flag, its setter and its
+    // delegated-predicate are gone. They answered a question NO OTHER LANE HAD: whose PLAYHEAD
+    // does this lane read — this voice's, or V1's. polyLaneStep(lane, voice) handles all
+    // seven lanes with no such check, always reading the voice's own window on its own tick;
+    // VAR and LEG additionally had getVariationStepForVoice / getLegatoStepForVoice, which
+    // consulted the flag and by default returned V1's position, and the gate code used THAT
+    // path. Two read paths for two lanes, one for the other five, and the privileged one was
+    // the live one. VAR/LEG now go through polyLaneStep like everything else.
+    //
+    // This is NOT the same question as SandsTopology::timeOwner, which answers whose authored
+    // L/O/R defines a window (a PANEL). Ownership still governs the VALUES, so a VAR lane
+    // delegated to Macro still uses Macro's L/O/R — it just reads its own position in that
+    // window now, exactly as a delegated MELODY lane always has.
 
-    // Per-voice VARIATION step — mono's getStrandIdx transform, driven by THIS voice's LOR window.
-    // Delegated voices (default) return mono's variation step, so they mirror mono.
-    int getVariationStepForVoice(VoiceSlot bank) const;
-
-    // Per-voice LEGATO step — same, for Rule 2's per-voice slur roll. Delegated voices (default)
-    // return mono's legato step. Present now (Step 1) so Rule 2 consumes it without re-plumbing.
-    int getLegatoStepForVoice(VoiceSlot bank) const;
+    // (getVariationStepForVoice / getLegatoStepForVoice DELETED 2026-11-30.) They were the
+    // VAR/LEG-only second read path. Their non-delegated bodies were identical to
+    // polyLaneStep(lane, voice): same effectiveLaneLor feed, same laneTickV_ tick (that is
+    // what polyLaneTick resolves to), and the `& (kMaskRing - 1)` fold polyLaneStep applies
+    // is a no-op because getStrandIdx already returns `% kMaskRing`. So the call sites now
+    // use polyLaneStep(LaneId{PL_VARIATION}, v) and polyLaneStep(LaneId{PL_LEGATO}, v) —
+    // the same accessor every other lane uses.
 
     // This voice's note-length index, CLAMPED so its hold can never exceed mono's.
     // DOTTED BUILD: the table is no longer index-monotone — the clamp (lengthCeiling /
@@ -1390,19 +1449,42 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // ONE read point per store for the derive/holder-path lane LOR + dir; each
     // returns EXACTLY what the raw reads return today (same stores, same clamps,
     // same fallbacks). The existing delegation stays WITH ITS CALLERS
-    // (varlegDelegated's early returns, the mono-slot special forms — the D6
+    // (the retired varlegDelegated early returns, the mono-slot special forms — the D6
     // SWEEP boundary) — this is the READ unification only, so C1's latch inside
     // these catches every derive read by construction. Direction rides the same
     // accessors (C3's benefit).
     // The MONO form (V1 = slot 0): the STRAND store row + the mono lane dir.
     // (C1b Stage B) the L/O/R = the BASE row (live) + the committed lane CV delta
     // (slot 0's rows — the unified store).
+    // (PHRASE FRAME SLIDE 2026-11-29c) in Cycle:Phrase the transport offset slides the LANES'
+    // windows too, so voice and lanes stay one frame: the lane's rotation cell travels with the
+    // slide, the rotation-sync law holds (lane ON its rotation cell when the voice is on its
+    // rotation), and the playhead spacing stays (R_lane - R_voice), transport-independent.
+    // COMPOSED (added to the authored O, ring-wrapped), never overriding - per-lane offsets stay
+    // "placement within the frame" and the whole arrangement slides as a unit (the pre-UAS
+    // picture: the offset slid everything). Applied in the effective resolvers only: the raw
+    // strand accessors and the Live variants stay AUTHORED (editors read-modify-write those).
+    // v1 governor: the GLOBAL macro Phrase flag (the product default; Monsoon.cpp opts in at
+    // construction). A per-voice refinement (follow voicePhraseEffective_ of the driving voice,
+    // for localEast rows opted back to Custom) is a noted follow-up, not built yet.
+    // (PER-VOICE 2026-11-29e - Rodney: "macro and east can follow different modes") the slide
+    // follows the OWNING VOICE's mode, not the global Macro one. A lane hangs off its voice's
+    // frame, so the voice's mode decides its anchoring; lane LOR ownership (Macro row vs the
+    // voice's own store) decides the window VALUES and nothing else. Keyed on the Macro mode
+    // this was wrong both ways: an East-owned voice in Phrase under a Custom Macro got no
+    // slide, and a voice in Custom under a Phrase Macro got a slide it should not have.
+    int laneFrameSlide(int voice) const {
+        if (voiceCycleModeEffective_(voice) != redDot::cycle::CycleMode::Phrase) return 0;
+        int m = cachedOffset % kMaskRing; if (m < 0) m += kMaskRing;
+        return m;
+    }
     void effectiveMonoLaneLor(int strand, int& L, int& O, int& R, LaneDir& d) const {
         const int s = strandClamp(strand);
         L = lor(s, LOR_LEN) + laneLorCv_[0][s][LOR_LEN];
         O = lor(s, LOR_OFF) + laneLorCv_[0][s][LOR_OFF];
         R = lor(s, LOR_ROT) + laneLorCv_[0][s][LOR_ROT];
         lorRowClamp_(L, O, R);
+        O = (O + laneFrameSlide(dotModular::kMonoVoiceSlot.v)) & (kMaskRing - 1);   // Phrase: the frame slide
         d = (strand >= 0 && strand < dotModular::NUM_STRANDS) ? laneDir_[strand] : LaneDir::Forward;
     }
     void effectiveMonoLaneLorLive(int strand, int& L, int& O, int& R, LaneDir& d) const {
@@ -1423,6 +1505,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         O = polyLOR(bank, LaneId{el}, LOR_OFF) + laneLorCv_[vv][el][LOR_OFF];
         R = polyLOR(bank, LaneId{el}, LOR_ROT) + laneLorCv_[vv][el][LOR_ROT];
         lorRowClamp_(L, O, R);
+        O = (O + laneFrameSlide(bank.v)) & (kMaskRing - 1);   // Phrase: the frame slide
         d = (bank.v >= 0 && bank.v < kVoiceSlots && el >= 0 && el < dotModular::NUM_STRANDS)
             ? laneDirV_[bank.v][el] : LaneDir::Forward;
     }
@@ -1448,6 +1531,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         O = polyLOR(bank, LaneId{el}, LOR_OFF) + laneLorCvPend_[vv][el][LOR_OFF];
         R = polyLOR(bank, LaneId{el}, LOR_ROT) + laneLorCvPend_[vv][el][LOR_ROT];
         lorRowClamp_(L, O, R);
+        O = (O + laneFrameSlide(bank.v)) & (kMaskRing - 1);   // preview rides the same frame
         d = (bank.v >= 0 && bank.v < kVoiceSlots && el >= 0 && el < dotModular::NUM_STRANDS)
             ? laneDirV_[bank.v][el] : LaneDir::Forward;
     }
@@ -1457,6 +1541,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         O = lor(s, LOR_OFF) + laneLorCvPend_[0][s][LOR_OFF];
         R = lor(s, LOR_ROT) + laneLorCvPend_[0][s][LOR_ROT];
         lorRowClamp_(L, O, R);
+        O = (O + laneFrameSlide(dotModular::kMonoVoiceSlot.v)) & (kMaskRing - 1);   // preview rides the same frame
         d = (strand >= 0 && strand < dotModular::NUM_STRANDS) ? laneDir_[strand] : LaneDir::Forward;
     }
     void effectiveVoicePreview(int v, int& L, int& O, int& R, LaneDir& d) const {
@@ -1545,14 +1630,14 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     int& strandOffRef(int strand) { return lorRef(strand, LOR_OFF); }
     int& strandRotRef(int strand) { return lorRef(strand, LOR_ROT); }
 
-    // ── Strand-write ledger (debug-only assert; behaviour-inert in release) ──────
+    // ── Strand-write ledger (logs only — no assert, and it ships; see WriteLedger above) ──
     // strandWriter[strand] = the role that wrote this strand this block. Reset at the
     // top of each process block via beginStrandWriteBlock(). setStrand() records the
     // writer and, in debug, asserts no second role writes the same strand in one block.
     // Strand index domain is dotModular::STRAND_* (0..5). NONE means "not yet written".
     std::array<StrandWriter, dotModular::NUM_STRANDS> strandWriter = { StrandWriter::NONE };   // 7 strands incl QMIX
 
-    // Generalised single-writer detector for non-strand shared fields (debug-only). Reset with the
+    // Generalised single-writer detector for non-strand shared fields (ships; logs only). Reset with the
     // strand ledger at the top of each process block.
     WriteLedger writeLedger;
 
@@ -1770,15 +1855,15 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             // exact legacy quantiserCV[vi]); byte-identical when caMelodySrc is identity.
             const int srcVi = pe.caInputCvSrcRow(vi);
             const int rvi = (srcVi < 0) ? 0 : (srcVi >= kVoiceSlots ? kVoiceSlots - 1 : srcVi);
-            float v = quantize(quantiserCV[rvi]);
-            float frac = v - std::floor(v);
+            // Structured quantise: the chosen degree comes back directly (no round(frac*12)
+            // round-trip — the latent micro-tuning mismatch), and stays consistent with volts.
+            const QuantPick q = quantizeResolve(quantiserCV[rvi]);
             // markSemi correctness (QMIX_LANE_PARITY §"one correctness rule"): the QUANTISED branch
             // names its degree in outSem, and the generated branch does so via genPitchLive — so the
             // caller's triggerNote/continueNote marks lastSemitone from WHICHEVER value the mux
             // picked. "What we picked" and "what CA/Lantern see" never drift.
-            outSem = pe.tuning.isDefault12TET ? (int(std::round(frac * 12.f)) % 12)
-                                              : pe.tuning.nearestDegree(frac);
-            return v;
+            outSem = q.semitone;
+            return q.volts;
         }
         if (quantiserPitchSource && (forceGenerated != octForceGenerated)) {
             // THE QMIX_OCTAVE MIXED ROWS — one axis generated, one external (see the truth
@@ -1787,21 +1872,28 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             const int vi = (voiceIdx.v < 0) ? 0 : (voiceIdx.v >= kVoiceSlots ? kVoiceSlots - 1 : voiceIdx.v);
             const int srcVi = pe.caInputCvSrcRow(vi);
             const int rvi = (srcVi < 0) ? 0 : (srcVi >= kVoiceSlots ? kVoiceSlots - 1 : srcVi);
-            const float vExt = quantize(quantiserCV[rvi]);
+            const QuantPick q = quantizeResolve(quantiserCV[rvi]);
             const PatternEngine::PitchSplit split = pe.genPitchSplit(input, r_semi, r_oct);
             if (forceGenerated) {
-                // Generated DEGREE rides the external CV's octave (floor = the whole-volt
-                // position the external pitch sits in). Failed pick -> genPitchLive's 0.f.
+                // Generated DEGREE rides the external note's OCTAVE. Octave-wrap ruling
+                // (2026-11-28): use the UNFOLDED octave (q.octave - q.wrapDelta) so an input
+                // just below the range bottom contributes the octave it actually pointed at,
+                // not the register the in-range fold parked the quantised note in; the final
+                // clamp catches true out-of-range. Mid-range wrapDelta = 0 → byte-identical.
+                // Failed pick -> 0.f.
                 if (!split.picked) { outSem = 0; return 0.f; }
                 outSem = split.sem;
-                return pe_clamp(std::floor(vExt) + split.degTerm, -5.f, 5.f);
+                return pe_clamp((float)(q.octave - q.wrapDelta) + split.degTerm, -5.f, 5.f);
             }
-            // External DEGREE rides the generated OCTAVE — the musical case. outSem from the
-            // external fraction (the both-external row's expression verbatim).
-            const float frac = vExt - std::floor(vExt);
-            outSem = pe.tuning.isDefault12TET ? (int(std::round(frac * 12.f)) % 12)
-                                              : pe.tuning.nearestDegree(frac);
-            return pe_clamp((split.octTerm + split.shiftTerm) + frac, -5.f, 5.f);
+            // External DEGREE rides the generated OCTAVE — the musical case. The external
+            // degree's within-octave position is volts - octave (= degreeVolts(q.semitone)),
+            // and its degree is q.semitone directly (no round-trip). Octave-wrap ruling
+            // (2026-11-28): subtract the fold so "just below the bottom C" sounds as the B
+            // just BELOW the generated register (frac - 1 = -0.083) rather than the B near
+            // its top — the memo moves the register by ±1 only when the wrap warranted it.
+            const float frac = q.volts - (float)q.octave;
+            outSem = q.semitone;
+            return pe_clamp((split.octTerm + split.shiftTerm) + (frac - (float)q.wrapDelta), -5.f, 5.f);
         }
         return pe.genPitchLive(outSem, input, r_semi, r_oct);
     }
@@ -1809,6 +1901,22 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     void reset();
     bool isStepInWindow(int idx) const;
     void setWindow(int length, int offset);
+    // CC_PROMPT_UAS_CYCLE_PHRASE_MODE — the per-row cycle-mode API (phrase=true -> Phrase/locked,
+    // false -> Custom/authored). voiceCyclePhrase reads through the Macro delegation.
+    // THE MODE API (three-way). The bool forms are kept so existing callers and saved
+    // patches keep working: true -> Phrase, false -> Custom. They cannot express Follow,
+    // so new callers should use the mode forms.
+    using CycleMode = redDot::cycle::CycleMode;
+    void setMacroCycleMode(CycleMode m)          { macroCycleMode_ = m; }
+    CycleMode macroCycleMode() const             { return macroCycleMode_; }
+    void setVoiceCycleMode(int v, CycleMode m)   { if (v >= 0 && v < kVoiceSlots) voiceCycleMode_[v] = m; }
+    CycleMode voiceCycleModeRaw(int v) const     { return (v >= 0 && v < kVoiceSlots) ? voiceCycleMode_[v] : CycleMode::Follow; }
+    CycleMode voiceCycleMode(int v) const        { return voiceCycleModeEffective_(v); }   // delegated read
+    void setMacroCyclePhrase(bool phrase)        { macroCycleMode_ = phrase ? CycleMode::Phrase : CycleMode::Custom; }
+    bool macroCyclePhrase() const                { return macroCycleMode_ == CycleMode::Phrase; }
+    void setVoiceCyclePhrase(int v, bool phrase) { if (v >= 0 && v < kVoiceSlots) voiceCycleMode_[v] = phrase ? CycleMode::Phrase : CycleMode::Custom; }
+    bool voiceCyclePhrase(int v) const           { return voicePhraseEffective_(v); }   // delegated read
+    bool voiceCyclePhraseRaw(int v) const        { return voiceCycleModeRaw(v) == CycleMode::Phrase; }   // the row's own flag (persistence)
     // voiceMotion (PER-VOICE STEP-ADVANCE Stage 2, optional): the per-voice motion for
     // the per-voice prev pairs (exact walk-sign cues when voices diverged); nullptr =
     // uniform dir (every pre-existing caller). Positions are pure functions of the
@@ -1875,7 +1983,10 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     void updateWindow(float lenParam, float lenCv, bool lenPatched, float offParam, float offCv, bool offPatched);
     int computeNoteLengthIdx(int requestedIdx, int ppqnMask) const;
     int getNoteLenIdx(float baseNoteParam, const PatternInput& input, float r);
-    void rebuildScaleCache(const float weights[], int n);
+    // members[i] = is degree i in the governing scale set (membership is SCALE, weight is LOUDNESS).
+    // nullptr = all n. Used for the no-preference fallback: all weights down ⇒ uniform over members,
+    // so the quantiser snaps to the nearest note of the selected scale (fallback-ladder ruling).
+    void rebuildScaleCache(const float weights[], int n, const bool members[] = nullptr);
     // Degree name of a quantized pitch (Mode C/D flash LEDs). 12-TET default → legacy round(*12)%12;
     // custom tuning → nearest table degree. See the .cpp.
     int degreeOf(float pitchV) const;
@@ -2191,6 +2302,16 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // (executeModeC/D removed — MODE_COLLAPSE_6_TO_3: dead code; the controller routes C→A, D→B,
     //  and the quantiser is now the q-mix axis engaged per-step in the dispatch, not an engine mode.)
     float quantize(float vIn);
+    // The structured quantiser result (QUANTISER_WEIGHTED_PARTITION.md): the chosen degree,
+    // the octave the note landed in (wrap folded in), and the full voltage. The three qmix
+    // voicePitch rows read the component they need from this instead of re-deriving the
+    // degree via round(frac*12) and the octave via floor() — which removes the latent
+    // micro-tuning rounding mismatch and keeps the degree/octave/volts mutually consistent.
+    // wrapDelta: the octave fold the in-range remap applied (QuantResult::wrapDelta — 0 mid-range,
+    // +1 below-range winner folded up, -1 above-range folded down). Mixed rows apply its inverse so
+    // the unfolded intent survives the fold; the both-external row uses volts as-is (must stay in the pitch window [-4,+5]).
+    struct QuantPick { int semitone = 0; int octave = 0; float volts = 0.f; int wrapDelta = 0; };
+    QuantPick quantizeResolve(float vIn);
 
     // (CC_PROMPT_POLY_LEGATO_QUANTISER) THE ONE POLY PITCH-DRAW LAW: the onset
     // path AND the slide / re-articulate / mid-hold sites all draw through this,

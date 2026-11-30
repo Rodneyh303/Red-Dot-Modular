@@ -3,9 +3,30 @@
 // SandsTopology — the single authority for Sands ownership / lock / editable /
 // write-guard decisions. See docs/design/SANDS_TOPOLOGY_RESOLVER_PLAN.md.
 //
-// STATUS: STEP 2 SKELETON. Built + (debug) cross-checked against the existing
-// predicates, but NOT YET CONSUMED anywhere. Behaviour-inert. Migration of the
-// scattered predicates onto this happens in later steps (3+), one site at a time.
+// STATUS (corrected 2026-11-30): CONSUMED. This is the live authority, read at 13
+// sites across Monsoon.hpp, both Sands visuals, SandsModifierResolver, SpreadResolver,
+// PatternEngine, MonsoonSandsManager and MonsoonExpanderManager. The previous comment
+// here still said "STEP 2 SKELETON ... NOT YET CONSUMED anywhere, behaviour-inert",
+// which was true when written and has been false for some time; it misled a session
+// into reporting the consolidation as barely started. If you change what this file is,
+// change this line with it.
+//
+// NOT ANSWERED HERE: whose TIMELINE a lane reads. The four questions below are about
+// values and editor permissions. Lane-level time ownership (varlegLocalEast_ is the one
+// existing instance) has no home in this authority yet - see the 2026-11-30 review in
+// docs/design/SANDS_TOPOLOGY_RESOLVER_PLAN.md and DELEGATION_AND_TIME.md.
+//
+// ALSO NOT ANSWERED HERE: the VOICE LANE and the MASK. owner(voice, editorLane) ranges
+// over the 7 PROBABILITY lanes only. There are three lane TYPES (addendum 2026-11-30 in
+// the plan doc): probability lanes (LOR + probability + spread + per-step values, owned
+// per (voice,lane) via eastOwns), the voice lane (LOR + direction + cycle mode, one per
+// voice, owned via the engine's voiceLorLocalEast_) and the mask (pattern + kind, one per
+// voice, owned via maskLocalEast_; it borrows timing and owns no L/O/R). Four delegation
+// stores in two homes - this one reads eastOwns from Monsoon, the other three live in the
+// engine and this authority has never seen them. Do NOT fix that by making the voice lane
+// an eighth LaneId: it has no probability, mask, spread or per-step values, so every
+// probability loop would need to skip it, which is the privileged lane again in a new
+// place. The plan's addendum sets out the tagged-lane-set direction instead.
 //
 // DESIGN DECISIONS (settled — see plan §5):
 //  1. API speaks EDITOR LANE only; all engine/PE/mono-param conversions are baked
@@ -26,7 +47,9 @@
 // touching engine poly arrays — done inside this resolver, not by callers).
 // ─────────────────────────────────────────────────────────────────────────────
 
+#include <array>
 #include <cstdint>
+#include "VoiceLaneTypes.hpp"   // Element — the 9 ownable things on a voice
 
 namespace dotModular {
 
@@ -56,8 +79,42 @@ struct SandsTopology {
         // Ownership params. EDITOR-lane indexed, 7 lanes (MEL/OCT/QMIX/REST/ACC/VAR/LEG).
         //   eastV1Owner[l]      : East's   ownerDispId(l)  > 0.5  (true = East local-owns)
         //   eastPolyOwner[v][l] : East's   ownerId(v,l)    > 0.5  (true = East local-owns; v = voiceSlot, [0]=V1 unused)
-        bool eastV1Owner[7]      = { true, true, true, true, true, true, true };
-        bool eastPolyOwner[16][7] = {};   // default false → Macro-owned until set; caller fills when East present
+        // std::array since 2026-11-30 (Rodney): these were the two bare C arrays the
+        // ARRAY_CONTAINER_AUDIT allowlist was carrying, and the only reason the new
+        // singleton rows below looked like they should match them. Every use is a plain
+        // subscript, so the change is mechanical — in.eastPolyOwner[v][l] reads the same.
+        std::array<bool, 7> eastV1Owner = { true, true, true, true, true, true, true };
+        std::array<std::array<bool, 7>, 16> eastPolyOwner = {};   // default false → Macro-owned until set; caller fills when East present
+
+        // ── The two SINGLETON elements' ownership (voice lane, mask) ───────────────
+        // The probability lanes' ownership lives in Monsoon (editor.eastOwns, 16x7).
+        // These two live in the ENGINE instead — voiceLorLocalEast_[v] and
+        // maskLocalEast_[v] — which is why this authority has never been able to answer
+        // for them: four delegation stores in TWO homes, and it only ever read one.
+        // Same polarity as eastOwns: true = East local-owns, false = delegated to Macro.
+        //   voiceLaneEastOwns[v] : engine voiceLorLocalEast_[v]   (LOR + direction + cycle mode)
+        //   maskEastOwns[v]      : engine maskLocalEast_[v]       (painted pattern + kind)
+        // Both voiceSlot-indexed (0 = V1, 1..15 = V2..V16), like eastPolyOwner's writer.
+        // Defaults mirror the engine's: false, i.e. follow Macro.
+        std::array<bool, 16> voiceLaneEastOwns = {};
+        std::array<bool, 16> maskEastOwns      = {};
+
+        // The engine→Inputs fill for the two singletons, the twin of
+        // fillOwnersFromStore. Plain data in (two 16-bool arrays, no engine type) so the
+        // rig can pin the whole matrix without constructing a SequencerEngine. The
+        // !macroPresent short-circuit matches fillOwnersFromStore exactly: with nothing
+        // to delegate TO, East owns every element and the stores go unread.
+        void fillSingletonOwners(const bool* voiceLaneLocalEast16,
+                                 const bool* maskLocalEast16,
+                                 bool eastPresent, bool macroPresent) {
+            if (!eastPresent) return;   // rows stay defaulted — the MACRO_SOLE semantics
+            for (int v = 0; v < 16; ++v) {
+                voiceLaneEastOwns[v] = !macroPresent
+                                     || (voiceLaneLocalEast16 && voiceLaneLocalEast16[v]);
+                maskEastOwns[v]      = !macroPresent
+                                     || (maskLocalEast16 && maskLocalEast16[v]);
+            }
+        }
 
         // ── fillOwners — THE one store→Inputs ownership fill (CC_PROMPT_07) ─────────
         // Root cause it kills: MonsoonSandsManager::processDNA built its topology from
@@ -146,6 +203,32 @@ struct SandsTopology {
         return Role::NONE;
     }
 
+    // ── OWNS(voice, Element) — the SAME question over all NINE ownable things ──
+    // The lane-indexed owner() above answers for the 7 probability lanes only. This one
+    // answers for every element: those 7, plus the voice lane and the mask, which are
+    // SINGLETONS per voice (one each) rather than members of a repeated set — see
+    // Element in VoiceLaneTypes.hpp for why they are not an eighth and ninth LaneId.
+    //
+    // This is the step that puts all four delegation stores behind ONE authority. Before
+    // it, probability-lane ownership came from Monsoon's eastOwns through this resolver
+    // while the voice lane and mask were read straight off the engine's own flags at the
+    // point of use, so nothing could ask "who owns this?" uniformly. The presence logic
+    // is identical for all nine: no East means Macro owns if present and nothing owns
+    // otherwise; with East, a cell is MACRO only when Macro is present AND the cell is
+    // delegated.
+    Role owner(int voice, dotModular::Element e) const {
+        if (e.isProbLane()) return owner(voice, e.lane().l);   // the existing per-lane path
+        if (voice < 0 || voice >= 16) return Role::NONE;
+        const bool eastOwnsThis = e.isVoiceLane() ? in.voiceLaneEastOwns[voice]
+                                                  : in.maskEastOwns[voice];
+        if (in.eastPresent) {
+            if (in.macroPresent && !eastOwnsThis) return Role::MACRO;
+            return Role::EAST;
+        }
+        if (in.macroPresent) return Role::MACRO;
+        return Role::NONE;
+    }
+
     // ── Derived answers (PURE functions of config + owner) ────────────────────
     // EDITABLE(panel, voice, lane): may THIS panel's editor edit this cell?
     // A panel edits a cell iff it is the owner of that cell.
@@ -172,6 +255,38 @@ struct SandsTopology {
 
     // Convenience: the single producer for a cell (for ledger role tagging).
     Role engineWriter(int voice, int editorLane) const { return owner(voice, editorLane); }
+
+    // The same three derived answers over Element. Written in terms of owner(voice,
+    // Element) exactly as the lane-indexed ones are written in terms of owner(voice,
+    // lane), so the voice lane and the mask cannot drift to a different rule.
+    bool editableOn(Role panel, int voice, dotModular::Element e) const {
+        return owner(voice, e) == panel;
+    }
+    bool lockedOn(Role panel, int voice, dotModular::Element e) const {
+        Role o = owner(voice, e);
+        if (o == Role::NONE) return false;   // no cell here → absent, not locked
+        return o != panel;
+    }
+    bool writesEngine(Role producer, int voice, dotModular::Element e) const {
+        return owner(voice, e) == producer;
+    }
+    Role engineWriter(int voice, dotModular::Element e) const { return owner(voice, e); }
+
+    // ── TIME(voice, element) — whose TIMELINE this element walks ───────────────
+    // The fifth question the plan doc's review block asks for. It is NOT the same
+    // question as owner(): a delegated probability lane uses the timing of its owner
+    // (Rodney's ruling — "lane uses timing of its owner"), but the MASK owns no L/O/R at
+    // all. The mask borrows the VOICE LANE's timing through the one abs1 window read in
+    // outputMaskPasses, so its time owner is whoever owns the voice lane, and
+    // maskEastOwns decides only its pattern and kind (ruling, 2026-11-30).
+    //
+    // varlegLocalEast_ is the remaining instance that has no home here: it delegates
+    // POSITION per (voice, lane) to the retired Mono tier. It retires onto this question
+    // by migration rather than as a special fix — not done in this commit.
+    Role timeOwner(int voice, dotModular::Element e) const {
+        if (e.borrowsTiming()) return owner(voice, dotModular::Element::voiceLane());
+        return owner(voice, e);
+    }
 };
 
 } // namespace dotModular

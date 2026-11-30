@@ -4,12 +4,18 @@
 // STEP (reading position) but rolls/reads its OWN per-voice draw (polyRandom(bank, PL_VARIATION)),
 // NOT mono's variationRandom. The old test asserted the obsolete mono-mirror (delegated → mono
 // nvIdx); this version asserts the new contract:
-//   1. delegated (default) → voice reads its OWN per-voice draw at MONO's step, clamped to mono
-//   2. identity LOR → still mono's step (doubly inert on position), own draw, clamped
-//   3a. dialed LOR but DELEGATED → mono's step (the dialed LOR is ignored), own draw, clamped
-//   3b. dialed LOR + Local East → voice uses its OWN step (per-voice tick) + own draw, diverges,
-//       but ALWAYS holds <= mono's (the clamp)
+//   1. identity LOR → mono's step (position inert at identity), own draw, clamped to mono
+//   2. same, re-asserted after an explicit identity seed
+//   3. dialed LOR → the voice uses its OWN step (per-voice tick) + own draw, diverges,
+//      but ALWAYS holds <= mono's (the clamp)
 //   4. table contract the clamp relies on: slowest -> fastest
+//
+// RE-AIMED 2026-11-30: VAR/LEG position delegation is retired — "var and legato should not be
+// getting special treatment" (Rodney). There is no delegated state any more: every voice reads
+// its OWN VAR position always, as the other five lanes always have. The old 3a pinned the
+// opposite ("a delegated voice reads MONO's step, the dialed LOR is ignored") and is DELETED
+// with the feature. Cases 1 and 2 are unchanged in substance because at IDENTITY LOR a voice's
+// own position IS mono's position, so they never discriminated the two laws.
 #include "SequencerEngine.hpp"
 #include "VoiceResolver.hpp"   // CC_PROMPT_STRONG_TYPES: VoiceSlot minting
 #include "NoteValues.hpp"
@@ -55,49 +61,48 @@ int main() {
         return (nv > e.lastStepResult.nvIdx) ? nv : e.lastStepResult.nvIdx;
     };
 
-    // ── 1. delegated (default) → voice's own draw at mono's step, clamped (NOT mono's nvIdx) ──
-    for (int step = 0; step < 64; ++step) {
-        e.laneTick_[dotModular::STRAND_VARIATION] = step;   // advance mono's VAR tick so getVariationStep() matches
-        int monoIdx = e.getStrandIdx(step, 16, 0, 0) & 0x0F;
-        e.lastStepResult.nvIdx = e.getNoteLenIdx(e.lastNoteVal_, in, e.pe.variationRandom[monoIdx]);
-        for (int v = 1; v < 16; ++v)
-            check(e.nvIdxForVoice(dotModular::VoiceResolver::slot(v + 1), in) == expectedDelegated(v, monoIdx),
-                  "delegated -> voice's own draw at mono step, clamped");
-    }
-
-    // ── 2. identity LOR (len 16, off 0, rot 0 — as reset() seeds) → still mono's step (position
-    //    inert), own draw, clamped. Same expectation as case 1. ──
-    for (int step = 0; step < 64; ++step) {
+    // RIG NOTE (2026-11-30): every voice now reads its OWN per-voice tick (laneTickV_), so the
+    // rig has to advance those too. Before the retirement these two cases advanced only mono's
+    // laneTick_, because delegation meant mono's tick was what a voice read. Leaving the
+    // per-voice ticks at 0 is exactly how this suite first failed after the change — a rig
+    // artefact, not a law. At IDENTITY LOR an advanced own-tick gives the same position as
+    // mono's, which is why these two cases never discriminated the two laws.
+    auto advanceAllVarTicks = [&](int step) {
         e.laneTick_[dotModular::STRAND_VARIATION] = step;
+        for (int sv = 0; sv < SequencerEngine::kVoiceSlots; ++sv)
+            e.laneTickV_[sv][dotModular::STRAND_VARIATION] = step;
+    };
+
+    // ── 1. identity LOR → voice's own draw at its own (== mono's) step, clamped ──
+    for (int step = 0; step < 64; ++step) {
+        advanceAllVarTicks(step);
         int monoIdx = e.getStrandIdx(step, 16, 0, 0) & 0x0F;
         e.lastStepResult.nvIdx = e.getNoteLenIdx(e.lastNoteVal_, in, e.pe.variationRandom[monoIdx]);
         for (int v = 1; v < 16; ++v)
             check(e.nvIdxForVoice(dotModular::VoiceResolver::slot(v + 1), in) == expectedDelegated(v, monoIdx),
-                  "identity LOR -> mono step, own draw, clamped");
+                  "identity LOR -> voice's own draw at its own step, clamped");
     }
 
-    // ── 3. per-voice LOR windows: delegation default, then divergence + clamp ──
+    // ── 2. identity LOR (len 16, off 0, rot 0 — as reset() seeds) → position inert, so the
+    //    voice's own step equals mono's. Own draw, clamped. Same expectation as case 1. ──
+    for (int step = 0; step < 64; ++step) {
+        advanceAllVarTicks(step);
+        int monoIdx = e.getStrandIdx(step, 16, 0, 0) & 0x0F;
+        e.lastStepResult.nvIdx = e.getNoteLenIdx(e.lastNoteVal_, in, e.pe.variationRandom[monoIdx]);
+        for (int v = 1; v < 16; ++v)
+            check(e.nvIdxForVoice(dotModular::VoiceResolver::slot(v + 1), in) == expectedDelegated(v, monoIdx),
+                  "identity LOR -> own step == mono step at identity, own draw, clamped");
+    }
+
+    // ── 3. per-voice LOR windows: a dialed LOR diverges, and the clamp still holds ──
     e.polyLORRef(dotModular::VoiceResolver::slot(2 + 1), dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_LEN) = 6;   // V3 (voiceSlot 2)
     e.polyLORRef(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_LEN) = 12;  // V4 (voiceSlot 3)
     e.polyLORRef(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_OFF) = 3;
     e.polyLORRef(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_ROT) = 2;
 
-    // 3a. DELEGATION DEFAULT (§4d): even with a dialed LOR, a delegated voice reads MONO's step
-    //     (the dialed LOR is ignored) + its own draw → same expectation as case 1. Divergence from
-    //     mono's nvIdx comes from the per-voice draw, NOT the dialed LOR.
-    for (int step = 0; step < 64; ++step) {
-        e.laneTick_[dotModular::STRAND_VARIATION] = step;
-        int monoIdx = e.getStrandIdx(step, 16, 0, 0) & 0x0F;
-        e.lastStepResult.nvIdx = e.getNoteLenIdx(e.lastNoteVal_, in, e.pe.variationRandom[monoIdx]);
-        for (int v : {2, 3})
-            check(e.nvIdxForVoice(dotModular::VoiceResolver::slot(v + 1), in) == expectedDelegated(v, monoIdx),
-                  "delegated (default) -> mono step (dialed LOR ignored), own draw, clamped");
-    }
-
-    // 3b. Flip V3/V4 VAR to Local East, THEN the dialed LOR takes effect: the voice uses its OWN
-    //     step (per-voice tick) + its own draw, and diverges. The clamp still holds.
-    e.setVarlegLocalEast(dotModular::VoiceResolver::slot(3), 0, true);   // V3 VAR: Local East (voiceSlot 2)
-    e.setVarlegLocalEast(dotModular::VoiceResolver::slot(4), 0, true);   // V4 VAR: Local East (voiceSlot 3)
+    // (The old 3a — "a delegated voice reads MONO's step, the dialed LOR is ignored" — is
+    //  deleted with the feature it pinned. So are the two setVarlegLocalEast flips that used
+    //  to turn the behaviour below ON: it is now the only behaviour.)
 
     int diverged = 0, checked = 0;
     for (int step = 0; step < 96; ++step) {
@@ -119,7 +124,7 @@ int main() {
             if (nv != e.lastStepResult.nvIdx) ++diverged;
         }
     }
-    check(diverged > 0, "non-identity LOR actually diverges (Local East)");
+    check(diverged > 0, "non-identity LOR actually diverges (no flip needed - it is the default now)");
     std::printf("  divergence: %d/%d voice-steps differ from mono\n", diverged, checked);
 
     // ── 4. table contract the clamp relies on: TRUE duration order (longest→shortest) ──

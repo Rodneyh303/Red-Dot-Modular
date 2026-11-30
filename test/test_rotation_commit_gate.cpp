@@ -1,0 +1,318 @@
+// test_rotation_commit_gate — the cycle-mode probability-lane commit fires at the
+// voice's ROTATION MOMENT: the step at which the voice READS its rotation cell
+// (read cell == O + R mod L), for every R, in both directions, at any transport
+// offset or length.
+//
+// THE RULING (Rodney, 2026-11-29c): "please wire the modulate at rotation ... better
+// than inexplicable mid-run modulation event time I visibly see now." This REPLACED the
+// window-edge law pinned by test_cycle_commit_edge (CC_FIX_CYCLE_COMMIT_WINDOW_EDGE),
+// whose own header recorded the opposite ruling from an earlier feel-test. Both tests
+// could not pass: they were the two sides of one discriminator, and the edge law
+// belonged to an EDGE-anchored lane frame. That suite was RETIRED on 2026-11-30 once
+// Rodney confirmed the rotation anchoring in Rack ("I have worked with the new way of
+// anchoring via rotation instead of via edge and confirm it is the way forward"); its
+// 28 assertions were all the edge discriminator, and section 1 below is their inverse.
+// Recover it from git history if the edge law ever needs re-reading. Under the rotation-aligned frame (anchor wnow - rho)
+// the edge commit landed (L - R) ticks after the rotation-sync moment forward and
+// (R + 1) reverse — displacements that track R AND the transport length through
+// Phrase's normRot(R, L), so the lane windows changed MID-LAP at an unpredictable
+// moment. At rotation the windows change exactly when the lanes restart their laps.
+//
+// REPRODUCE-FIRST (verified, not asserted): on the edge-law engine (the two restored
+// lines `wnow = wrapMod(walkFold(...) + R, L); return wnow == walkEdge(d, L);`) every
+// R != 0 case below FAILS — the commit cell sits on the window edge, not the rotation
+// cell. test_cycle_commit_edge is the mirror image and fails on THIS engine.
+//
+// Compile: see test/run_all.sh ("test_rotation_commit_gate").
+#include <cstdio>
+#include <set>
+#include <vector>
+#include "engines/SequencerEngine.hpp"
+#include "VoiceResolver.hpp"
+
+static int g_fail = 0;
+#define CHECK(c, m) do { if (!(c)) { std::printf("  FAIL: %s\n", (m)); ++g_fail; } } while (0)
+
+static constexpr int RING = dotModular::kMaskRing;
+
+int main() {
+    std::printf("test_rotation_commit_gate: the commit fires when the voice READS its rotation cell (not the window edge)\n");
+    char msg[256];
+
+    // ── 1. THE DISCRIMINATOR: the commit read-cell TRACKS rotation (mapped Custom
+    //       window, the rig test_cycle_commit_edge sweeps — L=8 O={0,3} R=0..7). ──
+    for (int VO : {0, 3})
+    for (int vd = 0; vd < 2; ++vd)
+    for (int R = 0; R < 8; ++R) {
+        SequencerEngine eng; eng.reset();
+        eng.updateWindow(32.f, 0.f, false, 0.f, 0.f, false);
+        eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;
+        eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = VO;
+        eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = R;
+        eng.macroVoiceLorDirRef() = vd ? SequencerEngine::LaneDir::Reverse
+                                       : SequencerEngine::LaneDir::Forward;
+        const int want = (VO + R) & (RING - 1);   // the ROTATION cell — it MUST track R
+        int got = -1;
+        for (int t = 1; t <= 64 && got < 0; ++t) {
+            eng.advancePlayhead(1, nullptr);
+            if (eng.voiceFrameEdgeLive_(0)) got = eng.voiceRead_[0];
+        }
+        std::snprintf(msg, sizeof msg, "%s O=%d R=%d: commit read-cell %d, want %d (the ROTATION cell)",
+                      vd ? "REV" : "FWD", VO, R, got, want);
+        CHECK(got == want, msg);
+    }
+
+    // ── 2. DIRECTION SYMMETRY: the reverse +1 of the edge law is GONE — forward and
+    //       reverse commit on the SAME cell for the same R. ──
+    for (int R : {0, 2, 5}) {
+        int cell[2] = { -1, -1 };
+        for (int vd = 0; vd < 2; ++vd) {
+            SequencerEngine eng; eng.reset();
+            eng.updateWindow(32.f, 0.f, false, 0.f, 0.f, false);
+            eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;
+            eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = 0;
+            eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = R;
+            eng.macroVoiceLorDirRef() = vd ? SequencerEngine::LaneDir::Reverse
+                                           : SequencerEngine::LaneDir::Forward;
+            for (int t = 1; t <= 64 && cell[vd] < 0; ++t) {
+                eng.advancePlayhead(1, nullptr);
+                if (eng.voiceFrameEdgeLive_(0)) cell[vd] = eng.voiceRead_[0];
+            }
+        }
+        std::snprintf(msg, sizeof msg, "symmetry R=%d: fwd commit cell %d != rev %d", R, cell[0], cell[1]);
+        CHECK(cell[0] == cell[1] && cell[0] >= 0, msg);
+    }
+
+    // ── 3. PHRASE MODE: zero displacement from the rotation-sync moment for every
+    //       transport length and offset (the "affected by the global transport"
+    //       complaint: the commit tick set must EQUAL the rotation-cell tick set). ──
+    for (int TL : {8, 12, 16, 32})
+    for (int off : {0, 5, 8})
+    for (int vd = 0; vd < 2; ++vd)
+    for (int authR : {1, 5, 20}) {
+        SequencerEngine eng; eng.reset();
+        eng.setMacroCyclePhrase(true);
+        eng.updateWindow((float)TL, 0.f, false, (float)off, 0.f, false);
+        eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 32;   // Phrase overrides L/O
+        eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = 0;
+        eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = authR;
+        eng.macroVoiceLorDirRef() = vd ? SequencerEngine::LaneDir::Reverse
+                                       : SequencerEngine::LaneDir::Forward;
+        int eL, eO, eR; SequencerEngine::LaneDir eD;
+        eng.effectiveVoiceLor(0, eL, eO, eR, eD);
+        const int vRot = (eO + (eR % (eL < 1 ? 1 : eL))) & (RING - 1);
+        std::set<int> commitT, rotT;
+        for (int t = 1; t <= 4 * TL; ++t) {
+            eng.advancePlayhead(1, nullptr);
+            if (eng.voiceFrameEdgeLive_(0)) commitT.insert(t);
+            if (eng.voiceRead_[0] == vRot)   rotT.insert(t);
+        }
+        std::snprintf(msg, sizeof msg,
+                      "Phrase TL=%d off=%d %s authR=%d (effR=%d): commit ticks != rotation ticks (|c|=%d |r|=%d)",
+                      TL, off, vd ? "rev" : "fwd", authR, eR, (int)commitT.size(), (int)rotT.size());
+        CHECK(!commitT.empty() && commitT == rotT, msg);
+    }
+
+    // ── 4. BOUNCE (insurance — the voice is FWD/REV by ruling): Pendulum fires ONCE
+    //       per lap; PingPong fires on ADJACENT ticks because its period repeats each
+    //       endpoint, so the voice really does read its rotation cell twice in a row.
+    //       Pinned as MEASURED so a future de-dup is a deliberate change, not a drift. ──
+    {
+        int adjacent[2] = { 0, 0 };   // [0] = Pendulum, [1] = PingPong
+        int pendCount[3] = { -1, -1, -1 };   // R-independence of the bounce cadence
+        for (int k = 0; k < 2; ++k) {
+            SequencerEngine eng; eng.reset();
+            eng.updateWindow(32.f, 0.f, false, 0.f, 0.f, false);
+            eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;
+            eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = 0;
+            eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 2;
+            eng.macroVoiceLorDirRef() = k ? SequencerEngine::LaneDir::PingPong
+                                          : SequencerEngine::LaneDir::Pendulum;
+            int prev = -9;
+            for (int t = 1; t <= 96; ++t) {
+                eng.advancePlayhead(1, nullptr);
+                if (eng.voiceFrameEdgeLive_(0)) { if (t == prev + 1) ++adjacent[k]; prev = t; }
+            }
+        }
+        std::snprintf(msg, sizeof msg, "Pendulum must NOT double-hit (got %d adjacent commits)", adjacent[0]);
+        CHECK(adjacent[0] == 0, msg);
+        std::snprintf(msg, sizeof msg, "PingPong endpoint repeat IS a double-hit (got %d adjacent commits, expected > 0)", adjacent[1]);
+        CHECK(adjacent[1] > 0, msg);
+        // R-INDEPENDENCE: the property the edge law lacked (it fired 9/12/15 times per
+        // 96 ticks at R=0/2/5 under Pendulum; the rotation law fires 9 at every R).
+        for (int i = 0; i < 3; ++i) {
+            const int R = (i == 0) ? 0 : (i == 1) ? 2 : 5;
+            SequencerEngine eng; eng.reset();
+            eng.updateWindow(32.f, 0.f, false, 0.f, 0.f, false);
+            eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;
+            eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = 0;
+            eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = R;
+            eng.macroVoiceLorDirRef() = SequencerEngine::LaneDir::Pendulum;
+            int n = 0;
+            for (int t2 = 1; t2 <= 96; ++t2) { eng.advancePlayhead(1, nullptr); if (eng.voiceFrameEdgeLive_(0)) ++n; }
+            pendCount[i] = n;
+        }
+        std::snprintf(msg, sizeof msg, "Pendulum commit count must not track R (got %d/%d/%d at R=0/2/5)",
+                      pendCount[0], pendCount[1], pendCount[2]);
+        CHECK(pendCount[0] == pendCount[1] && pendCount[1] == pendCount[2], msg);
+    }
+
+    // 5. FOLLOW reports the TRANSPORT's window (R inert), and the voice read is inert to
+    //    whatever the row has authored. One accessor, no display special case: the engine's
+    //    behaviour does not depend on these numbers for a pass-through row, which was proven
+    //    by instrumenting it both ways (18032 log lines identical apart from the reported L).
+    //    The one thing that had broken was a value-written MIRROR of the identity law in
+    //    test_global_dip_differential; it asks voiceLorIdentity now.
+    for (int authL : {32, 8, 5}) {
+        const int authO = (authL == 32) ? 0 : (authL == 8 ? 3 : 20);
+        const int authR = (authL == 32) ? 0 : (authL == 8 ? 2 : 4);
+        SequencerEngine eng; eng.reset();
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
+        eng.updateWindow(16.f, 0.f, false, 8.f, 0.f, false);     // transport 16@8
+        eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = authL;
+        eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = authO;
+        eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = authR;
+        int eL, eO, eR; SequencerEngine::LaneDir eD;
+        eng.effectiveVoiceLor(0, eL, eO, eR, eD);
+        std::snprintf(msg, sizeof msg, "Follow window is %d/%d/%d, want the transport's 16/8/0 (authored was %d/%d/%d)",
+                      eL, eO, eR, authL, authO, authR);
+        CHECK(eL == 16 && eO == 8 && eR == 0, msg);
+        std::set<int> cells;
+        for (int t = 1; t <= 48; ++t) { eng.advancePlayhead(1, nullptr); cells.insert(eng.voiceRead_[0]); }
+        bool inRange = cells.size() == 16;
+        for (int c : cells) inRange = inRange && c >= 8 && c <= 23;
+        std::snprintf(msg, sizeof msg, "Follow read is not inert to the row's values: authored %d/%d/%d read %zu cells",
+                      authL, authO, authR, cells.size());
+        CHECK(inRange, msg);
+    }
+
+    // 6. THE SLIDE FOLLOWS THE OWNING VOICE, not the global Macro row (Rodney: "macro and
+    //    east can follow different modes"). A lane hangs off its voice's frame, so the voice's
+    //    mode decides whether its window slides with the transport offset. Keyed on the Macro
+    //    mode this was wrong in BOTH directions, which is what this pins.
+    {
+        const int STRAND = dotModular::STRAND_RHYTHM;
+        // (a) Macro in Custom, the MONO voice East-owned and in Phrase -> the slide applies.
+        {
+            SequencerEngine eng; eng.reset();
+            eng.setMacroCycleMode(SequencerEngine::CycleMode::Custom);
+            eng.setVoiceLorLocalEast(dotModular::kMonoVoiceSlot, true);
+            eng.setVoiceCycleMode(dotModular::kMonoVoiceSlot.v, SequencerEngine::CycleMode::Phrase);
+            eng.updateWindow(16.f, 0.f, false, 8.f, 0.f, false);
+            eng.lorRef(STRAND, SequencerEngine::LOR_LEN) = 8;
+            eng.lorRef(STRAND, SequencerEngine::LOR_OFF) = 2;
+            eng.lorRef(STRAND, SequencerEngine::LOR_ROT) = 0;
+            int l, o, r; SequencerEngine::LaneDir d;
+            eng.effectiveMonoLaneLor(STRAND, l, o, r, d);
+            std::snprintf(msg, sizeof msg, "voice Phrase under a Custom Macro: lane O is %d, want 2+8=10 (the slide must apply)", o);
+            CHECK(o == 10, msg);
+        }
+        // (b) Macro in Phrase, the MONO voice East-owned and in Custom -> no slide.
+        {
+            SequencerEngine eng; eng.reset();
+            eng.setMacroCycleMode(SequencerEngine::CycleMode::Phrase);
+            eng.setVoiceLorLocalEast(dotModular::kMonoVoiceSlot, true);
+            eng.setVoiceCycleMode(dotModular::kMonoVoiceSlot.v, SequencerEngine::CycleMode::Custom);
+            eng.updateWindow(16.f, 0.f, false, 8.f, 0.f, false);
+            eng.lorRef(STRAND, SequencerEngine::LOR_LEN) = 8;
+            eng.lorRef(STRAND, SequencerEngine::LOR_OFF) = 2;
+            eng.lorRef(STRAND, SequencerEngine::LOR_ROT) = 0;
+            int l, o, r; SequencerEngine::LaneDir d;
+            eng.effectiveMonoLaneLor(STRAND, l, o, r, d);
+            std::snprintf(msg, sizeof msg, "voice Custom under a Phrase Macro: lane O is %d, want the authored 2 (no slide)", o);
+            CHECK(o == 2, msg);
+        }
+    }
+
+    // 7. MODE DELEGATION (Rodney's ruling 2026-11-29e): "we need to be able to drive Macro
+    //    with its own choices and east with its own choices for the modes as we can for LOR
+    //    and spread and warp ... mode should delegate with LOR ... macro should mean
+    //    everything macro including macros own mode choice - which for macro is common to
+    //    all voices." So: the mode rides voiceLorLocalEast_, exactly as the LOR row does;
+    //    setting Macro's mode never writes a voice's own; a delegated voice follows Macro and
+    //    an East-owned voice does not. (The Macro base-mode MENU used to write every voice's
+    //    mode, destroying the East choices - that was the bug. The menu is Rack-only, so what
+    //    is pinned here is the delegation law the menu now relies on.)
+    {
+        SequencerEngine eng; eng.reset();
+        const int VD = 2, VE = 3;                       // VD delegates, VE owns its row
+        eng.setVoiceLorLocalEast(dotModular::VoiceResolver::slot(VD + 1), false);
+        eng.setVoiceLorLocalEast(dotModular::VoiceResolver::slot(VE + 1), true);
+        // both voices privately choose Custom
+        eng.setVoiceCycleMode(VD, SequencerEngine::CycleMode::Custom);
+        eng.setVoiceCycleMode(VE, SequencerEngine::CycleMode::Custom);
+        // Macro moves to Phrase. It must NOT touch either voice's stored choice.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Phrase);
+        std::snprintf(msg, sizeof msg, "Macro's mode overwrote the delegated voice's stored mode");
+        CHECK(eng.voiceCycleModeRaw(VD) == SequencerEngine::CycleMode::Custom, msg);
+        std::snprintf(msg, sizeof msg, "Macro's mode overwrote the East-owned voice's stored mode");
+        CHECK(eng.voiceCycleModeRaw(VE) == SequencerEngine::CycleMode::Custom, msg);
+        // the EFFECTIVE mode delegates with the LOR row
+        std::snprintf(msg, sizeof msg, "the delegated voice does not follow Macro's mode");
+        CHECK(eng.voiceCycleMode(VD) == SequencerEngine::CycleMode::Phrase, msg);
+        std::snprintf(msg, sizeof msg, "the East-owned voice was dragged to Macro's mode");
+        CHECK(eng.voiceCycleMode(VE) == SequencerEngine::CycleMode::Custom, msg);
+        // Macro in Drift reaches the delegated voice and not the owning one
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        std::snprintf(msg, sizeof msg, "the delegated voice does not follow Macro into Drift");
+        CHECK(eng.voiceCycleMode(VD) == SequencerEngine::CycleMode::Follow, msg);
+        std::snprintf(msg, sizeof msg, "the East-owned voice was dragged into Drift");
+        CHECK(eng.voiceCycleMode(VE) == SequencerEngine::CycleMode::Custom, msg);
+    }
+
+    // 8. DRIFT IGNORES THE VOICE LANE ENTIRELY (Rodney 2026-11-29f: "Drift (Follow) should
+    //    behave the same in forward and reverse mode, only sync at reset"). All four
+    //    directions and any authored L/O/R give the SAME lane stream and the SAME voice
+    //    reads. Before the fix, voiceLorIdentity required Forward, so the other three
+    //    directions fell through to the frame path and re-anchored every lap.
+    {
+        const int STRAND = dotModular::STRAND_RHYTHM;
+        const SequencerEngine::LaneDir DIRS[4] = {
+            SequencerEngine::LaneDir::Forward,  SequencerEngine::LaneDir::Reverse,
+            SequencerEngine::LaneDir::Pendulum, SequencerEngine::LaneDir::PingPong };
+        const char* DN4[4] = { "Forward", "Reverse", "Pendulum", "PingPong" };
+        const int rows[2][3] = { {32, 0, 0}, {5, 20, 4} };   // identity-looking, and garbage
+        std::vector<int> refLane, refRead;
+        for (int di = 0; di < 4; ++di)
+        for (int ri = 0; ri < 2; ++ri) {
+            SequencerEngine eng; eng.reset();
+            eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+            for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+                eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
+            eng.updateWindow(16.f, 0.f, false, 0.f, 0.f, false);
+            eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = rows[ri][0];
+            eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = rows[ri][1];
+            eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = rows[ri][2];
+            eng.macroVoiceLorDirRef() = DIRS[di];
+            eng.lorRef(STRAND, SequencerEngine::LOR_LEN) = 7;
+            eng.lorRef(STRAND, SequencerEngine::LOR_OFF) = 0;
+            eng.lorRef(STRAND, SequencerEngine::LOR_ROT) = 0;
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d is not an identity row",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
+            CHECK(eng.voiceLorIdentity(0), msg);
+            std::vector<int> lane, read;
+            bool freeRun = true;
+            for (int t = 1; t <= 48; ++t) {
+                eng.advancePlayhead(1, nullptr);
+                lane.push_back(eng.laneTick_[STRAND]);
+                read.push_back(eng.voiceRead_[0]);
+                freeRun = freeRun && (eng.laneTick_[STRAND] == (t - 1) % 7);
+            }
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: the len-7 lane did not free-run",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
+            CHECK(freeRun, msg);
+            if (refLane.empty()) { refLane = lane; refRead = read; }
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: lane stream differs from Forward's",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
+            CHECK(lane == refLane, msg);
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: voice reads differ from Forward's",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
+            CHECK(read == refRead, msg);
+        }
+    }
+
+    std::printf(g_fail ? "RESULT: %d FAILURE(S)\n" : "RESULT: PASS\n", g_fail);
+    return g_fail ? 1 : 0;
+}

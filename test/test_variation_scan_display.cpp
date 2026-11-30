@@ -101,7 +101,7 @@ int main() {
         e.polyLORRef(bank, dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_LEN) = 6;
         e.polyLORRef(bank, dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_OFF) = 4;
         e.polyLORRef(bank, dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_ROT) = 2;
-        e.setVarlegLocalEast(bank, 0, true);   // VAR: Local East — the dialed window now applies
+        // (setVarlegLocalEast retired 2026-11-30 — the dialed window applies unconditionally now.)
         e.refreshLaneLatchesForVoice(bank.v);   // (C1) accept at the voice's frame edge
         bool ok = true;
         for (int tick = -3; tick < 40; ++tick) {
@@ -110,9 +110,9 @@ int main() {
                 int idx = e.stepAdvanceStrandIdx(bank, delta);
                 ok = ok && inWindow(idx, 4, 6, RING);
             }
-            ok = ok && (e.stepAdvanceStrandIdx(bank, 0) == e.getVariationStepForVoice(bank));
+            ok = ok && (e.stepAdvanceStrandIdx(bank, 0) == e.polyLaneStep(dotModular::LaneId{SequencerEngine::PL_VARIATION}, bank));
         }
-        check(ok, "E3: per-voice Local East (L6 O4 R2) — scan draw in [4,10); delta 0 == voice's own playhead");
+        check(ok, "E3: per-voice VAR window (L6 O4 R2) — scan draw in [4,10); delta 0 == voice's own playhead");
     }
 
     // ── S1-S3: the RESTORATION structural pins (the before/after oracle) ───────────

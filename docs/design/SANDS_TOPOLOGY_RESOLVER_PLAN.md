@@ -1,6 +1,187 @@
 # Sands Topology Resolver — consolidation plan
 
-Status: **plan, decisions settled (section 5), not actioned.** Step 1 (the single-writer
+> ## REVIEW 2026-11-30 — read this before the body below
+>
+> **The status line below is wrong, and so is the STATUS header in `SandsTopology.hpp`.** The
+> migration largely happened. `SandsTopology` is consumed in ten files — `Monsoon.hpp`, both
+> visuals, `SandsModifierResolver`, `SpreadResolver`, `PatternEngine`, `MonsoonSandsManager`,
+> `MonsoonExpanderManager` — with 13 call sites across `owner()`, `editableOn()`, `lockedOn()`
+> and `writesEngine()`. The file's own header still says "STEP 2 SKELETON … NOT YET CONSUMED
+> anywhere. Behaviour-inert." That comment misled this session into reporting the consolidation
+> as two steps of six. It has been corrected in the header; this note records why the doc
+> cannot be trusted as a status source.
+>
+> **What is stale in the body.** Mono is gone (`SANDS CONSOLIDATION Step 7: MONO removed`), so
+> `Role` is `{NONE, EAST, MACRO}` not four, and `Config` is 4 not 8 — the `MONO`,
+> `MONO_PLUS_MACRO`, Mono+East and 3-way entries in §2b no longer exist. §2a's `monoVisual`
+> pointer and `Mono::ownerDispId` inputs are gone with the module. Most of §1's survey table
+> describes predicates that have since been migrated or deleted. The step numbering in §4 is
+> also not the numbering the code uses: the source carries `SANDS CONSOLIDATION Step 1…7`
+> markers, a different series from this document's steps 1–6.
+>
+> **What is MISSING, and why it matters now.** The four questions this document names — OWNS,
+> EDITABLE, LOCKED, WRITES_ENGINE — are all about *values and editor permissions*. None of them
+> asks **whose timeline a lane reads**. That gap is the reason `varlegLocalEast_` survived every
+> consolidation pass: it is not an answer to any of the four questions, so migrating sites onto
+> topology was never going to touch it. You cannot catch what you have not named. Three things
+> follow, and the delegation model in `DELEGATION_AND_TIME.md` §3 needs the first two:
+>
+> 1. **A fifth question — `TIME(voice, lane) → Role`.** Whose frame does this lane walk? Once
+>    named, `varlegLocalEast_` is an obvious instance of it (per (voice, lane), delegating
+>    position, target mono) rather than an oddity, and it retires by migration like everything
+>    else rather than as a special fix.
+>    **CORRECTION 2026-11-30: the second half of that is wrong.** `TIME` was built
+>    (`SandsTopology::timeOwner`) and `varlegLocalEast_` is NOT an instance of it. See the
+>    second addendum below.
+> 2. **The voice lane as an ownable element.** `owner(voice, editorLane)` addresses probability
+>    lanes only. Per the 2026-11-30 rulings there are eight ownable elements per voice — the
+>    voice lane plus seven probability lanes — and the voice lane's owner decides that voice's
+>    frame and base mode. Topology should answer for it, by a sentinel lane index or a separate
+>    `voiceLaneOwner(voice)`.
+> 3. **The base mode should derive from topology**, not be read from `voiceLorLocalEast_` at the
+>    point of use, which is what it does today in `voiceCycleModeEffective_`.
+>
+> Section 5's settled decisions still look sound; none of them assumed Mono. The body below is
+> kept for the survey and the reasoning, not as a description of current state.
+
+---
+
+## ADDENDUM 2026-11-30 (b) — `varlegLocalEast_` is a SIXTH question, not an instance of the fifth
+
+`TIME(voice, element)` now exists as `SandsTopology::timeOwner`. The review block above
+predicted `varlegLocalEast_` would then retire onto it by migration. That prediction is wrong,
+and the reason matters for what gets built next.
+
+**The two ask different things, with different answers.**
+
+| Question | Asks | Answers with |
+|---|---|---|
+| `timeOwner(voice, element)` | whose authored L/O/R defines this element's window | a **panel** — `EAST` / `MACRO` / `NONE` |
+| `varlegLocalEast_[v][lane]` | whose playhead this lane reads | a **voice** — this one, or V1 |
+
+They are independent axes and they compose. A voice's VARIATION lane can read its own position
+while its L/O/R comes from Macro by delegation. Forcing one onto the other would collapse two
+facts into one and lose a reachable configuration.
+
+So the full set is six questions, not five: OWNS, EDITABLE, LOCKED, WRITES_ENGINE,
+TIME(voice, element) → Role, and **POSITION(voice, element) → VoiceSlot**.
+
+**VAR and LEG are the only lanes that have the sixth.** `polyLaneStep(lane, voice)` handles all
+seven lanes uniformly — "all 7 lanes are handled", per its own comment — with no delegation
+check at all: it always reads the voice's own window on the voice's own tick. VAR and LEG also
+have a *second* read path, `getVariationStepForVoice` / `getLegatoStepForVoice`, which consults
+`varlegLocalEast_` and by default returns V1's position instead. The gate code uses that second
+path, not `polyLaneStep`.
+
+That is the privileged-lane residue in its exact form: two read paths for two lanes, one read
+path for the other five, and the privileged path is the one in use.
+
+**Retiring it is therefore a decision, not a migration.** Either POSITION becomes a real sixth
+question over all nine elements (uniform, but more machinery for a choice only two lanes expose),
+or `varlegLocalEast_` is deleted and VAR/LEG read their own position through the uniform
+`polyLaneStep` path like the other five. The second changes behaviour on existing patches,
+because the default today is delegate — a V2..V16 VAR/LEG lane currently mirrors V1 unless the
+East panel says otherwise. Rodney's note that the original chaos concern "was solved with
+correlation and spread" points at the second, but it needs a feel-test either way.
+
+---
+
+## ADDENDUM 2026-11-30 — why the unification passes missed the voice lane, and the three lane types
+
+The review above says `varlegLocalEast_` survived because nothing asked whose timeline a lane
+reads. That is true but incomplete. Rodney's question was sharper: `LaneMapping`,
+`VoiceLaneTypes`, `VoiceResolver` and `SandsModifierResolver` were each built to make the voice
+and lane data structures consistent and to hunt down privileged ones. All four missed the voice
+lane. Why?
+
+### The answer is the axis, not the attention
+
+Every pass ranged over the **lane axis**, and that axis is defined as exactly seven members in
+four places:
+
+| Where | Definition |
+|---|---|
+| `LaneMapping.hpp` | `EngineStrand` 0..6, `NUM_STRANDS = 7` |
+| `VoiceLaneTypes.hpp` | `LaneId` 0..6, `kLaneIdCount = 7` |
+| `VoiceLaneTypes.hpp` | `allLanes()`, with `static_assert(... == 7)` |
+| `SandsTopology.hpp` | `kPolyLanes = 7` |
+
+The voice lane is in none of them. `grep` for `STRAND_VOICE`, `LANE_VOICE` or `PL_VOICE` across
+those three headers returns nothing. A pass that enumerates lanes, asserts there are seven, and
+makes all seven uniform cannot discover an eighth thing that was never enumerated. Each pass did
+its job correctly on the set it was handed. The set was the defect.
+
+The store shapes show the same thing mechanically. A probability lane's LOR has three axes; the
+voice lane's has two:
+
+| | Store | Shape | Who decides East vs Macro | Where that lives |
+|---|---|---|---|---|
+| Probability lane | `lorStore_[slot][lane][item]` | voice × lane × item | `eastOwns[v*7+l]` → `SandsTopology::owner(v,l)` | `Monsoon.hpp`, 112 bools |
+| Voice lane | `voiceLorStore_[slot][item]` | voice × item | `voiceLorLocalEast_[v]` | the engine, 16 bools |
+| Macro voice lane | `macroVoiceLor_[item]` | item only | — | the engine |
+| Mask | `maskKind_[slot]`, `maskAnchored_[slot]`, … | voice × item | `maskLocalEast_[v]` | the engine, 16 bools |
+| VAR/LEG position | — | — | `varlegLocalEast_[v][2]` | the engine |
+
+No pass over the lane index can reach a store that has no lane index. That is the whole
+explanation, and it predicts the two further problems: four delegation stores, two different
+homes (Monsoon for probability-lane ownership, the engine for everything else), three different
+shapes. Unifying the axis is not enough on its own — the authority has to end up reading all
+four stores, or they keep drifting.
+
+### Three lane types, not two (Rodney, 2026-11-30)
+
+The mask is its own data type, even though the UI shows it with the voice lane today:
+
+- **Probability lane** — carries LOR, probability, spread, per-step values. Seven of them per
+  voice, owned per (voice, lane).
+- **Voice lane** — carries LOR, direction, cycle mode. One per voice.
+- **Mask** — carries a painted pattern and a kind. One per voice. Borrows timing; owns no L/O/R
+  of its own.
+
+The mask's stores already have the voice row's shape, not the probability lanes' — voice × item
+with a single scalar set for the Macro tier, exactly like `voiceLorStore_` plus
+`macroVoiceLor_`. So the mask was built on the voice row's shape all along. A probability lane
+has a mask only in the sense that the voice it belongs to does.
+
+### Do NOT promote the voice lane to an eighth `LaneId`
+
+It touches 85 sites across 11 files plus four `static_assert`s, and it is wrong on the merits.
+The voice lane has no probability, no mask of its own, no spread and no per-step editing. Every
+loop over `allLanes()` doing probability work would need to skip it. That recreates the
+privileged lane in a new place, one `if` at a time — the same shape as the defect being fixed.
+
+**The direction instead: make the lane set TAGGED rather than a flat 0..6.** Each member
+declares which operations it carries. Then a loop asks "do you have probability?" instead of
+testing the lane index against a list of exceptions, and the voice lane and the mask join the
+set without inheriting operations they do not have. Points 1 and 2 of the review above fall out
+of this: `TIME(voice, lane)` has a domain to range over, and the voice lane becomes ownable by
+the same mechanism as everything else rather than needing a sentinel index or its own accessor.
+
+### The mask's timing delegates with the voice lane (ruling, 2026-11-30)
+
+Settled: **the voice lane's LOR delegation governs all of the mask's timing**, and
+`maskLocalEast_` governs only the pattern and the kind.
+
+The live code already satisfied this. The mask's only read of the voice LOR is the abs1 window
+(L and O) in `outputMaskPasses`, through `effectiveVoiceLor`, which follows
+`voiceLorLocalEast_`. `MASK_CYCLE` and painted masks read no voice LOR at all. This keeps the
+earlier `CC_DIRECTIVE_MASK_AND_VOICELOR` ruling intact — the abs1 sound region *is* the voice's
+range — rather than overriding it.
+
+That the mask's entire timing tie to the voice lane is one window read also makes the mask cheap
+to own separately when the tagged set lands. There is one read to route, not a web of them.
+
+**Correction of record.** A session claim that the mask read rotation through its own delegation
+switch, giving a live split between two switches, was wrong. The comment it came from described
+a law that stopped executing when follow-R was retired on 2026-11-21: the push hard-coded
+`followR = false`, so the rotation read sat behind a compile-time false and never ran. The
+machinery was deleted on 2026-11-30 (`maskFollowR_`, `maskMacroFollowR_`, `maskAnchorR_`,
+`maskMacroAnchorR_`, `rotMaskRing`). The error was reading a comment as behaviour without
+checking whether the branch guarding it could be reached.
+
+---
+
+Status: **plan, decisions settled (section 5), PARTLY ACTIONED — see the review above.** Step 1 (the single-writer
 strand ledger) is done on branch `feature/sands-strand-write-ledger`. This document plans
 steps 2+: collapsing the scattered ownership / lock / editable / write-guard predicates
 behind one authority. The five design questions in section 5 are now decided.
