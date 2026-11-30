@@ -47,11 +47,20 @@ json_t* PersistenceManager::toJson(Monsoon* m) {
     // -> stays at the module default (Phrase); Rodney does not care about old patches, loading just
     // must not crash.
     json_object_set_new(root, "cycleMacroPhrase", json_boolean(m->engine.macroCyclePhrase()));
+    // (THREE-WAY 2026-11-29d) the MODE as an int (0 Phrase, 1 Custom, 2 Follow). The legacy
+    // bools above are still written so an older build reads this patch as Phrase/Custom.
+    json_object_set_new(root, "cycleMacroMode", json_integer((int)m->engine.macroCycleMode()));
     {
         json_t* arr = json_array();
         for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v)
             json_array_append_new(arr, json_boolean(m->engine.voiceCyclePhraseRaw(v)));
         json_object_set_new(root, "cycleVoicePhrase", arr);
+    }
+    {
+        json_t* arr = json_array();
+        for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v)
+            json_array_append_new(arr, json_integer((int)m->engine.voiceCycleModeRaw(v)));
+        json_object_set_new(root, "cycleVoiceMode", arr);
     }
     json_object_set_new(root, "noteVariationMask", json_integer(m->noteVariationMask));
     // DOTTED BUILD: the schema marker — its ABSENCE on load means a pre-dotted save,
@@ -370,6 +379,23 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
     if (auto arr = json_object_get(root, "cycleVoicePhrase")) {
         for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v)
             if (auto e = json_array_get(arr, (size_t)v)) m->engine.setVoiceCyclePhrase(v, (bool)json_boolean_value(e));
+    }
+    // (THREE-WAY 2026-11-29d) the int keys are read AFTER the legacy bools so they win when
+    // present. A patch with neither keeps the module default (Phrase, set at construction).
+    // An out-of-range value falls back to Phrase rather than crashing.
+    auto modeOf = [](int raw) {
+        switch (raw) {
+            case 1:  return SequencerEngine::CycleMode::Custom;
+            case 2:  return SequencerEngine::CycleMode::Follow;
+            default: return SequencerEngine::CycleMode::Phrase;
+        }
+    };
+    if (auto j = json_object_get(root, "cycleMacroMode"))
+        m->engine.setMacroCycleMode(modeOf((int)json_integer_value(j)));
+    if (auto arr = json_object_get(root, "cycleVoiceMode")) {
+        for (int v = 0; v < SequencerEngine::kVoiceSlots; ++v)
+            if (auto e = json_array_get(arr, (size_t)v))
+                m->engine.setVoiceCycleMode(v, modeOf((int)json_integer_value(e)));
     }
     if (auto j = json_object_get(root, "noteVariationMask")) m->noteVariationMask = (int)json_integer_value(j);
     // DOTTED BUILD — the note-value table grew 8 → 12 (dotted values interleaved at

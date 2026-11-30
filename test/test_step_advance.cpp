@@ -756,6 +756,10 @@ int main() {
         // driver is exactly clock + offset; offset-0 voices read the clock.
         SequencerEngine eng; eng.reset();
         eng.numPolyVoices = 4;
+        // (THREE-WAY 2026-11-29d) the pass-through window is the FOLLOW mode now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.advanceOffset_[2] = 5;
         eng.advancePlayhead();
         // (POSITION_HOLDER_MODEL port: the transport's +1 reads on the global walk holder
@@ -772,6 +776,9 @@ int main() {
         // (the driverTickAt fold) — still exactly k window steps.
         SequencerEngine eng2; eng2.reset();
         eng2.numPolyVoices = 4;
+        eng2.setMacroCycleMode(SequencerEngine::CycleMode::Follow);   // the pass-through mode
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng2.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng2.setWindow(7, 3);   // (holder port: the window is authored through setWindow —
                                 //  the re-author anchor re-bounds the global walk to (tick−1) mod 7,
                                 //  exactly what the old f(counter) closed form evaluated)

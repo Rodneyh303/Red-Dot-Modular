@@ -22,6 +22,17 @@ ARE the durable memory; the chat is just the reasoning that produced them.
   Transport/position work often STACKS (netsteps arc, phase-sync arc): check open PRs'
   base branches before cutting a new one.
 
+## HOW TO WRITE (chat, commit messages, PR bodies, code comments)
+Plain, direct language. No AI clichés, buzzwords or pseudo-profound metaphors.
+- Don't use the overused AI vocabulary: "load-bearing", "delve", "tapestry", "testament",
+  "crucial", "underscore", "navigate", "landscape", "foster", "game-changer", "pivotal".
+- No construction or engineering metaphors for abstract ideas. Instead of calling something
+  "load-bearing" or "foundational", say exactly what breaks or changes if it is removed.
+- Replace vague importance words ("key", "vital", "essential") with the concrete fact,
+  example or consequence.
+- No dramatic contrasts: "It's not X — it's Y", "More than just X, it's Y".
+- Short, natural sentences. Simple verbs, not inflated corporate or academic phrasing.
+
 ## BUILD + TEST
 - Unit tests (pure, no Rack): `bash test/run_all.sh` (all) or `bash test/run_all.sh <name>`
   (one). `test/run_all.sh` is the source of truth for compile lines + the TESTS[] registry —

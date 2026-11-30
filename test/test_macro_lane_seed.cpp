@@ -67,6 +67,12 @@ int main() {
     // ── GATE 1b: a MAPPED global + identity row — the shared IDENTITY law ──
     {
         SequencerEngine eng; eng.reset();
+        // (THREE-WAY 2026-11-30) the free-run regime is the FOLLOW mode now, asked for
+        // rather than implied by leaving the row at its default values. The law below is
+        // unchanged - only the way the rig selects it.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         eng.updateWindow(10.f, 0.f, false, 2.f, 0.f, false);
         eng.polyLORRef(VoiceResolver::slot(2), dotModular::LaneId{SequencerEngine::PL_MELODY}, SequencerEngine::LOR_LEN) = 7;   // (retire) the view's LOR source: the per-voice latched store
         bool ok = true;
@@ -233,12 +239,17 @@ int main() {
             eng.advancePlayhead(1, nullptr);
             const int T = t + 1;
             int vt, vs; eng.macroLaneDisplay(MEL, vt, vs);
+            // (ROTATION ANCHOR 2026-11-30) the READ still carries R - the row reads
+            // ((T-1+3) mod 8) + 16, unchanged. The LANE no longer does: under the
+            // rotation anchor it hangs off the walk PHASE (wnow - rho, wrapped into
+            // [0, L)), so R shifts what the VOICE reads and not where the lane sits.
+            // Under the retired edge anchor the lane inherited the rotation shift.
             ok = ok && eng.macroFrameRead() == ((T - 1 + 3) % 8) + 16
-                && vt == ((T - 1 + 3) % 8) % 7;
+                && vt == ((T - 1) % 8) % 7;
         }
         check(ok,
-              "5b: R=3 phase-shifts the row walk by rho=R — the read still inside [16,24) and "
-              "the lane seeding the shifted frame value (the authoring clamp keeps R < L)");
+              "5b: R=3 shifts the ROW READ by rho=R (still inside [16,24)); the LANE seeds the "
+              "unshifted walk phase — the rotation anchor, wrapped into [0, L)");
     }
 
     std::printf("\n%d passed, %d failed\n", g_pass, g_fail);

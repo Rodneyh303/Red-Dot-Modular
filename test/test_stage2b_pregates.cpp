@@ -621,6 +621,13 @@ int main(int argc, char** argv) {
         MarchCtx c;
         c.rng.seed64(kMarches[m].seed);
         c.eng.reset();
+        // (THREE-WAY 2026-11-29d) these marches keep their voice rows UNAUTHORED and rely on
+        // the pass-through, which is the FOLLOW mode now rather than a set of magic values.
+        // Asking for it restores the stored digests byte-for-byte (the proof the regime is
+        // unchanged, not re-pinned).
+        c.eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            c.eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         injectLegacyStarGraph(c.eng);
         c.eng.numPolyVoices = 15;
         seedVariedRows(c.eng, c.rng);
@@ -725,6 +732,13 @@ int main(int argc, char** argv) {
         MarchCtx c;
         c.rng.seed64(g.seed);
         c.eng.reset();
+        // (THREE-WAY 2026-11-29d) these marches keep their voice rows UNAUTHORED and rely on
+        // the pass-through, which is the FOLLOW mode now rather than a set of magic values.
+        // Asking for it restores the stored digests byte-for-byte (the proof the regime is
+        // unchanged, not re-pinned).
+        c.eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            c.eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         injectLegacyStarGraph(c.eng);
         c.eng.numPolyVoices = 15;
         seedVariedRows(c.eng, c.rng);

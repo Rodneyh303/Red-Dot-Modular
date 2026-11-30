@@ -836,8 +836,9 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
     if (v < 0 || v >= kVoiceSlots) return false;
     int L, O, R; LaneDir d;
     effectiveVoiceLor(v, L, O, R, d);
-    if (L == kPatternLengthCap && O == 0 && R == 0 && d == LaneDir::Forward)
-        return pos_.phrasePos() == 0;   // the identity row: the global phrase ENTRY (the COLUMN edge, not the free-running counter — so the commit lands on the live anchor after a window re-author; retire-reseed)
+    if (voiceLorIdentity(v))
+        return pos_.phrasePos() == 0;   // FOLLOW: the row has no cycle, so the commit rides the
+                                        // global phrase entry (unchanged from the old sentinel): the global phrase ENTRY (the COLUMN edge, not the free-running counter — so the commit lands on the live anchor after a window re-author; retire-reseed)
     if (L < 1) L = 1;
     const int lenG = std::max(1, cachedLength);
     if (voiceFrameReadsFullPhrase(v))
@@ -846,16 +847,49 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
         // 32-ring, which read past a short global's phrase).
         return wrapMod(pos_.phaseClock(transportTick_) + advanceOffset_[v],
                        walkPeriod(d, lenG)) == 0;
-    // CYCLE: the commit fires at the VOICE-LANE STEP EDGE — the LEFT window edge in
-    // forward, the RIGHT in reverse — NOT at rotation R. The playhead's box-offset
-    // within the window (wnow, the same walk value the read folds) runs 0..L-1; the
-    // edge is box-offset 0 (left) or L-1 (right), a fixed POSITION independent of
-    // rotation. Rotation only moves the CONTENT under the playhead, so the commit
-    // STEP shifts with R while the edge it lands on does not. Every prior build keyed
-    // this on vCoord==0 — box-offset R, the rotation tick — so the lanes moved when
-    // the voice hit its rotation, not its range edge (CC_FIX_CYCLE_COMMIT_WINDOW_EDGE
-    // — Rodney's feel-test; the whole test suite ran R==0, where rotation IS the edge,
-    // so it never caught this). The read anchor (anchorBias, 7aae5ee9) is unchanged.
+    // CYCLE: the commit fires at the voice's ROTATION MOMENT — the step at which the
+    // voice READS its rotation cell (read cell == O + R). THE PHASE FORM: the walk's
+    // own zero, wrapMod(walkFold(...), L) == 0, which is identically wnow == R mod L.
+    //
+    // (ROTATION-SYNC take 2, 2026-11-29c — Rodney's ruling: "please wire the modulate
+    // at rotation ... better than inexplicable mid-run modulation event time".) THIS
+    // REVERSES CC_FIX_CYCLE_COMMIT_WINDOW_EDGE, which moved the gate OFF the rotation
+    // tick (vCoord==0) and ONTO the window edge after an earlier feel-test. That fix
+    // was right for the world it lived in: an EDGE-anchored lane frame, where the
+    // lanes started their laps at the voice's edge, so an edge commit coincided with
+    // the lanes' lap boundary and a rotation commit did not. The frame anchor is now
+    // the ROTATION (wnow - rho), so the coincidence has moved with it: the edge
+    // commit landed (L - R) ticks after the rotation-sync moment going forward and
+    // (R + 1) going reverse — MEASURED, and it tracks both R and the transport length
+    // through Phrase's normRot(R, L), which is why the cadence read as unworkable-out
+    // and the lane windows jumped MID-LAP. At rotation the lanes' windows change
+    // exactly when the lanes restart, and in Phrase that is global step 1 (the
+    // transport's phrase boundary — the pre-UAS place).
+    //
+    // DIRECTION-SYMMETRIC BY CONSTRUCTION: no walkEdge term, so the reverse +1 goes
+    // with it (the fold already carries the reverse anchorBias, so the phase zero IS
+    // the rotation cell in both directions) — MEASURED across L {8,12,16,32} x offset
+    // {0,5,8} x R {0,1,5,20}: the commit tick set EQUALS the set of ticks at which the
+    // voice reads its rotation cell, displacement 0 everywhere.
+    //
+    // BOUNCE (insurance only — the voice is FWD/REV by ruling; the lanes keep all four
+    // and do not drive this gate). MEASURED in a mapped Custom window (L=6/8 inside a
+    // 32 phrase, so the bounce really bounces), counting commits per 96 ticks at L=8:
+    //   rotation form: Pendulum 9, no adjacent hits; PingPong 12 with 5 adjacent — and
+    //                  both counts are the SAME for R = 0, 2, 5.
+    //   edge form:     Pendulum 9 / 12 / 15 at R = 0 / 2 / 5; PingPong 12, adjacent
+    //                  only at R == 0 (where the edge IS the rotation).
+    // So the rotation form's bounce cadence is R-INDEPENDENT where the edge form's was
+    // not — one commit per bounce period under Pendulum whatever the rotation. The
+    // PingPong adjacency is REAL and not a defect of the gate: its period 2L repeats
+    // each endpoint, so the voice genuinely reads its rotation cell on two consecutive
+    // ticks and a faithful gate must fire on both. If the voice ever regains bounce,
+    // de-duplicating an adjacent repeat is the fix, and it belongs in the gate rather
+    // than in the law.
+    //
+    // The read anchor (anchorBias, 7aae5ee9) is unchanged, and the identity branch
+    // above already gates on the phrase entry — which IS the rotation moment there,
+    // since identity requires R == 0.
     // (POSITION_RESOLVER_CONSOLIDATION) the signed phrase coordinate = the resolver's
     // ONE definition (signedPhraseCoord — byte-identical to the inline it replaces:
     // wrapMod((dir>0 ? phrasePos : -phrasePos) + advanceOffset, lenG)); the fold =
@@ -868,9 +902,8 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
     // no longer need forcing into congruence). The reverse anchor still rides walkFold/walkEdge.
     const int64_t sPosV_e = (pos_.direction() > 0) ? (int64_t)pos_.phrasePos() : -(int64_t)pos_.phrasePos();
     const int64_t vCoord = wrapMod(sPosV_e + advanceOffset_[v], lenG);
-    const int64_t wnow  = wrapMod(walkFold(d, vCoord + 1, L) + (int64_t)R, L);
-    const int64_t wEdge = walkEdge(d, L);
-    return wnow == wEdge;
+    const int64_t wPhase = wrapMod(walkFold(d, vCoord + 1, L), L);
+    return wPhase == 0;   // == (wnow == R mod L): the voice ON its rotation cell
 }
 
 // effTick1based may be ANY value congruent to the true 1-based effective clock modulo
@@ -1104,9 +1137,16 @@ void SequencerEngine::tickHolders(int transportMotion, int signMotion, const int
         // the global length is a multiple of the walk period (the standard rigs),
         // re-anchoring at every live phrasePos==0 under a shorter or non-dividing
         // global — a dip leaves no residue.
-        int eL, eO, eR; LaneDir eD;
-        effectiveVoiceLor(v, eL, eO, eR, eD);
-        const bool vIdentityRow = (eL == kPatternLengthCap && eO == 0 && eR == 0 && eD == LaneDir::Forward);
+        // (THREE-WAY 2026-11-29d) this was a THIRD, INLINE copy of the identity test, written
+        // out in VALUES (eL == cap && eO == 0 && eR == 0 && Forward) instead of calling
+        // voiceLorIdentity. It agreed with the other two only while identity WAS those values.
+        // Once identity became the Follow MODE it stopped agreeing: a Follow row authored at
+        // anything other than cap/0/0 read as a "mapped row" here and advanced its frame phase,
+        // though it is a pass-through with no frame. That is what moved
+        // test_global_dip_differential's lane-CV commit timing when the Follow window was
+        // resolved to the transport's (eL became 16, so the cap compare failed) - the test was
+        // right and the duplicate was the bug. ONE definition now.
+        const bool vIdentityRow = voiceLorIdentity(v);
         const bool vLaneEdgeC1b = voiceFrameEdgeLive_(v);
         // (REMAINING BUGS 5) the TRUE frame edge is the lane sticky's reconnect
         // point — clear it on the same pass the commit runs, so the held-off pend
@@ -1321,7 +1361,31 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // read forward / the RIGHT extreme read reverse — the UAS core, mirrored).
         // Forward byte-identical (edge 0); abs1 (MASK_DYNAMIC) keeps the raw value.
         // macroFrameRead_ (the strip read) stays wnow-based — untouched.
-        const int64_t macroLaneAnchor = abs1Read ? wnow : wnow - walkEdge(md, L);
+        // (ROTATION-ALIGNMENT EXPERIMENT 2026-11-29) the lanes hang off the voice's ROTATION,
+        // not its entry EDGE. walkEdge is direction-dependent (0 forward, L-1 reverse), so the
+        // lane's rotation-hit tracked a cell that MOVED with direction - the measured symptom
+        // being the probability playheads sitting exactly one step behind the voice strip in
+        // reverse (offset = R_lane forward, R_lane + 1 reverse). The rotation cell O+R is a
+        // FIXED position, identical in both directions, so anchoring there is direction-
+        // symmetric by construction and the playheads coincide either way. Forward is NOT
+        // byte-identical any more (edge 0 vs rho), which is the point: rotation now means the
+        // same thing in both directions. abs1 (MASK_DYNAMIC) keeps the raw value.
+        // (ROTATION-SYNC, take 2 - 2026-11-29c) back to the PURE rotation law: wnow - rho,
+        // no window term. The +O attempt (take 1) made the playheads coincide by DISPLACING
+        // the lanes from their own rotation cells by O (Rodney's feel-test: "they offset from
+        // their rotation by the transport offset"). Position-coincidence and rotation-sync are
+        // incompatible while the lane's window stands still under a sliding voice window - so
+        // the FRAMES move together instead: in Phrase mode the lanes' windows slide with the
+        // transport too (laneFrameSlide(), composed in the effective lane LOR resolvers).
+        // (2026-11-30) WRAP the rotation anchor into [0, L). wnow - rho goes NEGATIVE
+        // whenever wnow < rho, which is the back half of every lap once R > 0, and a
+        // negative seed folded by a lane's own length lands on the wrong cell: at L=8,
+        // R=3, a len-7 lane read 0,1,2,3,4,4,5,6 instead of 0,1,2,3,4,5,6,0, because
+        // -3 mod 7 == 4 repeats the 4. The anchor IS the walk phase, so it belongs in
+        // [0, L) by definition. Caught by test_macro_lane_seed gate 5b, which reads the
+        // derived display view; the holder path maintains its phase incrementally and
+        // hid it.
+        const int64_t macroLaneAnchor = abs1Read ? wnow : wrapMod(wnow - rho, L);
         macroFrameT0    = macroLaneAnchor;   // every Macro lane's mapped seed (the laneSeed twin)
         macroFrameT0_   = macroLaneAnchor;   // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the display view's authority (macroLaneDisplay re-derives off this)
         macroFrameRead_ = frameReadCell(wnow, O, kMaskRing);   // ONE law: the frame value folded into the window (no offG — see frameReadCell)
@@ -1473,7 +1537,9 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // feel-test). frameT0 feeds ONLY the lane seeds (laneSeed's mapped arm):
         // the strip read (voiceRead_), the sign cues, the commit edge and
         // voiceFrameEdgeLive_ all read wnow/pos_, untouched.
-        frameT0[v]   = (int)(abs1Read ? wnow : wnow - walkEdge(vd, L));
+        // (ROTATION-ALIGNMENT EXPERIMENT) the voice-frame twin of the macro anchor above:
+        // the lanes hang off the voice's ROTATION cell, not its direction-dependent entry edge.
+        frameT0[v]   = (int)(abs1Read ? wnow : wrapMod(wnow - rho, L));   // pure rotation law, wrapped into [0, L) (see the macro anchor note)
     }
     // ── the lane walks (the positions every reader consumes + the UI sign cues) ──
     auto laneRecomp = [&](LaneDir d, int len, int64_t t0rep, int motionNorm, int& tickOut, int& signOut) {

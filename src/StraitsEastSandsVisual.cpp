@@ -894,8 +894,10 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             // the overlay (kind 2 = cycle + overlay).
             // CC_PROMPT_UAS_CYCLE_PHRASE_MODE — the per-voice 3-way base mode (the East twin of the
             // Sands Macro selector; names: Rodney 2026-11-24).
-            //   Global:   this voice's window follows the GLOBAL phrase (O=0, R=transport offset,
-            //             L=transport length) — takes effect when the voice is Independent (East).
+            //   Global:   this voice's window follows the GLOBAL phrase (L=transport length,
+            //             O=transport offset; R stays the USER'S — freed 2026-11-29b, it sets the
+            //             voice's phase and where the lanes sync) — takes effect when the voice
+            //             is Independent (East).
             //   Cycle:    the read cycles within this voice's own authored LOR window.
             //   Absolute: full-phrase read / abs1 (mask kind 1).
             // Global and Cycle share the mask kind (0, or 2 when painted) and differ ONLY by the
@@ -905,8 +907,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                     auto cycleKind = [m, v]() -> float {
                         return (m->getMaskEastPatternBits(v) == dotModular::kMaskLenMask) ? 0.f : 2.f;
                     };
-                    auto setAll = [m, v](bool phrase, float kind) {
-                        m->engine.setVoiceCyclePhrase(v, phrase);
+                    auto setAll = [m, v](SequencerEngine::CycleMode mode, float kind) {
+                        m->engine.setVoiceCycleMode(v, mode);
                         const float oldK = m->getMaskEastKind(v);
                         if (oldK != kind) {
                             m->setMaskEastKind(v, kind);
@@ -916,14 +918,18 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                     };
                     const int kind = (int)std::lround(m->getMaskEastKind(v));
                     sub->addChild(createCheckMenuItem("Global — window follows the global phrase", "",
-                        [m, v, kind]() { return m->engine.voiceCyclePhraseRaw(v) && kind != 1; },
-                        [setAll, cycleKind]() { setAll(true, cycleKind()); }));
+                        [m, v, kind]() { return m->engine.voiceCycleModeRaw(v) == SequencerEngine::CycleMode::Phrase && kind != 1; },
+                        [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Phrase, cycleKind()); }));
                     sub->addChild(createCheckMenuItem("Cycle — read cycles within the LOR", "",
-                        [m, v, kind]() { return !m->engine.voiceCyclePhraseRaw(v) && kind != 1; },
-                        [setAll, cycleKind]() { setAll(false, cycleKind()); }));
+                        [m, v, kind]() { return m->engine.voiceCycleModeRaw(v) == SequencerEngine::CycleMode::Custom && kind != 1; },
+                        [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Custom, cycleKind()); }));
+
+                    sub->addChild(createCheckMenuItem("Follow — as Global, but lanes free-run (polymeter)", "",
+                        [m, v, kind]() { return m->engine.voiceCycleModeRaw(v) == SequencerEngine::CycleMode::Follow && kind != 1; },
+                        [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Follow, cycleKind()); }));
                     sub->addChild(createCheckMenuItem("Absolute — full-phrase read, plays the LOR only", "",
                         [kind]() { return kind == 1; },
-                        [setAll]() { setAll(false, 1.f); }));
+                        [setAll]() { setAll(SequencerEngine::CycleMode::Custom, 1.f); }));
                 }));
             // (follow-R retired 2026-11-21: the painted pattern is static in global-step space)
             menu->addChild(new MenuSeparator);
@@ -1791,7 +1797,9 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             // arriving via East showed on Mono but not here.) editor lane → engine strand.
             for (int l=0; l<dotModular::SandsGrid::POLY_LANES; ++l) {
                 int mLen = monsoon->engine.strandLen(l);
-                int mOff = monsoon->engine.strandOff(l);
+                // (PHRASE FRAME SLIDE) draw the window where it is READ: the authored O plus the
+                // Phrase-mode frame slide (0 in Custom), matching the effective resolvers.
+                int mOff = (monsoon->engine.strandOff(l) + monsoon->engine.laneFrameSlide(dotModular::kMonoVoiceSlot.v)) & 31;
                 int mRot = monsoon->engine.strandRot(l);
                 visualEditor->currentState.lanes[l].setDisplayLOR(std::max(1,mLen), mOff, mRot);
                 int ph1130 = eng.started() ? eng.laneTick_[l] : -1;

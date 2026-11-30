@@ -614,6 +614,10 @@ int main() {
         // is < 16 either way (the goldens' bit-identity).
         SequencerEngine eng;
         eng.reset();
+        // (THREE-WAY 2026-11-29d) "the identity voice" is a FOLLOW-mode row now.
+        eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+        for (int vv = 0; vv < SequencerEngine::kVoiceSlots; ++vv)
+            eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
         // the GLOBAL window placed in bar 2: length 16, offset 16. V1 (slot 1 —
         // the always-live mono voice; inactive poly slots park at 0 by design).
         eng.updateWindow(16.f, 0.f, false, 16.f, 0.f, false);
