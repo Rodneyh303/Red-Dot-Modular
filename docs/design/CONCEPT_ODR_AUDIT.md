@@ -63,7 +63,48 @@ This is the un-latched path we traced driving the Macro lane-row display (it wri
 **But** these are plausibly two legitimate pipeline stages, NOT a dup: the resolver composes the *committed base* (manager side, pre-store); the engine adds the *live/committed CV delta* on *read* (the C1b cadence). The overlap is only the delegation decision (local-vs-macro) and the clamp, applied at both layers. So this is a "share the primitives?" question, not a "collapse two copies" one. I am NOT calling it a violation — logging it so the question gets asked when CA1 is tackled (the `composeLor_` helper the decomposition note proposes, `:43`, is the natural shared primitive).
 **Confidence:** LOW it's a true ODR; recorded for design judgement.
 
-## CA5 — HIGH · The phase-holder maintenance skeleton is hand-rolled ×4 (×8 sites counting `anchorTransport`) with an incomplete shared key
+## CA5 — RESOLVED 2026-11-30 · (was HIGH) The phase-holder maintenance skeleton hand-rolled ×4 / ×8
+
+> **STATUS 2026-11-30 — the duplication is gone. Read this before the body.**
+>
+> All EIGHT holder sites now route through one law, `PositionResolver::PhaseHolder`:
+> `advance(storedKey, phase, key, t0, k, period)` for `tickHolders` and
+> `reseed(storedKey, key, t0, period)` for the `anchorTransport` re-anchor. The four verbatim
+> copies the body below describes no longer exist.
+>
+> The LAST site reached it on 2026-11-30: the voice frame in `anchorTransport` took its phase
+> from `voiceFrameTickAt`'s out-param and wrote `frameKey_` separately underneath. Its comment
+> claimed that was `≡ tEffV − 1 (mod the row walk's period)` — `reseed`'s law — and measurement
+> agreed: `fp == wrapMod(tEffV − 1, walkPeriod(dir, L))` over 4800 configurations (lenG × L ×
+> all four directions × offset). Routed, byte-identical: suite 191/191 and every golden
+> unchanged. The equivalence is pinned in `test_position_holders`, and perturbing `reseed`'s
+> law by +1 fails three of its gates, so the pins bite.
+>
+> **The key completion stays closed: NO REPRO** (gate run 2026-11-22, `fix/ca5-walkkey`, now on
+> master). `walkKeyOf(dir, len)` still omits the parent cycle, but the holders stay congruent to
+> `transport + advanceOffset_` at every step through a 16→4→16 global dip (416 checks, 0 bad),
+> because a parent change moves `t0Eff` only through `advanceOffset_` and `k` carries that
+> delta. Completing the key would re-seed to the value the congruence already holds. Per the
+> prompt's own instruction — do not invent a behaviour change without a failing test — it is
+> left alone. What WAS reproduced is the wander accumulator `advanceOffset_` itself, which is a
+> separate item.
+>
+> **The span/`RingView` sub-step landed too**: `src/dsp/engines/RingView.hpp` with
+> `test_ring_view`. Its survey found nothing left to route — the row storage is already
+> `std::array`-backed, so the pointer+length pairs the prompt expected do not exist, and the
+> scattered `& (kMaskRing - 1)` masks are 16-folds on the 32-wide storage (domain reductions,
+> not ring wraps), deliberately unrouted because masking 31 where they mask 15 would change
+> behaviour.
+>
+> **What remains is OPTIONAL and is not a duplication**: the holder STATE still lives on the
+> engine (`lanePhase_`, `lanePhaseV_`, `voiceFramePhase_`, `macroFramePhase_` and the four key
+> arrays) rather than inside `PositionResolver`, so the producers share one law but not one
+> home. CA5's original goal said "views of one state". Moving the state is a larger change with
+> none of the drift risk the shared law removed — the law is what the four copies could disagree
+> about, and they no longer can.
+
+### (original entry, kept for the reasoning)
+
 
 The "maintain a bounded walk PHASE congruent to a driver coordinate, re-seed when the walk KEY changes" lifecycle is written out four times in `SequencerEngine.cpp::tickHolders` (`:963` @bug6), identical in shape — **and the same four key-writes are re-rolled AGAIN in `anchorTransport` (`:880`, the scrub/re-anchor path: `:907`/`:927`/`:942`/`:952`)**, so the skeleton is really two functions × four holders (re-verified @bug6):
 
@@ -135,6 +176,14 @@ and were re-verified against this branch's code:
 - CA5 is the concept face of the decomposition note's **item 4** (`:33`, the `PositionResolver` migration) — cite verified.
 
 ## Suggested order
+
+> **2026-11-30:** CA1 landed (PR #360, lane direction through the latch skeleton). CA5 is
+> RESOLVED (see its entry). CA3 lost one of its two copies — `applyMonoCV` went with the
+> Mono-dead deletion — leaving the single `applyMacroCV` copy in `MonsoonSandsManager`. CA4's
+> "share the delegation primitive?" question now has a concrete candidate that did not exist
+> when this was written: `SandsTopology::owner(voice, Element)`, which answers delegation for
+> all nine ownable elements from all four stores. So the live order is now **CA3, CA2, CA4**.
+
 1. **CA1** — the `LatchedAtBoundary` skeleton. Highest value: it's where the commit-cadence drift *bugs* occur (the double-commit, then BUG 6's edge correction — two drift events, see above). Pair with the cadence pin the line-level audit proposed.
 2. **CA5** — the `PhaseHolder` / `PositionResolver` migration. The other place drift *bugs* occur (the global<voice desync); the point-fix is cheap, the migration is the class fix.
 3. **CA3** — route `applyMacroCV` through the resolver (or label it); the display-side half already rode in with the display-unify merge (an ancestor of this branch).

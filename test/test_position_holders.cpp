@@ -263,6 +263,47 @@ int main() {
           "WRITE SITE: the phase clock reads (tick−1) mod len — nothing else consumes the tick");
 }
 
+// ── CA5 COMPLETION (2026-11-30): the voice-frame re-anchor IS reseed's law ───────────────
+// The eight holder sites all route through PositionResolver::PhaseHolder now. The last one to
+// get there was the voice frame in anchorTransport, which used to take its phase from
+// voiceFrameTickAt's out-param and write frameKey_ separately underneath. Its comment asserted
+// "≡ tEffV − 1 (mod the row walk's period)" — reseed's law exactly — but asserting it is not
+// checking it, so this pins the equivalence the routing rests on. If voiceFrameTickAt's fold
+// ever stops agreeing with wrapMod(t0, period), this fires instead of the re-anchor silently
+// seeding a different phase.
+{
+    auto wm = [](long x, long p) { if (p < 1) p = 1; return ((x % p) + p) % p; };
+    int bad = 0, checked = 0;
+    for (int lenG : {8, 12, 16})
+      for (int L : {1, 3, 7, 8, 16})
+        for (E::LaneDir d : { E::LaneDir::Forward, E::LaneDir::Reverse,
+                              E::LaneDir::Pendulum, E::LaneDir::PingPong })
+          for (int off : {0, 3}) {
+            E e; e.reset(); e.numPolyVoices = 4;
+            e.updateWindow((float)lenG, 0.f, false, 0.f, 0.f, false);
+            const auto V3 = dotModular::VoiceResolver::slot(3);
+            e.setVoiceLorLocalEast(V3, true);
+            e.voiceLorRef(V3, E::LOR_LEN) = L;
+            e.voiceLorRef(V3, E::LOR_OFF) = off;
+            e.voiceLorDir_[V3.v] = d;
+            for (int k = 1; k <= 40; ++k) {
+                const int64_t tEffV = k + e.advanceOffset_[V3.v];
+                int64_t fp = 0; (void)e.voiceFrameTickAt(V3.v, tEffV, &fp);
+                int el, eo, er; E::LaneDir ed; e.effectiveVoiceLor(V3.v, el, eo, er, ed);
+                int LL = (el < 1) ? 1 : el;
+                if (e.voiceFrameReadsFullPhrase(V3.v)) LL = (e.cachedLength > 1) ? e.cachedLength : 1;
+                ++checked;
+                if (fp != wm((long)tEffV - 1, e.walkPeriod(ed, LL))) ++bad;
+            }
+          }
+    char m[180];
+    std::snprintf(m, sizeof m,
+        "CA5: voiceFrameTickAt's fp == wrapMod(tEffV-1, walkPeriod) over %d configs (%d mismatches)",
+        checked, bad);
+    check(bad == 0, m);
+    check(checked == 4800, "CA5: the equivalence sweep actually ran its 4800 configurations");
+}
+
 std::printf("%d passed, %d failed\n", passed, failed);
 return failed ? 1 : 0;
 }

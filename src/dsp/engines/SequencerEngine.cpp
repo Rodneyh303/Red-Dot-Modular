@@ -998,15 +998,20 @@ void SequencerEngine::anchorTransport(int64_t tick1based) {
         // expression — the divergence rides THROUGH the anchor exactly as the old
         // f(t + offset) recompute did).
         const int64_t tEffV = tick1based + advanceOffset_[v];
-        int64_t fp = 0;
-        (void)voiceFrameTickAt(v, tEffV, &fp);
-        voiceFramePhase_[v] = (int)fp;   // ≡ tEffV − 1 (mod the row walk's period)
         {
             int L, O, R; LaneDir vd;
             effectiveVoiceLor(v, L, O, R, vd);
             if (L < 1) L = 1;
             if (voiceFrameReadsFullPhrase(v)) L = std::max(1, cachedLength);   // (DESYNC abs1) the FULL PHRASE = the current global phrase
-            frameKey_[v] = walkKeyOf(vd, L);
+            // (CA5, completed 2026-11-30) the ONE re-anchor law — this was the LAST of the
+            // eight holder sites still rolling its own: the phase came from
+            // voiceFrameTickAt's out-param and the key was written separately below it.
+            // voiceFrameTickAt's fp is exactly wrapMod(tEffV - 1, walkPeriod(dir, L)) — what
+            // the old comment here asserted and what reseed() computes. Measured equal over
+            // 4800 configurations (lenG x L x all four directions x offset), pinned in
+            // test_position_holders.
+            voiceFramePhase_[v] = PositionResolver::PhaseHolder::reseed(
+                frameKey_[v], walkKeyOf(vd, L), tEffV - 1, walkPeriod(vd, L));
         }
         for (int s = 0; s < dotModular::NUM_STRANDS; ++s) {
             // (C0 FAMILY 2) the per-voice lane seeds read the poly chokepoint — the
