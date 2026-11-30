@@ -1108,9 +1108,18 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             // Macro absent owner() answers EAST for all 112 cells under either fill (the
             // 3-case rule's case 1). Bit-identical in every Macro-attached state. The
             // live-proxy overlay below is UI-live semantics and stays exactly as is.
-            if (mmT)
+            if (mmT) {
                 in.fillOwnersFromStore(mmT->editor.eastOwns, /*eastPresent=*/true,
                                        /*macroPresent=*/in.macroPresent);
+                // (UAS 2026-11-30) the two SINGLETON elements — the voice lane and the mask —
+                // alongside the 7 probability lanes. Without this, owner(voice, Element) and
+                // timeOwner(voice, Element) answer those two from the Inputs struct defaults
+                // (all-false = Macro-owned) instead of the live stores. Inside the mmT guard:
+                // both fills dereference it.
+                in.fillSingletonOwnersFromStore(mmT->editor.voiceLorLocalEast,
+                                                mmT->editor.maskLocalEastMask, /*eastPresent=*/true,
+                                                /*macroPresent=*/in.macroPresent);
+            }
             // The CURRENT tab's owner cells live in the display proxy (ownerDispId) and are
             // only flushed to the persistent slot on tab-exit — so for the current voice,
             // read the LIVE proxy, else buildTopo would lag live edits (and the 4c cross-

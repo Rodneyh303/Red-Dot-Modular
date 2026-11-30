@@ -746,6 +746,13 @@ dotModular::SandsTopology MonsoonExpanderManager::buildTopology_(const Sequencer
         // execution) — the old lambda's `mmTopo &&` term guarded a null that cannot be.
         topoIn.fillOwnersFromStore(mmTopo->editor.eastOwns, /*eastPresent=*/true,
                                    /*macroPresent=*/cachedMacroSandsVisual != nullptr);
+        // (UAS 2026-11-30) the two SINGLETON elements — the voice lane and the mask —
+        // alongside the 7 probability lanes. Without this, owner(voice, Element) and
+        // timeOwner(voice, Element) answer those two from the Inputs struct defaults
+        // (all-false = Macro-owned) instead of the live stores.
+        topoIn.fillSingletonOwnersFromStore(mmTopo->editor.voiceLorLocalEast,
+                                            mmTopo->editor.maskLocalEastMask, /*eastPresent=*/true,
+                                            /*macroPresent=*/cachedMacroSandsVisual != nullptr);
     }
     return dotModular::SandsTopology::build(topoIn);
 }
