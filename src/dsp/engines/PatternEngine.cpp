@@ -147,23 +147,7 @@ void PatternEngine::reset() {
             polyRandom(vs, LaneId{PL_QMIX})[i]   = 0.5f;   // q-mix twin
             polyRandom(vs, LaneId{PL_VARIATION})[i] = 0.5f;  // Default — V1 is voice 0, not a mono reference
             polyRandom(vs, LaneId{PL_LEGATO})[i]   = 0.0f;   // Default — V1 is voice 0, not a mono reference
-            
-            rhythmSource[v][i] = 1.0f;
-            accentSource[v][i] = 1.0f;
-            melodySource[v][i] = polyRandom(vs, LaneId{PL_MELODY})[i];
-            octaveSource[v][i] = polyRandom(vs, LaneId{PL_OCTAVE})[i];
-            qmixSource[v][i]   = polyRandom(vs, LaneId{PL_QMIX})[i];
-            variationSource[v][i] = polyRandom(vs, LaneId{PL_VARIATION})[i];
-            legatoSource[v][i]   = polyRandom(vs, LaneId{PL_LEGATO})[i];
         }
-        
-        rhythmSource[0][i] = rhythmRandom[i];
-        variationSource[0][i] = variationRandom[i];
-        legatoSource[0][i] = legatoRandom[i];
-        accentSource[0][i] = accentRandom[i];
-        melodySource[0][i] = melodyRandom[i];
-        octaveSource[0][i] = octaveRandom[i];
-        qmixSource[0][i]   = qmixRandom[i];
     }
 
     // (Step 4c: removed A/B init -- no stored A/B arrays under the scrub model.)
@@ -489,13 +473,9 @@ void PatternEngine::redrawRhythm(const PatternInput& in) {
     rhythmWin_.consume();           // THE ROLL: consume the pending slew into the phrase (Part A)
     rhythmSlewApplied = -2.f;       // force recompute of slewedDraw (-2 sentinel: -1 is a legal knob value)
     recomputeEffectiveRhythm();
-    // Cache source from the SLEWED draw (canonical draw; final may be rewritten
-    // by Sands later this cycle). UI pattern previews the no-Sands final.
+    // (Source DNA cache writers DELETED 2026-12-02 — the seven *Source arrays were
+    // write-only; see the note where they were declared in PatternEngine.hpp.)
     for (int i = 0; i < kStepStorage; ++i) {
-        rhythmSource[0][i]=slewedRhythm[0][i]; variationSource[0][i]=slewedVariation[0][i];
-        legatoSource[0][i]=slewedLegato[0][i]; accentSource[0][i]=slewedAccent[0][i];
-        for (int v=1;v<=numPolyVoicesHint;v++) rhythmSource[v][i]=slewedRhythm[v][i];
-        for (int v=1;v<=numPolyVoicesHint;v++) accentSource[v][i]=slewedAccent[v][i];
         // (rhythmPattern preview writer RETIRED — CC_PROMPT_RHYTHMPATTERN_DELETE_AND_POLARITY
         // ITEM 1: the step LEDs now read the LIVE warp row at getStepLightBrightness; the
         // stale generation-time prediction cache is deleted everywhere.)
@@ -1037,9 +1017,6 @@ void PatternEngine::redrawMelody(const PatternInput& in) {
     melodySlewApplied = -2.f;   // force recompute (-2 sentinel: -1 is a legal knob value)
     recomputeEffectiveMelody();
     for (int i = 0; i < kPatternLengthCap; ++i) {   // the ring (the pitch-compute term; the source copy is same-index — beyond-ring cells stay zero)
-        melodySource[0][i]=slewedMelody[0][i]; octaveSource[0][i]=slewedOctave[0][i];
-        for (int v=1;v<=numPolyVoicesHint;v++){ melodySource[v][i]=slewedMelody[v][i];
-                                octaveSource[v][i]=slewedOctave[v][i]; }
         int sem = 0;
         // Warp mirror (CC_PROMPT_04-FIX-2 — the DRAW site): the pitch uniform comes
         // from the EFFECTIVE w-mixture via warpRow(displayedVoice_,·) — the SAME
@@ -1074,8 +1051,6 @@ void PatternEngine::redrawQmix(const PatternInput& in) {
     qmixSlewApplied = -2.f;   // force recompute (-2 sentinel: -1 is a legal knob value)
     recomputeEffectiveQmix();
     for (int i = 0; i < kStepStorage; ++i) {
-        qmixSource[0][i]=slewedQmix[0][i];
-        for (int v=1;v<=numPolyVoicesHint;v++){ qmixSource[v][i]=slewedQmix[v][i]; }
     }
 }
 

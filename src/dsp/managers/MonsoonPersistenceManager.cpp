@@ -1,12 +1,14 @@
 #include "MonsoonPersistenceManager.hpp"
 #include "../VoiceResolver.hpp"   // CC_PROMPT_STRONG_TYPES: VoiceSlot minting
 #include "../NoteValues.hpp"      // DOTTED BUILD: legacyNoteValueIndex (the patch remap)
+#include "../ScrubOffsetCore.hpp" // depthFromParam: the MA-depth bounds + detent snap
 #include "../../Monsoon.hpp"
 #include <cmath>                  // std::round (the note-value remap)
 #include <cstdio>
 #include <cstdlib>
 
 using namespace rack;
+
 
 json_t* PersistenceManager::toJson(Monsoon* m) {
     if (!m) return nullptr;
@@ -142,20 +144,28 @@ json_t* PersistenceManager::toJson(Monsoon* m) {
     json_object_set_new(root, "accentRandom", ararr);
     json_object_set_new(root, "qmixRandom", qrarr);
 
-    // ── Poly DNA Random Buffers ──
-    json_t* prarr = json_array();
-    json_t* pmarr = json_array();
-    json_t* poarr = json_array();
-    for (int v = 1; v < 16; v++) {
-        for (int i = 0; i < 16; i++) {
-            json_array_append_new(prarr, json_real(m->engine.pe.polyRandom(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{SequencerEngine::PL_REST})[i]));
-            json_array_append_new(pmarr, json_real(m->engine.pe.polyRandom(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{SequencerEngine::PL_MELODY})[i]));
-            json_array_append_new(poarr, json_real(m->engine.pe.polyRandom(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{SequencerEngine::PL_OCTAVE})[i]));
-        }
-    }
-    json_object_set_new(root, "polyRhythmRandom", prarr);
-    json_object_set_new(root, "polyMelodyRandom", pmarr);
-    json_object_set_new(root, "polyOctaveRandom", poarr);
+    // ── Poly DNA Random Buffers — NOT SAVED (2026-12-02, Rodney: "why do we need to persist
+    // random draw? Instead of seed and key for philox?") ──────────────────────────────────
+    // polyRhythmRandom / polyMelodyRandom / polyOctaveRandom used to write 3 x 240 floats here.
+    // They held polyRandom, the POST-everything final (after spread, warp, LOR and Change
+    // Alley) — a cache of the whole chain's output, not of Philox. The file already carries
+    // what regenerates it: the seed keys, drawCtrR/M/Q, the latched slew, the depths, the
+    // mixes and firstDraw. The save comment below still calls that "the MINIMUM complete set",
+    // and it was right.
+    //
+    // They were not merely redundant in principle: the load path seeds Philox, re-applies the
+    // counter and calls regenerate{Rhythm,Melody}B() -> recomputeEffective{Rhythm,Melody},
+    // which rewrite the poly finals FULL-FIELD. Those functions carry no lock gate (the gates
+    // are in redrawRhythm/redrawMelody, the dice path), so the rebuild runs unconditionally and
+    // overwrote every cell the arrays had just restored. Proven by poisoning all 720 persisted
+    // cells before the rebuild and comparing to a clean engine: zero differences, zero poison
+    // surviving. Pinned by test_poly_dna_rebuild, which is what makes removing them safe — if a
+    // lock gate is ever added to recomputeEffective*, that test fails and this decision is back.
+    //
+    // Deleting them also retires a defect rather than fixing it: the save appended slot-major
+    // (block = slot - 1, 240 entries) while the load read slot * 16 + step (offsets 16..255), so
+    // every voice restored the NEXT voice's draws and V16's reads ran past the end of the array.
+    // Harmless, because the rebuild overwrote it all.
 
     // ── Playable slew: locked (A) + candidate (B) endpoints + latched slew ──
     {
@@ -207,7 +217,7 @@ json_t* PersistenceManager::toJson(Monsoon* m) {
     // editorVarlegDeleg RETIRED 2026-11-30: the VAR/LEG position-delegation store is gone
     // (VAR/LEG read their own position always). No longer written; still tolerated on load.
     // editorVarlegAtten RETIRED: VAR/LEG CV-depth now lives in editorMacroAtten (lanes 5/6).
-    // Old patches with editorVarlegAtten are still migrated on load (see the load block).
+    // Not written, and no longer migrated on load either (the fold was deleted 2026-12-02).
 
     // MACRO owner (112) + send (448) + atten (448), migrated out of params[]. SANDS
     // Per-voice Macro banks — ALL 7 lanes, every lane uniform (the old 5-lane counts here
@@ -415,10 +425,12 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
         m->params[MonsoonIds::NOTE_VALUE_PARAM].setValue((float)DIAL_SLOT_OF[engineIdx]);
     }
     if (auto j = json_object_get(root, "ppqnSetting")) {
+        // VALIDATION, not migration (reframed 2026-12-02). The legacy input-divider mapping this
+        // used to describe is gone with the rest of the compatibility paths. What stays is the
+        // check itself: the grid is 24/48/96 and anything else — a hand-edited or corrupt file as
+        // much as an old one — lands on 24, the minimum that still resolves every note value.
+        // Keeping the LOAD is not compatibility: without it ppqn would stop persisting at all.
         int v = (int)json_integer_value(j);
-        // Migrate legacy values (1/4/24 = old input-divider semantics) onto the
-        // new master grid (24/48/96). Anything below 24 → 24 (the new minimum,
-        // which already resolves every note value).
         if (v != 24 && v != 48 && v != 96) v = 24;
         m->ppqnSetting = v;
     }
@@ -497,29 +509,9 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
     loadArr("accentRandom", m->engine.pe.accentRandom);
     loadArr("qmixRandom", m->engine.pe.qmixRandom);   // Task 4d
 
-    // ── Poly DNA Random Buffers ──
-    // COLLAPSE: source arrays are now [16][16] — V2..V16 at [1..15]. v=0 → [v+1]=V2.
-    // STEPS_32 Stage 2a: the staging reference rides the engine's STORAGE width; the
-    // persisted format stays 16 cells per voice.
-    auto loadPolyArr = [&](const char* name, int engLane, std::array<std::array<float, dotModular::kStepStorage>, PatternEngine::kVoiceSlots>& source) {
-        if (auto j = json_object_get(root, name)) {
-            if (json_is_array(j)) {
-                for (int v = 1; v < 16; v++) {
-                    for (int i = 0; i < 16; i++) {
-                        json_t* val = json_array_get(j, v * 16 + i);
-                        if (val) {
-                            float x = (float)json_real_value(val);
-                            m->engine.pe.polyRandom(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{engLane})[i] = x;
-                            source[v + 1][i] = x;
-                        }
-                    }
-                }
-            }
-        }
-    };
-    loadPolyArr("polyRhythmRandom", SequencerEngine::PL_REST,   m->engine.pe.rhythmSource);
-    loadPolyArr("polyMelodyRandom", SequencerEngine::PL_MELODY, m->engine.pe.melodySource);
-    loadPolyArr("polyOctaveRandom", SequencerEngine::PL_OCTAVE, m->engine.pe.octaveSource);
+    // (Poly DNA Random Buffers NOT LOADED — see the save side for why they are not written
+    // either. An old patch's three arrays are ignored; the rebuild in the load finalize
+    // reconstructs the field from the seed and the counter.)
     // Warp mirror (CC_PROMPT_05): the loaders above rewrote random_ (the w=0 basis)
     // — rebuild ALL lanes' mirror cells so a bank already wired (preset drag onto a
     // running module) never observes the pre-load mixture. No-op without a bank
@@ -539,9 +531,12 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
         // legitimate window-param assignment points (like reset/seed), so the restored
         // patch recomputes at its own K immediately rather than at full depth until the
         // first boundary. Missing key (old patch) = keep the COPULA_K seed from init.
-        if (auto j=json_object_get(root,"depthR")) m->engine.pe.rhythmWin_.seedDepth((int)rack::math::clamp((float)json_integer_value(j), 1.f, 64.f));
-        if (auto j=json_object_get(root,"depthM")) m->engine.pe.melodyWin_.seedDepth((int)rack::math::clamp((float)json_integer_value(j), 1.f, 64.f));
-        if (auto j=json_object_get(root,"depthQ")) m->engine.pe.qmixWin_.seedDepth((int)rack::math::clamp((float)json_integer_value(j), 1.f, 64.f));
+        // Bounds from redDot::scrub, not literals. CA12 claimed COPULA_K was the one source for
+        // the depth ceiling and MISSED these three: they still clamped to 64 after the ceiling
+        // went to 96, so a patch saved at the deepest detent came back at 64.
+        if (auto j=json_object_get(root,"depthR")) m->engine.pe.rhythmWin_.seedDepth(redDot::scrub::depthFromParam((float)json_integer_value(j)));
+        if (auto j=json_object_get(root,"depthM")) m->engine.pe.melodyWin_.seedDepth(redDot::scrub::depthFromParam((float)json_integer_value(j)));
+        if (auto j=json_object_get(root,"depthQ")) m->engine.pe.qmixWin_.seedDepth(redDot::scrub::depthFromParam((float)json_integer_value(j)));
         if (auto j=json_object_get(root,"mixLatchedR")) m->engine.pe.rhythmMixLatched=(float)json_real_value(j);
         if (auto j=json_object_get(root,"mixLatchedM")) m->engine.pe.melodyMixLatched=(float)json_real_value(j);
         if (auto j=json_object_get(root,"mixLatchedQ")) m->engine.pe.qmixMixLatched=(float)json_real_value(j);   // Task 4d
@@ -596,23 +591,11 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
     // VAR/LEG position delegation loads without error; the setting no longer exists, so those
     // voices' VAR/LEG lanes read their own position like every other lane. Deliberately not
     // migrated onto anything — there is no equivalent switch to migrate it to.
-    // editorVarlegAtten RETIRED: VAR/LEG CV-depth now in editorMacroAtten (lanes 5/6).
-    // Migrate legacy patches: fold the old VAR/LEG atten (v*6 + lane*3 + col) into the unified
-    // macroAtten store at lane 5/6 (v*28 + lane*4 + col). Old layout: lane 0=VAR,1=LEG; col 0..2.
-    if (auto j = json_object_get(root, "editorVarlegAtten")) {
-        if (json_is_array(j)) {
-            for (int vs = 0; vs < 16; ++vs)
-                for (int lane = 0; lane < 2; ++lane)
-                    for (int col = 0; col < 3; ++col) {
-                        size_t oldIdx = (size_t)(vs*6 + lane*3 + col);
-                        if (oldIdx < json_array_size(j)) {
-                            int engLane = (lane == 0) ? 5 : 6;   // VAR→5, LEG→6
-                            m->editor.macroAtten[vs*28 + engLane*4 + col] =
-                                (float)json_real_value(json_array_get(j, oldIdx));
-                        }
-                    }
-        }
-    }
+    // editorVarlegAtten: RETIRED, and its migration DELETED 2026-12-02. VAR/LEG CV-depth lives
+    // in editorMacroAtten at lanes 5/6. There used to be a fold here re-indexing the old
+    // v*6 + lane*3 + col onto v*28 + engLane*4 + col; it goes under the CLAUDE.md rule that
+    // saved patches get no backward compatibility and no migration paths. An old patch's key is
+    // ignored and those attenuverters come up at their defaults.
     // BOOLEAN MODEL: "editorEastOwns" entries are JSON true/false. A legacy
     // "editorMacroOwn" float patch fails the key lookup → the store stays defaulted
     // (compatibility not kept, per Rodney). There is NO numeric fallback and NO >0.5f
