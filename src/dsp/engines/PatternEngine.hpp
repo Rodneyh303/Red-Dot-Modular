@@ -166,6 +166,7 @@ struct PatternInput {
     //  PHILOX_KEY_DERIVATION_AND_CA_SEED.md Finding 1.)
 };
 
+
 // P-B (ARRAY_CONTAINER_AUDIT): 2-D member alias — std::array<std::array<T, Cols>, Rows>,
 // byte-identical to T[Rows][Cols] (Finding D keeps every sizeof-memcpy compiling),
 // readable call sites.
@@ -244,6 +245,45 @@ struct PatternEngine {
     bool cachedSpreadLiveR = true;   // rhythm axis (REST/ACC/VAR/LEG)
     bool cachedSpreadLiveM = true;   // melody axis (MEL/OCT)
     bool cachedSpreadLiveQ = true;   // QMIX own axis (SB_SANDS_Q)
+
+    // ── The lane -> spread-axis partition (CA2) ────────────────────────────────────────
+    // The three axes carry 4 + 2 + 1 = 7 lanes. recomputeEffectiveRhythm/Melody/Qmix are
+    // three near-identical lifecycles that differ ONLY in which lanes they carry (verified
+    // by normalising all three bodies and diffing: the remaining differences are the lane
+    // lists and whitespace), and each covers its own lanes completely.
+    //
+    // The hazard was the READ side. refreshPolyRandomCell mapped lane -> liveness flag with
+    // a switch whose `default: return` silently skipped an unmapped lane — so adding an
+    // eighth probability lane and forgetting that switch would have left its poly spread
+    // frozen, with no symptom but a wrong value. That is the CA10 shape (a publisher
+    // covering 5 of 7 lanes) relocated to the consumer.
+    //
+    // Now the partition is one mapping and a compile-time completeness proof: a lane with
+    // no axis fails the static_assert below rather than being skipped at run time.
+    enum class SpreadAxis { Rhythm, Melody, Qmix };
+
+    static constexpr bool spreadAxisMapped(int lane) {
+        return lane == PL_REST || lane == PL_ACCENT || lane == PL_VARIATION
+            || lane == PL_LEGATO || lane == PL_MELODY || lane == PL_OCTAVE
+            || lane == PL_QMIX;
+    }
+    static constexpr SpreadAxis spreadAxisOf(int lane) {
+        return (lane == PL_MELODY || lane == PL_OCTAVE) ? SpreadAxis::Melody
+             : (lane == PL_QMIX)                        ? SpreadAxis::Qmix
+                                                        : SpreadAxis::Rhythm;
+    }
+    bool spreadAxisLive(SpreadAxis a) const {
+        return a == SpreadAxis::Melody ? cachedSpreadLiveM
+             : a == SpreadAxis::Qmix   ? cachedSpreadLiveQ
+                                       : cachedSpreadLiveR;
+    }
+
+    // The completeness proof itself lives AFTER the class (see below): a static_assert in
+    // the class body cannot call a member constexpr whose definition is not yet complete.
+    static constexpr bool allLanesHaveSpreadAxis_() {
+        for (int l = 0; l < PL_LANES; ++l) if (!spreadAxisMapped(l)) return false;
+        return true;
+    }
     // False until sync()/processDNA() populates the cache. When false, refreshPolyRandomCell
     // skips (leaves polyRandom at whatever publishSlewed* or the test set). Set true in sync().
     bool cachedSpreadInitialized = false;
@@ -1629,3 +1669,10 @@ public:
     // Refresh visual cache after pattern changes
 
 };
+
+// CA2: the lane -> spread-axis partition must be TOTAL. A lane with no axis would make
+// refreshPolyRandomCell skip its spread refresh silently - the CA10 shape relocated to the
+// consumer. Outside the struct because a static_assert in the body cannot call a member
+// constexpr before the type is complete (the same mistake the Element matrix asserts made).
+static_assert(PatternEngine::allLanesHaveSpreadAxis_(),
+              "a probability lane has no spread axis - assign it in spreadAxisMapped/spreadAxisOf");

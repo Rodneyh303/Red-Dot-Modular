@@ -2651,18 +2651,11 @@ StepResult SequencerEngine::executeModeBSubdivided(bool mainGateRise, bool mainG
 // from the last control-rate sync(). If the lane's lock axis is not live, return without
 // writing (frozen value persists — same as the old loop skipping when locked).
 void SequencerEngine::refreshPolyRandomCell(VoiceSlot voice, LaneId engLane, int step) {
-    // Determine which lock axis this lane rides.
-    bool live;
-    switch (engLane.l) {
-        case PL_REST:     live = pe.cachedSpreadLiveR; break;   // rhythm axis
-        case PL_ACCENT:   live = pe.cachedSpreadLiveR; break;
-        case PL_VARIATION: live = pe.cachedSpreadLiveR; break;
-        case PL_LEGATO:   live = pe.cachedSpreadLiveR; break;
-        case PL_MELODY:   live = pe.cachedSpreadLiveM; break;   // melody axis
-        case PL_OCTAVE:   live = pe.cachedSpreadLiveM; break;
-        case PL_QMIX:     live = pe.cachedSpreadLiveQ; break;   // QMIX own axis
-        default: return;
-    }
+    // Which lock axis this lane rides — the ONE partition (CA2), with a compile-time
+    // completeness proof in PatternEngine.hpp. The hand-switch this replaces had a
+    // `default: return` that silently skipped any lane nobody had added to it.
+    if (engLane.l < 0 || engLane.l >= PL_LANES) return;   // out of range, not unmapped
+    const bool live = pe.spreadAxisLive(PatternEngine::spreadAxisOf(engLane.l));
     if (!pe.cachedSpreadInitialized || !live) return;   // not yet cached or frozen — leave existing value
     // VAR/LEG equal footing: this reader is generic over all 7 lanes, so a lane no
     // publisher wrote would silently apply amount 0 — which is exactly what happened to
