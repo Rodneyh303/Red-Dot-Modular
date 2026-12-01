@@ -299,6 +299,63 @@ accessor-parity gap is the reason this class keeps recurring.
 
 ---
 
+## CA9 — RESOLVED 2026-12-01 · The OUT jack and the bars beside it reported different quantities (found with CA6, scoped by Rodney)
+
+CA6 was one channel on the wrong lens. The larger case underneath it: **East's bars and East's
+OUT were reading different functions entirely.**
+
+| | East's bars | East's OUT (before) |
+|---|---|---|
+| ch0 (V1) | `effectiveProbability(Owner)` | `masterLaneProbability` → `effectiveProbability(MacroOwn)` — CA6, fixed in #406 |
+| ch1..ch15 | `effectiveProbability(Owner)` | `polyLaneProbability` → `pe.warpRow` — the CONSUMPTION mirror |
+
+Measured before the fix: the production out disagreed with the bars on **105 of 112 cells** —
+exactly 15 voices × 7 lanes, V1's seven agreeing because #406 had already moved ch0.
+
+`polyLaneProbability`'s own comment said "the CV out reports what the voice will CONSUME".
+That is the wrong authority. **Rodney's ruling:** the Sands bars and the prob OUT are about the
+probability GENERATED AND READ — the drawn value after spread, warp, LOR, slew, scrub and
+Change Alley, plus their modulation. The threshold the engine later compares it against
+(`draw >= restProb`) is consumption and is a different signal. Macro reports what Macro
+computes, East what East computes, each reflecting lane delegation.
+
+That last clause is why "one shared value" cannot be the fix: Macro's view and East's view of
+the same cell are legitimately different numbers. An earlier proposal of mine — publish the
+warp mirror and have every consumer read it — is wrong for exactly that reason and was
+withdrawn.
+
+**The fix: `src/dsp/SandsProbView.hpp`.** One view per module, mint-only (private ctor;
+`forMacro` / `forEast`), so no call site can name a lens and no consumer can invent a third.
+`at(voice, lane, step)` for the bars and Macro's out (which samples at Macro's own global LOR
+step); `sampleNow(voiceNumber, lane)` returns `{step, value}` together for East's out, because
+the jack needs the step for sample-and-hold and computing it twice is how the two drift. Six
+consumers moved onto it: East's out sweep and its three bars sites, Macro's bars and its out
+walk. No cache inside the view — Macro's sweep is already step-cached by the module and East's
+is control-rate throttled; a third copy of that policy is not wanted.
+
+**The pins.** `test/test_prob_out_equals_bars.cpp` asserts VALUE EQUALITY, not response parity:
+for each view, the out value equals the bars value at the step the out sampled. The parity
+formulation in `test_prob_out_accessor_parity` caught CA6 but could never have caught this —
+`warpRow` and `effectiveProbability` both respond to spread and warp, they just report
+different numbers. A `static_assert` pins that `SandsProbView` is not constructible with a
+lens argument, and the suite asserts the two views differ somewhere, or the equality legs
+would pass under either lens.
+
+`test/lint_prob_view_chokepoint.py` keeps the view the only way in: the module layer
+(`src/*.cpp`, `src/*.hpp`) may not call `effectiveProbability`, `laneProbability`,
+`laneProbabilityAtStep` or `polyLaneProbability` directly. Comments are exempt. Mutation-tested
+by planting a bypass. Wired into `run_all.sh`.
+
+**Now production-dead** (test-only): `laneProbability`, `laneProbabilityAtStep`,
+`polyLaneProbability`, and `finalRandomByStrand` — the last had no callers in `src/` even
+before this. Four accessors that each composed a probability a slightly different way. They
+are kept for now because several suites drive them; deleting them is a follow-up, and the lint
+prevents a new production caller meanwhile.
+
+Suites 195/195.
+
+---
+
 ## CA8 — LIVE DEFECT · `editor.laneDir` is 6 lanes wide and indexed by a 7-lane loop (found 2026-12-01 while mapping CA7)
 
 Not a duplication finding. A bug, found by following CA7's stores down.
@@ -418,6 +475,12 @@ and were re-verified against this branch's code:
 > "share the delegation primitive?" question now has a concrete candidate that did not exist
 > when this was written: `SandsTopology::owner(voice, Element)`, which answers delegation for
 > all nine ownable elements from all four stores.
+>
+> **2026-12-01 (later):** CA9 is RESOLVED — the OUT/bars divergence, the larger case CA6 sat
+> inside. Rodney settled the authority question: the jack and the bars carry the GENERATED
+> probability, per module, reflecting delegation. `SandsProbView` is the chokepoint and a lint
+> holds it. CA8 is open and waiting on nothing but the migration (convention decided:
+> voiceSlot, row 0 = V1, stride 7).
 >
 > **2026-12-01:** CA6 is RESOLVED (see its entry). Its root cause is filed as **CA7** — "mono
 > is voice 0" is false in three stores, which is why the lens could be picked per-voice at all.

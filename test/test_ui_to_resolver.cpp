@@ -841,9 +841,14 @@ int main() {
         EXPECTF(contains(macro, "sweepSigChanged(sweepSig_, eng, stepArr.data(), nV)"),
                 "StraitsSandsMacroVisual.cpp: the fingerprint gate decision is missing "
                 "— the resolve would run unconditionally again");
-        EXPECTF(contains(macro, "laneProbabilityAtStep(ch + 1, l, stepArr[l])"),
+        // The seam moved to SandsProbView — the module's ONE view, so no call site names a
+        // lens (CA6). The pinned property is unchanged: every channel reads the one
+        // accessor at Macro's own step, ch v -> voice v+1.
+        EXPECTF(contains(macro, "macroView.at(dotModular::VoiceResolver::slot(ch + 1)"),
                 "StraitsSandsMacroVisual.cpp: the out no longer reads the ONE accessor "
-                "through the resolver seam (ch v → voice v+1)");
+                "through the module's SandsProbView (ch v → voice v+1)");
+        EXPECTF(contains(macro, "SandsProbView::forMacro(eng)"),
+                "StraitsSandsMacroVisual.cpp: the out walk no longer builds Macro's view");
         EXPECTF(!contains(macro, "step != row.step"),
                 "the per-row step-NUMBER trigger survives — keyed on the step edge it "
                 "cannot skip anything else (Rodney's bisect: the 3% regression)");

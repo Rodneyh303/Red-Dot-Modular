@@ -195,6 +195,7 @@ TESTS=(
   "test_sands_snap_geom|"   # header-only: the Sands snap magnet's PURE near-miss decision (ui/SandsSnapGeom.hpp) — same-row gap window [0,2] grid units, mirroring Rack v2 updateExpanders' exact rounded-grid-box equality (the "subpanels not snapping together" fix)
   "test_spread_resolver|"
   "test_mono_is_voice_zero|$PE $SE $GS"   # CA7: the mono forms ARE the poly forms at voiceSlot 0 — proof of safety for deleting them, plus the surviving law (V1 is the spread anchor, in the audio AND the accessor)
+  "test_prob_out_equals_bars|$PE $SE $GS"   # a probability OUT carries the VALUE its own module's bars show — value equality, not response parity: East's out read pe.warpRow (consumption) for ch1..ch15 and disagreed with the bars on 105 of 112 cells
   "test_prob_out_accessor_parity|$PE $SE $GS"   # CA6: every channel of ONE probability OUT obeys ONE law — the lens follows OWNERSHIP, never which voice a channel carries. ch0 (V1) read the MacroOwn lens while ch1+ read the owner's, so with East alone ch0 showed neither East's spread (follow-CA) nor East's warp
   "test_ui_to_resolver|$PE $SE $GS"   # CC_PROMPT_UI_TO_RESOLVER_SPEC: the ONE-PRODUCER contract suite — effectiveProbability is the single producer (engine draw == bars == out, modulo the latch); ownership lenses, explicit voice, subsumption of the old formula; T4 (direction) + T5 (rate) structural halves land with their commits
   "test_unified_addressing|$SE $GS $PE $CE"   # CC_PROMPT_UNIFIED_ADDRESSING_SPEC Stage 1: the nested global->voice->lane chain, GLOBAL map first — the PASS-THROUGH GOLDEN PIN (six FNV-1a march digests captured pre-change: default config == GOLDEN_A/B/BS, and NON-DIVISIVE lane lengths 7/5/6 with pendulum/pingpong walks bit-identical — the case a bounded driver would break), the MAPPED RULES (the KNOWN-ISSUE fix: an authored window makes the driver the window walk, so default lanes read INSIDE the global window and lanes with their own windows compose against the container length), the driverTickAt unit table, reversibility (backward retraces forward), re-authoring re-bounds the reads
@@ -458,6 +459,20 @@ fi
 # exempt classes; the 137-entry baseline is the pre-gate residue outside the audit's
 # named P-A/P-B/P-C scope). ARRAY_GUARD_STRICT=0 = local debug hatch (repo precedent).
 # Skipped by the name filter unless it matches "array".
+# CA6 chokepoint: only SandsProbView composes a probability in the module layer, so a
+# strip and its OUT jack cannot report different numbers for one cell.
+# Skipped by the name filter unless it matches "prob".
+probview_fail=0
+if [ -z "$filter" ] || [[ "prob" == *"$filter"* ]]; then
+  echo "prob-view chokepoint:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  prob-view chokepoint SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_prob_view_chokepoint.py"; then
+    probview_fail=1
+  fi
+  echo "-----"
+fi
+
 guard_fail=0
 if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "array-guard (P-E):"
@@ -469,10 +484,11 @@ if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ]; then
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
+  [ $probview_fail -ne 0 ] && echo "FAILED: prob-view chokepoint"
   [ $smoke_fail -ne 0 ] && echo "FAILED: plugin-TU syntax smoke"
   exit 1
 fi
