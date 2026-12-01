@@ -1104,7 +1104,16 @@ void Monsoon::process(const ProcessArgs& args) {
         modeController->setPhaseReverse(effReverse);
         engine.pe.setReverseActive(effReverse);
     } else {
-        engine.pe.setReverseActive(false);
+        // CLOCK / GATE origins (CC_PROMPT_CLOCK_GATE_REVERSE): the draw axis follows the
+        // engine's COMMITTED reverse latch — armed by the panel or G4, promoted at the phrase
+        // wrap — instead of the hardcoded false this used to force.
+        //
+        // ONE WRITER. The draw axis is set here and nowhere else: this site picks the source
+        // by origin (phase.reverse above, the latch here) rather than each origin's path
+        // writing it for itself. The controller only passes `dir` to the executors. Two
+        // writers would have made the draw axis depend on which ran later in process(),
+        // which is the kind of ordering dependency that does not survive a refactor.
+        engine.pe.setReverseActive(engine.reverseActive());
     }
 
     MONSOON_PROF_END(clockPhase);

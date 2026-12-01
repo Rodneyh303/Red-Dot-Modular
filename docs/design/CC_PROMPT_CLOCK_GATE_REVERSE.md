@@ -198,15 +198,36 @@ would have had me fixing an engine that was right.)
 What IS pinned instead: one reverse lap returns to the starting cell, and the reverse walk
 visits the forward walk's cells in mirror order (15 of 15).
 
+**Done — the CONTROLLER WIRING** (step 2 below). The clock origin passes `rev ? -1 : +1` to
+`engine.executeModeA`; both gate paths pass it to `executeModeB` / `executeModeBSubdivided`.
+
+THE PENDING LATCH rides the CA1 skeleton rather than a hand-rolled flag:
+`LatchedControl<ReversePolicy>` with `edge(ctx) = ctx.wrapped`, ticked at the SAME
+post-advance site the Phrase-quant direction commit uses — one edge definition, one commit
+site, so an armed flip cannot land mid-phrase. `armReverse(bool)` stages,
+`reverseActive()` reads the committed value, and `reversePending()` is
+`peek(0) != read(0)` — which is exactly what the panel's PENDING LIGHT shows, and it goes
+dark on its own when the boundary consumes the flip, with no separate clear to drift out of
+step. Arming twice before the boundary is one flip (idempotent while pending, the CA rule).
+
+ONE WRITER FOR THE DRAW AXIS, which needed fixing on the way. `Monsoon.cpp`'s clock/phase
+block had `else { engine.pe.setReverseActive(false); }` — so in clock or gate mode it forced
+the draw axis off every block, and a controller that also wrote it would have won or lost by
+process() ordering. That else branch now reads `engine.reverseActive()`, and the controller
+writes the draw axis NOT AT ALL: it only passes `dir`. The site picks its source by origin
+(`phase.reverse` for phase, the latch otherwise). An ordering dependency there would not have
+survived the next refactor.
+
+Pinned (`test_clock_gate_reverse`, now 71 checks): arming does not flip immediately;
+`reversePending()` is true between the arm and the wrap; a second arm is idempotent; 8 of 16
+steps still has not committed; the wrap commits it; pending clears itself.
+
 **Still to do:**
-1. ~~GATE engine half~~ — DONE above. Remaining: — thread `int dir = +1` through `executeModeB` and
+1. ~~GATE engine half~~ — DONE. 2. ~~Controller wiring~~ — DONE. Remaining: — thread `int dir = +1` through `executeModeB` and
    `executeModeBSubdivided` to `advancePlayhead`, with the four subtleties listed above
    (boundary-interrupt clear at the REVERSE wrap, subgate ratchet/ghost on the shared
    playhead, `legatoCheckpointOnFall` direction, `advanceOffset_` composition). Spec tests
    3 and 4. Rack-free testable.
-2. CONTROLLER wiring — pass `rev ? -1 : +1` in `ModeController::executeModeA()` and the gate
-   paths; call `engine.pe.setReverseActive(rev)` where the phase path does; the PENDING flag
-   with the phrase-boundary commit. Rack-side, CI-compiled.
 3. PANEL — shift the output gates right, add `GATE4_INPUT` next to G3, the G4 assignable menu
    with REVERSE TOGGLE as its one entry. Freezes a port id, so it wants Rodney's eyes before
    the enum lands.

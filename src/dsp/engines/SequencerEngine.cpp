@@ -502,6 +502,10 @@ bool SequencerEngine::advancePlayhead(int dir, const int8_t* voiceMotion) {
         dirCtx.wrapped       = wrapped; // Phrase quant commits iff the phrase wrapped
         dirCtx.locked        = locked;
         dirCtx.scopeLiveMask = scopeLiveMask;
+        // REVERSE MODE commits HERE and nowhere else — the phrase-wrap edge, the same
+        // post-advance site the Phrase-quant direction commit uses. One commit site, so an
+        // armed flip cannot land mid-phrase (Rodney's cadence ruling).
+        reverseLatch_.tick(dirCtx);
         macroDirLatch_.policy.quant = laneFlipQuant;
         voiceDirLatch_.policy.quant = laneFlipQuant;
         macroDirLatch_.tick(dirCtx);

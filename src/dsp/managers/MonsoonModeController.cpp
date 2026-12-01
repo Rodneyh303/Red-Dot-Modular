@@ -381,6 +381,11 @@ bool ModeController::executeModeA() {
     // RATE MANAGER (S3b): the Step tier — the same condition the dispatch gated on
     // (the tier is fed by the clock sixteenth edge in this mode); no raw clock re-read.
     if (rateManager.ticked(redDot::Rate::Step)) {
+        // REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE): the committed latch value — armed by
+        // the module layer, promoted at the phrase wrap, so this reads a direction that
+        // cannot change mid-phrase. Only `dir` is set here; the DRAW axis has one writer,
+        // in Monsoon.cpp's clock/phase block, which selects its source by origin.
+        const bool rev = engine.reverseActive();
         // Phase A: accent assembled in updatePatternInput() → voices[0].accentProb.
         // Ensure pattern input is fresh
         PatternInput in = assemblePatternInput_();
@@ -389,7 +394,8 @@ bool ModeController::executeModeA() {
         StepResult result = engine.executeModeA(
             rateManager,
             in.noteValue,       // BigFive LATCH: staged in updatePatternInput (was paramManager.getNoteValue())
-            in                  // Phase A: V1 params via voices[0] (populated in updatePatternInput)
+            in,                 // Phase A: V1 params via voices[0] (populated in updatePatternInput)
+            rev ? -1 : +1       // REVERSE MODE: within-draw retrograde
         );
         
         // Handle post-execution
@@ -407,6 +413,11 @@ bool ModeController::executeModeB(const InputState& input,
                                    bool useSubGate) {
     const bool gate1Rise = input.gate1Rise;
     const bool gate1High = input.gate1 >= 1.0f;
+    // REVERSE MODE: the committed latch. Gate mode is externally clocked, so reverse means
+    // each edge advances the READ backward while time still moves forward; it composes with
+    // gate mode's own per-rise direction through StepAdvance::mirror inside the engine. The
+    // draw axis is written once, in Monsoon.cpp — not here.
+    const int revDir = engine.reverseActive() ? -1 : +1;
     // subGate subdivision (GATE mode): three edge streams — main (gate1) rise, ratchet (Gate 2)
     // in-gate, ghost (Gate 3, normalled to ratchet) in-gap.  The dispatch (Monsoon.cpp) gated
     // shouldExecute on whichever edge fired; pass all three + the ghost level to the engine.
@@ -414,7 +425,8 @@ bool ModeController::executeModeB(const InputState& input,
         PatternInput in = assemblePatternInput_();
         StepResult result = engine.executeModeBSubdivided(gate1Rise, gate1High, input.subGateRise,
                                                           in.noteValue, in,
-                                                          input.ghostRise, input.ghostHigh);
+                                                          input.ghostRise, input.ghostHigh,
+                                                          revDir);
         postExecute_(result);
         updateLastStepIndex();
         return result.stepped;
@@ -446,7 +458,8 @@ bool ModeController::executeModeB(const InputState& input,
             // Note value (which influences note length) should have no impact.
             // Pass a neutral value (e.g., 2.f for 1/4 note, a common default).
             0.f,
-            modeBPatternInput // Pass the modified PatternInput (V1 params via voices[0])
+            modeBPatternInput, // Pass the modified PatternInput (V1 params via voices[0])
+            revDir             // REVERSE MODE
         );
         
         // Handle post-execution

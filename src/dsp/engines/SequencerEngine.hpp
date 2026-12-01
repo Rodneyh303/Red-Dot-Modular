@@ -355,6 +355,27 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // copies. `scopeLive` reproduces the old dirLive_ byte-for-byte (unlocked => always live;
     // locked => only if the strand's Sands scope bit is set). `quant` is pushed from the
     // engine's laneFlipQuant just before each tick (it can change at runtime).
+    // ── REVERSE MODE's pending/committed latch (CC_PROMPT_CLOCK_GATE_REVERSE) ─────────
+    // Rodney's ruling: the toggle changes direction at the END OF THE CURRENT PHRASE, never
+    // mid-phrase, so mid-phrase the current direction runs to the wrap and the next phrase
+    // plays reversed. That is a pending value promoted at the phrase edge — exactly the CA1
+    // LatchedControl shape, so reverse rides the skeleton rather than hand-rolling a flag.
+    // One control, one edge definition, one commit site, and the committed value is
+    // unreachable except through read().
+    //
+    // UNSPECIFIED AND NOT INVENTED HERE: what reverse should do under LOCK. Direction's
+    // policy freezes a change under lock and flushes it at unlock (LOCK_SEMANTICS §9, via
+    // LaneDirPolicy::scopeLive's scope bits), but reverse has no scope bit of its own and the
+    // prompt rules only on cadence. scopeLive therefore returns true — reverse commits at the
+    // wrap whether or not the engine is locked. FLAGGED for Rodney; if it should freeze, this
+    // policy is the one place that changes.
+    struct ReversePolicy {
+        using Value = bool;
+        static constexpr std::size_t N = 1;
+        bool edge(const redDot::LatchCtx& ctx) const { return ctx.wrapped; }   // phrase only
+        bool scopeLive(std::size_t, const redDot::LatchCtx&) const { return true; }
+    };
+
     struct LaneDirPolicy {
         using Value = LaneDir;
         static constexpr std::size_t N = dotModular::NUM_STRANDS;
@@ -393,6 +414,10 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // committed is read via .read(strand), the UI stages via .stage(strand,dir). (was
     // laneDir_ / laneDirPending_.)
     redDot::LatchedControl<LaneDirPolicy> macroDirLatch_;
+    // Reverse mode: armed by the module layer (G4 edge or the panel button), promoted at the
+    // phrase wrap. Read by the controller, which passes dir to the executors and mirrors it
+    // onto the draw axis with pe.setReverseActive — the same two calls the phase origin makes.
+    redDot::LatchedControl<ReversePolicy> reverseLatch_;
     std::array<bool, dotModular::NUM_STRANDS> lanePendulum_ = {false,false,false,false,false,false}; // derived: Pendulum/PingPong
     // PingPong endpoint-repeat: when true, the tick stays at the endpoint for one extra step
     // (the endpoint step repeats) before the direction flips. Per-strand hold flag.
@@ -1325,6 +1350,17 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     int&    voiceLorRef(dotModular::VoiceSlot bank, int item)    { return voiceLorStore_[bank.v][item]; }
     int     voiceLor(dotModular::VoiceSlot bank, int item) const { return voiceLorStore_[bank.v][item]; }
     LaneDir& voiceLorDirRef(dotModular::VoiceSlot bank)          { return voiceLorDir_[bank.v]; }
+    // REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE). armReverse stages the pending value; the
+    // flip lands at the next phrase wrap. Idempotent while pending, like Change Alley's
+    // TRUE-REV arm: arming twice before the boundary is one flip.
+    void    armReverse(bool rev)   { reverseLatch_.stage(0, rev); }
+    bool    reverseActive()  const { return reverseLatch_.read(0); }
+    // What the PENDING LIGHT shows (Rodney's panel addendum): a flip is armed but the phrase
+    // has not wrapped yet, i.e. the staged value differs from the committed one. Goes dark on
+    // its own when the boundary consumes it — no separate clear, so the light cannot drift
+    // out of step with the latch.
+    bool    reversePending() const { return reverseLatch_.peek(0) != reverseLatch_.read(0); }
+
     void    setVoiceLorLocalEast(dotModular::VoiceSlot bank, bool local) { voiceLorLocalEast_[bank.v] = local; }
     bool    voiceLorFollowsMacro(dotModular::VoiceSlot bank) const { return !eastOwnsElement(bank.v, dotModular::Element::voiceLane()); }
 

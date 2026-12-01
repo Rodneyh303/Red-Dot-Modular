@@ -323,6 +323,50 @@ int main() {
         }
     }
 
+    // ── 8. THE PHRASE-BOUNDARY LATCH: armed now, flips at the wrap ─────────────────────
+    // Rodney's cadence ruling: "the toggle changes direction at the END OF THE CURRENT
+    // PHRASE, never mid-phrase". Reverse rides the CA1 LatchedControl skeleton for this —
+    // one edge definition (ctx.wrapped), one commit site (the post-advance block in
+    // advancePlayhead) — rather than a hand-rolled pending flag, which is the shape that
+    // produced the double-commit and wrong-phase drift bugs CA1 was filed for.
+    {
+        SequencerEngine eng; eng.reset(); eng.numPolyVoices = 0;
+        const PatternInput in = makeInput();
+        identityWindow(eng); populateV0(eng, in);
+
+        CHECK(!eng.reverseActive(), "reverse starts committed-off");
+        CHECK(!eng.reversePending(), "nothing is pending before anything is armed");
+
+        eng.armReverse(true);
+        CHECK(!eng.reverseActive(),
+              "arming reverse flipped it immediately — the flip must wait for the phrase "
+              "wrap, or a mid-phrase jolt is exactly what the cadence ruling forbids");
+        CHECK(eng.reversePending(),
+              "the PENDING light would be dark with a flip armed — reversePending() must be "
+              "true between the arm and the wrap");
+
+        // Arming twice before the boundary is one flip, like Change Alley's TRUE-REV.
+        eng.armReverse(true);
+        CHECK(eng.reversePending() && !eng.reverseActive(),
+              "a second arm before the boundary changed the outcome — the arm must be "
+              "idempotent while pending");
+
+        // Step short of a lap: still pending.
+        for (int i = 0; i < 8; ++i) { const auto rm = stepTick(); eng.executeModeA(rm, 4.f, in); }
+        CHECKF(!eng.reverseActive(),
+               "reverse committed mid-phrase, after %d of 16 steps", 8);
+        CHECK(eng.reversePending(), "the flip stopped being pending without committing");
+
+        // Complete the lap: the wrap commits it.
+        for (int i = 0; i < 9; ++i) { const auto rm = stepTick(); eng.executeModeA(rm, 4.f, in); }
+        CHECK(eng.reverseActive(),
+              "a full phrase did not commit the armed flip — the latch is not seeing the "
+              "wrap edge at its commit site");
+        CHECK(!eng.reversePending(),
+              "the PENDING light stayed lit after the boundary consumed the flip — it must "
+              "go dark on its own, with no separate clear to drift out of step");
+    }
+
     std::printf(failures ? "%d failed (%d checks)\n" : "all %d checks passed\n",
                 failures ? failures : checks, checks);
     return failures ? 1 : 0;
