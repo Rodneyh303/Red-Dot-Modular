@@ -1744,18 +1744,18 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         return getStrandIdx(tick, L, O, R);
     }
 
-    // ── Spread: the 4th probability modifier, now ENGINE STATE (MVC: was on the Mono visual, which the
-    // engine reached into for the draws — model reading from view. Now the model owns it). Stored in the
-    // SAME shape/order/index as lorStore_: spread[voiceSlot][editorLane], editor-ordered, slot 0 = V1
-    // (mono). Only the 4 spread lanes (editor MEL/OCT/REST/ACC = 0..3) are used; VAR/LEG (4,5) have no
-    // spread (documented-unused, keeps spread column-compatible with lorStore_ so the two can later
-    // share one modifier accessor). Written by the manager via SpreadResolver; read by the engine draws
-    // and (for its own display) the Mono visual — both through spreadE(slot, engineLane), which absorbs
-    // the engine→editor permutation at this single boundary (same trick as polyLenE).
-    std::array<std::array<float, dotModular::NUM_STRANDS>, kVoiceSlots> spread = {};   // [slot][editorLane]; spread lanes 0..3 used
-
-    float& spreadERef(int slot, int engLane) { return spread[slot][editorLane(engLane)]; }
-    float  spreadE   (int slot, int engLane) const { return spread[slot][editorLane(engLane)]; }
+    // ── Spread lives in ONE store: PatternEngine::cachedPolySpread[voiceSlot][lane], row 0 = V1.
+    // DELETED 2026-12-01 (CA7): SequencerEngine::spread[16][7] with spreadE/spreadERef. It held
+    // V1's amount in row 0 and nothing in rows 1..15 — every one of its six call sites passed
+    // slot 0 — while cachedPolySpread held rows 1..nPoly and nothing in row 0. Two arrays of
+    // identical dimensions, each using the rows the other did not, and effectiveProbability
+    // branching on v == 0 to pick one. Three claims in its comment had also gone stale: the
+    // engine→editor permutation spreadE "absorbed" is now the identity (editorLane() clamps and
+    // returns), VAR/LEG are full spread lanes since CA10 rather than "documented-unused", and the
+    // editor order puts VAR/LEG at 5/6, not 4/5.
+    //
+    // Unifying it also extends setPolySpread's coverage bitmask (spreadLanesWritten) to V1, so the
+    // read-before-publish check that caught the VAR/LEG gap for poly voices now covers V1 too.
 
 
     // Indexable strand accessors keyed by dotModular::EngineStrand order
@@ -2261,7 +2261,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // panel, so with East alone ch0 sat on a tier nobody could write: no spread,
         // no warp, while ch1+ honoured both (Rodney's scope trace).
         //
-        // NO LEAK IS REINSTATED. The Owner lens's V1 amount is spreadERef(0, lane),
+        // NO LEAK IS REINSTATED. The Owner lens's V1 amount is cachedPolySpread[0][lane],
         // published by MonsoonSandsManager::sprForLane as SpreadResolver::effective
         // with delegated = monoOwnedByMacro(lane): on a MACRO-owned lane it already IS
         // Macro's amount (macroBase + macroCVDelta, tap neutralized), and warp
@@ -2306,8 +2306,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     //                        edit cannot reach Macro's bars/out (the leak dies by
     //                        construction). Owner-INDEPENDENT: Macro's own value exists
     //                        whether or not Macro owns the lane.
-    //             Owner    — the OWNER's resolved amount (spread[0][lane] for V1,
-    //                        pe.cachedPolySpread[voice][lane] for V2+) — the same
+    //             Owner    — the OWNER's resolved amount
+    //                        (pe.cachedPolySpread[voiceSlot][lane], row 0 = V1) — the same
     //                        SpreadPolicy::effective outputs the manager writes for
     //                        the ENGINE's audio spread pass, so the engine draw and
     //                        East's bars read the value the audio consumes (East MAY
@@ -2368,9 +2368,14 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
 #endif
         const int l = (lane.l >= 0 && lane.l < PL_LANES) ? lane.l : PL_REST;
         const int v = (voice.v >= 0 && voice.v < kVoiceSlots) ? voice.v : 0;   // voiceSlot (V2+=1..15)
+        // CA7 (2026-12-01): ONE store. V1 used to live in SequencerEngine::spread[0][·] and
+        // V2+ in pe.cachedPolySpread[v][·] — two [16][7] arrays on the same lane axis, each
+        // using exactly the rows the other never touched, with this ternary choosing between
+        // them. Row 0 of cachedPolySpread is now V1's, so the branch is gone and the mono and
+        // poly amounts cannot drift apart.
         const float sp = (lens == ProbLens::MacroOwn)
             ? macroOwnSpread[l]
-            : ((v == 0) ? spreadE(0, l) : pe.cachedPolySpread[v][l]);
+            : pe.cachedPolySpread[v][l];
         // FOLLOW-CA (CC_PROMPT_east_spread_followCA_display_bug_START, Rodney's final
         // architecture): the DISPLAY view of the ONE decision — the SAME resolver
         // entry the audio path reads (redDot::resolveFollowCaSpread), with the

@@ -119,7 +119,7 @@ static void fillSlewedGolden(PatternEngine& pe) {
 static void eastSpreadWrite(SequencerEngine& se, int lane, float eastSpread) {
     PatternEngine& pe = se.pe;
     pe.cachedSpreadInitialized = true;   // refreshPolyRandomCell's gate (set in sync())
-    se.spreadERef(0, lane) = eastSpread; // the store holds the OWNER's spread on this lane
+    se.pe.setPolySpread(0, lane, eastSpread); // the store holds the OWNER's spread on this lane
     for (int i = 0; i < 16; ++i)
         pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{lane})[i] = redDot::SpreadInterp::applyPoly(pe, lane, 0, i, eastSpread);
     for (int v = 1; v < 16; ++v) {

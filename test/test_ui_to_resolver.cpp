@@ -119,7 +119,7 @@ static void fillSlewedGolden(PatternEngine& pe) {
 static void eastSpreadWrite(SequencerEngine& se, int lane, float eastSpread) {
     PatternEngine& pe = se.pe;
     pe.cachedSpreadInitialized = true;   // refreshPolyRandomCell's gate (set in sync())
-    se.spreadERef(0, lane) = eastSpread; // the store holds the OWNER's spread on this lane
+    se.pe.setPolySpread(0, lane, eastSpread); // the store holds the OWNER's spread on this lane
     for (int i = 0; i < 16; ++i)
         pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{lane})[i] = redDot::SpreadInterp::applyPoly(pe, lane, 0, i, eastSpread);
     for (int v = 1; v < 16; ++v) {
@@ -181,16 +181,15 @@ int main() {
         fillSlewedGolden(se.pe);
         se.pe.cachedSpreadInitialized = true;    // refreshPolyRandomCell's gate
         // The OWNER stores — exactly what the manager's resolver calls publish
-        // (sprForLane → spreadERef(0,·) for V1; combineSpread → cachedPolySpread for V2+):
-        se.spreadERef(0, MEL) = -0.45f;
+        // (sprForLane and combineSpread both publish into cachedPolySpread; row 0 = V1):
+        se.pe.setPolySpread(0, MEL, -0.45f);
         for (int v = 1; v < 16; ++v)
             se.pe.cachedPolySpread[v][MEL] = (v % 3) ? 0.35f : -0.7f;
-        se.pe.cachedPolySpread[0][MEL] = se.spreadE(0, MEL);   // the V1 refresh reads the same amount
         // Simulate the engine's own refresh (the manager's V1 applyMono pass + the
         // step-rate refreshPolyRandomCell — which also rebuilds the warp mirror cells):
         for (int i = 0; i < 16; ++i)
             se.pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{MEL})[i] =
-                redDot::SpreadInterp::applyPoly(se.pe, MEL, 0, i, se.spreadE(0, MEL));
+                redDot::SpreadInterp::applyPoly(se.pe, MEL, 0, i, se.pe.cachedPolySpread[0][MEL]);
         se.pe.rebuildWarpMirrorVoiceLane(0, MEL);
         for (int v = 1; v < 16; ++v)
             for (int i = 0; i < 16; ++i) se.refreshPolyRandomCell(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{MEL}, i);
@@ -202,12 +201,11 @@ int main() {
                         (double)se.effectiveProbability(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{MEL}, s, Lens::Owner));
         // ...and again on a rhythm-family lane beyond the spread core (VAR rides the
         // rhythm axis; the golden fill gives it distinct rows too):
-        se.spreadERef(0, VAR) = 0.6f;
+        se.pe.setPolySpread(0, VAR, 0.6f);
         for (int v = 1; v < 16; ++v) se.pe.cachedPolySpread[v][VAR] = -0.2f;
-        se.pe.cachedPolySpread[0][VAR] = se.spreadE(0, VAR);
         for (int i = 0; i < 16; ++i)
             se.pe.polyRandom(dotModular::VoiceResolver::slot(0 + 1), dotModular::LaneId{VAR})[i] =
-                redDot::SpreadInterp::applyPoly(se.pe, VAR, 0, i, se.spreadE(0, VAR));
+                redDot::SpreadInterp::applyPoly(se.pe, VAR, 0, i, se.pe.cachedPolySpread[0][VAR]);
         se.pe.rebuildWarpMirrorVoiceLane(0, VAR);
         for (int v = 1; v < 16; ++v)
             for (int i = 0; i < 16; ++i) se.refreshPolyRandomCell(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{VAR}, i);
@@ -247,7 +245,7 @@ int main() {
         // East owns the lane: the Owner stores carry EAST's resolved amount
         // (what combineSpread publishes when ownerEast); Macro's own store carries
         // Macro's (what publishGlobal publishes).
-        se.spreadERef(0, MEL) = -0.8f;
+        se.pe.setPolySpread(0, MEL, -0.8f);
         for (int v = 1; v < 16; ++v) se.pe.cachedPolySpread[v][MEL] = -0.8f;
         se.macroOwnSpread[MEL] = 0.5f;
         const float ownerBefore = se.effectiveProbability(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{MEL}, 7, Lens::Owner);
@@ -256,7 +254,7 @@ int main() {
                 "vacuous: the lenses agree at East=%.2f Macro=%.2f — pick a step where they differ",
                 -0.8, 0.5);
         // East's edit (the Owner stores move — the manager republishes East's amount):
-        se.spreadERef(0, MEL) = -0.95f;
+        se.pe.setPolySpread(0, MEL, -0.95f);
         for (int v = 1; v < 16; ++v) se.pe.cachedPolySpread[v][MEL] = -0.95f;
         EXPECTF(se.effectiveProbability(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{MEL}, 7, Lens::Owner) != ownerBefore,
                 "East's edit did not move the Owner lens — East's bars would be dead");
@@ -349,7 +347,7 @@ int main() {
         // discriminator: putting ch0 back on the MacroOwn lens breaks it instead of
         // passing vacuously.
         for (int l = 0; l < 7; ++l) {
-            se.spreadERef(0, l)   = -0.15f - 0.07f * l;
+            se.pe.setPolySpread(0, l, -0.15f - 0.07f * l);
             se.macroOwnSpread[l]  = -0.55f + 0.03f * l;
         }
         // Identity LOR per strand so masterLaneStep follows the driven tick (lorStore_
@@ -630,7 +628,7 @@ int main() {
                     snap[v][l][s] = se.effectiveProbability(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{l}, s, Lens::MacroOwn);
         // ── THE PERTURBATION: every array an East pass writes, at full field size ──
         for (int l = 0; l < 7; ++l) {
-            se.spreadERef(0, l) = 0.77f;                        // the V1 spread store (sprForLane's publish)
+            se.pe.setPolySpread(0, l, 0.77f);                        // the V1 spread store (sprForLane's publish)
             for (int v = 0; v < 16; ++v) se.pe.cachedPolySpread[v][l] = -0.66f;   // combineSpread's cache
             for (int v = 0; v < 16; ++v)
                 for (int s = 0; s < 16; ++s)
@@ -727,7 +725,7 @@ int main() {
     TEST("T5 RATE (purity half): the accessor is PURE (same inputs → same value, no engine mutation) and STABLE across reads — the property that makes the module's step-rate cache correct", {
         SequencerEngine se;
         fillSlewedGolden(se.pe);
-        se.spreadERef(0, MEL) = 0.33f;
+        se.pe.setPolySpread(0, MEL, 0.33f);
         se.macroOwnSpread[MEL] = -0.5f;
         for (int v = 1; v < 16; ++v) se.pe.cachedPolySpread[v][MEL] = 0.21f;
         float snap[16][16][2];
@@ -894,7 +892,7 @@ int main() {
         pe.spreadTargetMode[MEL] = 1;
         const float sp = 0.8f;
         se.pe.cachedPolySpread[1][MEL] = sp;   // the Owner amount for v2 (voiceSlot 1)
-        se.spreadERef(0, MEL) = sp;            // the Owner amount for V1
+        se.pe.setPolySpread(0, MEL, sp);            // the Owner amount for V1
 
         // CONTRACT: spread 0 → v2's OWN (its pre-remap — NOT v3's, NOT V1's).
         se.pe.cachedPolySpread[1][MEL] = 0.f;
@@ -916,7 +914,7 @@ int main() {
         // mid spread and at 0.
         for (float s2 : {0.f, -0.6f, 0.35f, 0.8f}) {
             se.pe.cachedPolySpread[1][MEL] = s2;
-            se.spreadERef(0, MEL) = s2;
+            se.pe.setPolySpread(0, MEL, s2);
             const float dispPoly = se.effectiveProbability(dotModular::VoiceResolver::slot(1 + 1), dotModular::LaneId{MEL}, S, Lens::Owner);
             const float audioPoly = redDot::SpreadInterp::applyPoly(pe, MEL, 1, S, s2);
             EXPECTF(dispPoly == audioPoly,

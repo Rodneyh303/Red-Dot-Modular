@@ -178,25 +178,31 @@ int main() {
                 EXPECT_EQ(eng.polyLenE(dotModular::VoiceResolver::slot(b + 1), dotModular::LaneId{l}), polySentinel(0, b, l));
     });
 
-    // ── 4. Spread storage on the engine (B-corrected): spread[16][6] editor-ordered, accessed
-    //       engine-order via spreadE/spreadERef. Pins the engine→editor conversion so the migration
-    //       of mono spread from the visual onto the engine is provably permutation-correct. ───────
-    SUITE("Spread engine storage: spreadERef(slot,engLane) round-trips + editor↔engine agree (identity, 5 lanes)");
-    TEST("spreadERef writes the identity-mapped cell; spreadE reads it back", {
+    // ── 4. Spread storage on the engine: ONE store, pe.cachedPolySpread[voiceSlot][lane],
+    //       row 0 = V1. CA7 (2026-12-01) deleted SequencerEngine::spread[16][7] and its
+    //       spreadE/spreadERef accessors — it held V1 in row 0 and nothing in rows 1..15 while
+    //       cachedPolySpread held rows 1..nPoly and nothing in row 0, two arrays of identical
+    //       dimensions each using the rows the other did not. The engine→editor permutation the
+    //       old accessors "absorbed" had become the identity (editorLane() clamps and returns),
+    //       which is why the conversion this suite used to pin no longer exists to pin. What is
+    //       still worth pinning is that the surviving store covers EVERY voice row including V1,
+    //       and that the publish path records coverage for V1 the same as for the poly voices. ──
+    SUITE("Spread engine storage: ONE store covers every voiceSlot incl. V1, no aliasing, coverage recorded");
+    TEST("setPolySpread round-trips at every (voiceSlot, lane), V1's row included", {
         for (int slot = 0; slot < SequencerEngine::kVoiceSlots; ++slot)
-            for (int engLane = 0; engLane < SequencerEngine::PL_LANES; ++engLane) {   // 5 spread lanes incl QMIX
+            for (int engLane = 0; engLane < SequencerEngine::PL_LANES; ++engLane) {
                 float val = 0.01f * slot + 0.001f * engLane - 0.5f;   // distinct bipolar sentinel
-                eng.spreadERef(slot, engLane) = val;
-                // engine accessor round-trips
-                EXPECT_NEAR(eng.spreadE(slot, engLane), val);
-                // and it landed at the same editor-lane cell (identity)
-                EXPECT_NEAR(eng.spread[slot][engLane], val);
+                eng.pe.setPolySpread(slot, engLane, val);
+                EXPECT_NEAR(eng.pe.cachedPolySpread[slot][engLane], val);
+                // the coverage bitmask now records V1 too — before CA7 row 0 had no publisher,
+                // so the read-before-publish check that caught the VAR/LEG gap skipped V1
+                EXPECT_EQ(eng.pe.polySpreadWritten(slot, engLane), true);
             }
     });
     TEST("distinct slots/lanes never alias (no cross-voice / cross-lane spread leak)", {
         for (int slot = 0; slot < SequencerEngine::kVoiceSlots; ++slot)
             for (int engLane = 0; engLane < SequencerEngine::PL_LANES; ++engLane)
-                EXPECT_NEAR(eng.spreadE(slot, engLane), 0.01f * slot + 0.001f * engLane - 0.5f);
+                EXPECT_NEAR(eng.pe.cachedPolySpread[slot][engLane], 0.01f * slot + 0.001f * engLane - 0.5f);
     });
     TEST("spread storage is independent of lorStore_ (writing spread leaves LOR intact)", {
         // LOR mono slot-0 sentinels from suite 1 must survive spread writes above.

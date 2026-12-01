@@ -790,6 +790,77 @@ and it differs from the production path in reach (full K from `pos`, not `kAct` 
 prune centre (`pos`, not the counter). Documented at the function rather than refactored;
 `scrub::worstGatherReach` now says explicitly that it describes the production scrub path.
 
+## CA7 (last store) — RESOLVED 2026-12-01 · The spread AMOUNT lived in two [16][7] arrays, each using the rows the other never touched
+
+**The concept.** "What spread amount applies to this (voice, lane)?" One quantity, resolved once
+per lane by `SpreadResolver::effective`.
+
+**The two implementations.**
+
+```cpp
+SequencerEngine::spread[16][7]            // slot 0 = V1; rows 1..15 never written or read
+PatternEngine::cachedPolySpread[16][7]    // rows 1..nPoly; row 0 never written
+```
+
+Same dimensions, same lane axis, disjoint live rows — and `effectiveProbability` branching on the
+voice to pick one:
+
+```cpp
+: ((v == 0) ? spreadE(0, l) : pe.cachedPolySpread[v][l]);
+```
+
+Measured, not inferred: every one of `spread`'s six call sites passes slot `0` (five
+`spreadERef(0, ·)` writes, one `spreadE(0, l)` read), so 105 of its 112 floats were dead. Every
+writer of `cachedPolySpread` opens with `for (int v = 1; ...)`, so its row 0 was dead too. The only
+reader of `spread` was that ternary — the Mono visual's read that its comment claimed turned out to
+be a comment and nothing else.
+
+**Three stale claims in the deleted store's own comment.** It said `spreadE` "absorbs the
+engine→editor permutation at this single boundary" — `editorLane()` clamps and returns, so the
+permutation had become the identity and the accessor pair was doing nothing. It said "Only the 4
+spread lanes (editor MEL/OCT/REST/ACC = 0..3) are used; VAR/LEG (4,5) have no spread" — CA10 made
+VAR/LEG full spread lanes, and the editor order puts them at 5 and 6, not 4 and 5.
+
+**The fix.** One store: `pe.cachedPolySpread[voiceSlot][lane]`, row 0 = V1. The two publishers write
+V1 through `setPolySpread(0, lane, sp)` — the same entry point the poly rows already used — and the
+ternary collapses. `SequencerEngine::spread`, `spreadE` and `spreadERef` are deleted.
+
+**What it bought beyond one array fewer.** `setPolySpread` records coverage in
+`spreadLanesWritten`, so the read-before-publish check that caught the VAR/LEG gap for poly voices
+now covers V1 as well. Before this, V1's row had no publisher going through that entry point, so
+the one lane-coverage mechanism in the spread path skipped the one voice that always exists.
+
+**The duplication was visible in a test fixture.** `test_ui_to_resolver` had to copy the value
+across:
+
+```cpp
+se.spreadERef(0, MEL) = -0.45f;
+se.pe.cachedPolySpread[0][MEL] = se.spreadE(0, MEL);   // the V1 refresh reads the same amount
+```
+
+That second line existed only because the stores did. It is gone, along with its twin for VAR.
+
+**The pin.** The repointed fixtures are the proof: `test_macro_own_output`, `test_ui_to_resolver`
+and `test_prob_out_accessor_parity` now publish V1's amount into the unified store only and assert
+the Owner lens reads it. Restoring the two-store ternary kills all three, verified by mutation —
+on the old engine a V1 publish into `cachedPolySpread[0]` was invisible to the lens, which read the
+other array. `test_probmod_roundtrip`'s spread suite was repointed too: the engine→editor conversion
+it used to pin no longer exists, so it now pins that the surviving store covers every voice row
+including V1 and that coverage is recorded for each. 201/201 suites green.
+
+**Why a duplication audit saw this one and not CA8 or CA11.** This is two arrays holding one
+quantity with a branch choosing between them — the shape an audit is built to find, and CA7 did
+find it; it was the last of its own list to close. CA8 was one number spelled with the wrong
+stride, CA11 one number spelled twice with different values. Neither is a second copy of a routine.
+
+**Not changed:** the APPLICATION cadences stay as they are. V1's arrays are written full-field at
+control rate by the mono pass (16 cells, cheap); poly rows are refreshed per step from the cache
+(`refreshPolyRandomCell`). Those differ for a reason and unifying the store does not touch them.
+
+**NEEDS RACK FEEL-TEST:** nothing should change audibly — V1's amount is the same number from the
+same resolution, now read from a different cell. Worth confirming on V1 spread with Macro alone,
+with East alone, and with both attached on a delegated lane.
+
 1. **CA1** — the `LatchedAtBoundary` skeleton. Highest value: it's where the commit-cadence drift *bugs* occur (the double-commit, then BUG 6's edge correction — two drift events, see above). Pair with the cadence pin the line-level audit proposed.
 2. **CA5** — the `PhaseHolder` / `PositionResolver` migration. The other place drift *bugs* occur (the global<voice desync); the point-fix is cheap, the migration is the class fix.
 3. **CA3** — route `applyMacroCV` through the resolver (or label it); the display-side half already rode in with the display-unify merge (an ancestor of this branch).
