@@ -47,7 +47,16 @@ struct StepAdvance {
         return (u < p) ? FORWARD : REPEAT;                  // STAGE 1/3 unipolar advance
     }
 
-    // REVERSE MODE composition (CC_PROMPT_CLOCK_GATE_REVERSE). Gate mode already had a
+    // REVERSE MODE composition — RESOLVED as MIRROR (Rodney 2026-12-01), not override.
+    // Override would force BACKWARD regardless of p, which throws away the probabilistic
+    // retrograde for as long as reverse is on: bipolar Variation would stop affecting direction
+    // at all. It agrees with mirror only at p = +1 and deadens the knob everywhere else.
+    //
+    // REPEAT -> REPEAT is part of that ruling. A held step has no direction to mirror, so reverse
+    // leaves it held; mapping REPEAT to BACKWARD would make reverse force motion where forward
+    // play repeated, changing the RHYTHM of repeats and not just their direction.
+    //
+    // (CC_PROMPT_CLOCK_GATE_REVERSE.) Gate mode already had a
     // per-rise direction — decide()'s sign, the probabilistic retrograde — so a GLOBAL
     // reverse has to compose with it rather than replace it. The enum's values ARE the
     // direction signs (BACKWARD = -1, REPEAT = 0, FORWARD = +1), so the composition is a

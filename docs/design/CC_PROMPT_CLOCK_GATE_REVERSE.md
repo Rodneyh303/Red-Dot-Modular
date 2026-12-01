@@ -59,10 +59,50 @@ So reverse has two equivalent arming sources, one latch, one light:
   - the BUTTON (momentary) — arms the pending flip
   - the G4 jack rising edge — arms the same flip, assignable as already specified
   - the LIGHT — lit while a flip is pending, cleared when the phrase boundary consumes it
-Idempotent while lit, like CA's: arming twice before the boundary is one flip, not two. Whether
-a second press CANCELS the pending flip instead is a separate ruling (CA's TRUE-REV does not
-cancel; reverse arguably should, since the user can see it is armed and may change their mind).
-FLAGGED, not assumed.
+### Second press — RESOLVED (Rodney 2026-12-01): it CANCELS. Reverse is a CYCLE, not an arm.
+
+The family is the DirCell, the only other staged control the user cycles rather than fires:
+`nxt = (((int)voiceDirLatch_.peek(pv, lane)) + d) % 4` — four presses return to the committed
+direction. Two presses do the same over reverse's two states. Dice and CA's TRUE-REV are
+deliberately NOT this; they are one-shot events that fire and are consumed, so arming twice is one
+event and there is nothing to return to. `latchTrueReverse()` says so itself: *"idempotent —
+arming while the request is pending changes nothing (one queued request, the lamp is the
+affordance)."* Reverse is a persistent direction, which is why it cycles.
+
+The cancel needs no new mechanism. Pending IS `staged != committed`, so cycling the staged value
+back to the committed one leaves nothing pending and the light goes out — no second flag and no
+clear path to forget. What shipped first computed the target from the COMMITTED state
+(`armReverse(!reverseActive())`), so a second press re-staged the same target and the flip could
+not be called off.
+
+`SequencerEngine::cycleReverse()` is the one definition, so the button, G4 and any later source
+cannot each compute the next value their own way (the Cantonment `latchRow` rule). `armReverse(bool)`
+stays for staging a specific value, and is still idempotent for a given value.
+
+### Lock — RESOLVED (Rodney 2026-12-01): reverse STAYS LIVE
+
+`ReversePolicy::scopeLive` returns true; the flip commits at the wrap locked or not. Reverse is a
+transport gesture, not generation shaping. `MonsoonLockManager` splits controls into LATCH (Spread,
+Lor, Pins, BigFive, Reseed, Direction) and LIVE (Clock, Mute, Transpose); reverse touches no
+probability array, it reverses the order a frozen pattern is read in, so it sits with Clock.
+Per-lane `Direction` is LATCH because it changes which steps feed the read. The performing reason:
+lock exists so you can play against a pattern you have committed to, and a locked pattern you
+cannot reverse is a locked pattern you cannot perform with.
+
+### Gate composition — RESOLVED (Rodney 2026-12-01): MIRROR, not override
+
+Gate mode already had a per-rise direction — `decide()`'s sign, the probabilistic retrograde — so
+reverse composes with it. Override (force BACKWARD regardless of `p`) would throw that away for as
+long as reverse is on: bipolar Variation would stop affecting direction, agreeing with mirror only
+at `p = +1` and deadening the knob everywhere else. `REPEAT -> REPEAT` is part of the ruling: a held
+step has no direction to mirror, and mapping it to BACKWARD would change the rhythm of repeats
+rather than their direction.
+
+### Patch save — RESOLVED (Rodney 2026-12-01): NO
+
+Committed reverse does not survive a save. Already the behaviour: `reverseLatch_` is a runtime
+member and `MonsoonPersistenceManager` never touches it, matching Cantonment's own note that its
+arm is *"runtime-only (like armed[] — a save never carries a request)."*
 
 ## Cadence — RESOLVED (Rodney 2026-11-22): PHRASE-BOUNDARY, not per-step
 The toggle changes direction at the END OF THE CURRENT PHRASE, never mid-phrase. A G4 edge sets a PENDING
