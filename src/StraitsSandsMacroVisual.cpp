@@ -21,6 +21,7 @@
 #include "ui/WarpCurvePopup.hpp"  // CC_PROMPT_04 STEP 3: the curve editor popup
 #include "dsp/engines/SequencerEngine.hpp"  // LaneDir
 #include "dsp/managers/SandsParameterManager.hpp"
+#include "dsp/SandsProbView.hpp"   // the ONE view of the GENERATED probability — Macro's bars and prob-OUT read the same number through it
 #include "dsp/VoiceResolver.hpp"   // activeVoiceCount + voice identity, single source of truth for the tab→voice mapping and uniform 16-voice addressing for prob-out
 #include "dsp/LaneMapping.hpp"        // lane constants + strong types (identity — tables deleted Phase 3b)
 #include "MonsoonProfile.hpp"   // CC_PROMPT_cpu_section_profile: Suspect-A counter + section timers (no-op flag-off)
@@ -1025,8 +1026,8 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
                 for (int s = 0; s < SandsVisualEditorV4::STEP_COUNT; ++s)
                     visualEditor->currentState.lanes[lane].probabilities[s] =
-                        monsoon->engine.effectiveProbability(barVoice, dotModular::LaneId{lane}, s,
-                                                             SequencerEngine::ProbLens::MacroOwn);
+                        dotModular::SandsProbView::forMacro(monsoon->engine)
+                            .at(barVoice, dotModular::LaneId{lane}, s);
             }
         }
 
@@ -1451,7 +1452,9 @@ void StraitsSandsMacroVisual::sweepProduce_() {
     // Capture the sig exactly as the resolve is about to consume it (the resolve is
     // read-only on every fingerprinted input, so the placement here is free).
     sweepSigCapture(sweepSig_, eng, stepArr.data(), nV);
-    dotModular::VoiceResolver resolver(eng);
+    // ONE view for this module, built once: Macro reads its OWN resolved amounts. The lens
+    // is not nameable at a call site, so Macro's bars and this out walk cannot diverge.
+    const auto macroView = dotModular::SandsProbView::forMacro(eng);
     for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {   // 7 poly lanes (MEL/OCT/QMIX/REST/ACC/VAR/LEG)
         StepProbRow& row = stepProb_[l];
         row.valid = true;
@@ -1459,12 +1462,14 @@ void StraitsSandsMacroVisual::sweepProduce_() {
         row.nVoices = nV;
         row.outFresh = false;   // new values: the out walk must run once
         // Uniform addressing: VCV channel ch carries voice ch+1; ch0 → voice 1 (mono).
-        // Every channel is Macro-OWN at Macro's global step — the resolver routes to
-        // the ONE accessor (effectiveProbability, MacroOwn lens) — the SAME source the
-        // bars read. East's spread on an East-owned lane cannot reach this out
+        // Every channel is Macro-OWN at Macro's global step — through macroView, the SAME
+        // view the bars read, so there is no per-call lens to get wrong. East's spread on an East-owned lane cannot reach this out
         // (one-way borrowing); only the step latch + scale differ from the bars, by design.
         for (int ch = 0; ch < nCh; ++ch)
-            row.val[ch] = resolver.laneProbabilityAtStep(ch + 1, l, stepArr[l]);
+            // Macro's OUT samples every voice at Macro's own global LOR step (stepArr[l]),
+            // through the SAME view its bars read — one lens for the module, by construction.
+            row.val[ch] = macroView.at(dotModular::VoiceResolver::slot(ch + 1),
+                                       dotModular::LaneId{l}, stepArr[l]);
 #ifdef MONSOON_PROFILE
         monsoonProfSweepCalls += (uint64_t)nCh;   // this lane's resolve count
 #endif
