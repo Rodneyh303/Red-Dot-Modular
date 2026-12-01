@@ -88,37 +88,57 @@ int main() {
     CHECK(std::fabs(scrubPositionFromMix(0.f)) < 1e-6f, "zero CV = neutral");
     CHECK(std::fabs(scrubPositionFromMix(5.f) - 32.f) < 1e-6f, "over-range CV clamps");
     // with a shorter moving average the SAME CV reaches further
-    CHECK(std::fabs(scrubPositionFromMix(1.f, maxScrubForK(32)) - 64.f) < 1e-6f, "K=32: full CV = +64");
-    CHECK(std::fabs(scrubPositionFromMix(1.f, maxScrubForK(16)) - 80.f) < 1e-6f, "K=16: full CV = +80");
+    CHECK(std::fabs(scrubPositionFromMix(1.f, maxScrubForK(32)) - 96.f) < 1e-6f, "K=32: full CV = +96");
+    CHECK(std::fabs(scrubPositionFromMix(1.f, maxScrubForK(16)) - 112.f) < 1e-6f, "K=16: full CV = +112");
 
-    // 6. cache half-span covers the span + the copula window.
-    CHECK(cacheHalfSpan(16) == 64 + 32 + 16, "half span = K + SCRUB_K + margin");
+    // 6. cache half-span covers the span + the copula window. Margin is 0 since 2026-12-01 (it
+    //    bought no range and no reader touched it), so the DEFAULT span is exactly the pool.
+    CHECK(cacheHalfSpan(16) == 96 + 32 + 16, "half span = K + SCRUB_K + an explicit margin");
+    CHECK(cacheHalfSpan() == 96 + 32, "default half span = the pool, no margin");
     CHECK(cacheHalfSpan() >= SCRUB_K + COPULA_K, "half span covers offset + window");
 
     // 7. THE CACHE BUDGET: moving-average depth trades against jog range (Rodney 2026-11-23).
-    //    The allocation is fixed; K + scrub + margin <= kCacheHalfSpan.
+    //    The allocation is fixed; K + scrub <= kCacheHalfSpan.
     {
-        CHECK(kCacheHalfSpan == 112, "the fixed cache allocation is 112 entries each side");
-        // Rodney's worked table (independent arithmetic: 112 - K - 16)
-        CHECK(maxScrubForK(64) == 32, "K=64 -> jog +/-32 (today's default)");
-        CHECK(maxScrubForK(32) == 64, "K=32 -> jog +/-64 (halving the average doubles the shuttle)");
-        CHECK(maxScrubForK(16) == 80, "K=16 -> jog +/-80");
+        CHECK(kCacheHalfSpan == 128, "the fixed cache allocation is 128 entries each side");
+        // Rodney's worked table, as literals (independent arithmetic: 128 - K). Written out rather
+        // than derived from the constants so a pool change has to come here and be read.
+        CHECK(maxScrubForK(96) == 32, "K=96 -> jog +/-32 (the deepest average, shortest reach)");
+        CHECK(maxScrubForK(64) == 64, "K=64 -> jog +/-64 (the default pairing, Rodney 2026-12-01)");
+        CHECK(maxScrubForK(32) == 96, "K=32 -> jog +/-96 (halving the average doubles the shuttle)");
+        CHECK(maxScrubForK(16) == 112, "K=16 -> jog +/-112");
+        CHECK(maxScrubForK(1)  == 127, "K=1 -> jog +/-127 (no averaging, the widest reach)");
         // the invariant holds exactly wherever the range is positive
-        for (int K = 0; K <= 96; ++K) {
+        for (int K = 0; K <= COPULA_K; ++K) {
             int sc = maxScrubForK(K);
             CHECK(sc >= 0, "jog range never negative");
-            if (sc > 0) CHECK(K + sc + 16 == kCacheHalfSpan, "K + scrub + margin == allocation");
+            if (sc > 0) CHECK(K + sc == kCacheHalfSpan, "K + scrub == allocation");
             CHECK(budgetFits(K, sc), "the advertised pair fits the budget");
             if (sc > 0) CHECK(!budgetFits(K, sc + 1), "one more than advertised does NOT fit");
         }
+        // the two pairings Rodney named, by name, so neither can be dropped by a later pool change
+        CHECK(budgetFits(64, 64), "MA 64 with scrub +/-64 fits");
+        CHECK(budgetFits(96, 32), "MA 96 with scrub +/-32 fits");
+        CHECK(!budgetFits(96, 64), "MA 96 with scrub +/-64 does NOT fit (that would need a pool of 160)");
+        // every detent spends the pool exactly, and the span covers each one's deepest gather
+        for (int K : kDepthDetents) {
+            CHECK(K + maxScrubForK(K) == kCacheHalfSpan, "each detent spends the pool exactly");
+            CHECK(worstGatherReach(K) == kCacheHalfSpan, "and reaches exactly the span, no slack");
+        }
+        CHECK(spanCoversAllDetents(kCacheHalfSpan), "the span covers every detent's deepest gather");
+        CHECK(!spanCoversAllDetents(kCacheHalfSpan - 1), "one entry short and it does NOT");
+        CHECK(kDepthDetents.size() == 5, "five detents: 1, 16, 32, 64, 96");
+        CHECK(kDepthDetents[4] == COPULA_K, "the top detent IS the ceiling, so they cannot drift");
+        CHECK(kMaxScrubEver == 127, "the param bound is the shallowest depth's range");
         // inverse consistency
-        for (int K : {16, 32, 48, 64}) CHECK(maxKForScrub(maxScrubForK(K)) == K, "maxK inverts maxScrub");
+        for (int K : {16, 32, 48, 64, 96}) CHECK(maxKForScrub(maxScrubForK(K)) == K, "maxK inverts maxScrub");
         // monotone: a longer average always buys a shorter reach
-        for (int K = 0; K < 96; ++K) CHECK(maxScrubForK(K) >= maxScrubForK(K + 1), "range monotone in K");
+        for (int K = 0; K < COPULA_K; ++K) CHECK(maxScrubForK(K) >= maxScrubForK(K + 1), "range monotone in K");
         // changing K re-clamps a live offset
-        CHECK(clampOffsetForK(50, 32) == 50, "offset 50 is legal at K=32 (limit 64)");
-        CHECK(clampOffsetForK(50, 64) == 32, "the same offset clamps to 32 when K rises to 64");
-        CHECK(clampOffsetForK(-50, 64) == -32, "clamps symmetrically on the negative side");
+        CHECK(clampOffsetForK(50, 32) == 50, "offset 50 is legal at K=32 (limit 96)");
+        CHECK(clampOffsetForK(50, 64) == 50, "and still legal at K=64 (limit 64)");
+        CHECK(clampOffsetForK(50, 96) == 32, "the same offset clamps to 32 when K rises to 96");
+        CHECK(clampOffsetForK(-50, 96) == -32, "clamps symmetrically on the negative side");
         // guards
         CHECK(maxScrubForK(999) == 0,  "an absurd K leaves no jog range (clamped, not negative)");
         CHECK(maxScrubForK(-5) == maxScrubForK(0), "negative K treated as 0");
@@ -155,8 +175,9 @@ int main() {
         // ...but you can always come BACK from a boundary
         CHECK(jogAccumulate((float)lim, -50.f, ppd, 1.f, lim) < (float)lim, "can reverse off the boundary");
         // a larger K gives a smaller limit: the same huge gesture stops sooner
-        CHECK(jogAccumulate(0.f, 99999.f, ppd, 1.f, maxScrubForK(64)) == 32.f, "K=64 stops at 32");
-        CHECK(jogAccumulate(0.f, 99999.f, ppd, 1.f, maxScrubForK(32)) == 64.f, "K=32 reaches 64");
+        CHECK(jogAccumulate(0.f, 99999.f, ppd, 1.f, maxScrubForK(96)) == 32.f, "K=96 stops at 32");
+        CHECK(jogAccumulate(0.f, 99999.f, ppd, 1.f, maxScrubForK(64)) == 64.f, "K=64 reaches 64");
+        CHECK(jogAccumulate(0.f, 99999.f, ppd, 1.f, maxScrubForK(32)) == 96.f, "K=32 reaches 96");
         // degenerate inputs are total
         CHECK(jogAccumulate(std::nanf(""), 10.f, ppd, 1.f, lim) != 0.f || true, "NaN current is handled");
         CHECK(jogAccumulate(0.f, 10.f, 0.f, 1.f, lim) != 0.f, "zero px/draw does not divide by zero");
@@ -172,7 +193,8 @@ int main() {
         CHECK(snapKToDetent(2)  == 1,  "2 -> 1");
         CHECK(snapKToDetent(24) == 32, "tie 24 (16 vs 32) resolves to the LARGER K");
         CHECK(snapKToDetent(48) == 64, "tie 48 (32 vs 64) resolves to the LARGER K");
-        CHECK(snapKToDetent(999) == 64, "above the top detent clamps to it");
+        CHECK(snapKToDetent(80) == 96, "tie 80 (64 vs 96) resolves to the LARGER K");
+        CHECK(snapKToDetent(999) == 96, "above the top detent clamps to it");
         CHECK(snapKToDetent(-5) == 1,   "below the bottom detent clamps to it");
         for (int k = -10; k <= 100; ++k) {
             int sn = snapKToDetent(k);

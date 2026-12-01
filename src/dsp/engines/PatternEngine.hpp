@@ -1400,13 +1400,12 @@ public:
                   "must be the window the engine actually gathers (MovingAverageCopula::K)");
 
     // The prune must cover the deepest LEGAL gather at every depth detent, or it evicts entries
-    // the next gather still wants. scrub::worstGatherReach states that demand; this asserts the
-    // span meets it. With the old local SCRUB_K = 6 the span was 86 and every detent demanded 96,
-    // so this assert fails on the pre-fix header — that is the proof the churn was real.
-    static_assert(DRAW_CACHE_HALF_SPAN >= redDot::scrub::worstGatherReach(redDot::scrub::kDepthDetents[0]) &&
-                  DRAW_CACHE_HALF_SPAN >= redDot::scrub::worstGatherReach(redDot::scrub::kDepthDetents[1]) &&
-                  DRAW_CACHE_HALF_SPAN >= redDot::scrub::worstGatherReach(redDot::scrub::kDepthDetents[2]) &&
-                  DRAW_CACHE_HALF_SPAN >= redDot::scrub::worstGatherReach(redDot::scrub::kDepthDetents[3]),
+    // the next gather still wants. scrub::spanCoversAllDetents states that demand over the whole
+    // detent array; this asserts the span meets it. With the old local SCRUB_K = 6 the span was 86
+    // and every detent demanded 96, so this fails on that header — the proof the churn was real.
+    // Since the margin went to 0 the span EQUALS the reach, so a widened pool or a new detent that
+    // does not spend the pool exactly breaks the build instead of quietly churning.
+    static_assert(redDot::scrub::spanCoversAllDetents((int)DRAW_CACHE_HALF_SPAN),
                   "draw-cache prune span is narrower than a legal gather at some depth detent: "
                   "live entries would be evicted and recomputed every gather");
     template <class Cache>
@@ -1426,6 +1425,20 @@ public:
     // normal space. r==0 (slew knob = 1) short-circuits to the raw draw u[0] BITWISE (the
     // bit-identity guarantee) — never routed through PhiInv/Phi. Full K-term recompute each call
     // (never a running sum); the cache memoises the per-draw PhiInv, which is the ~91% cost.
+    //
+    // WHO REACHES THE GATHER (checked 2026-12-01). In production, NOBODY. The three call sites
+    // (recomputeEffective{Rhythm,Melody,Qmix}) all sit inside the `else { // r==0 }` arm and pass
+    // the same slew this function re-derives r from, so the r==0 short-circuit above always fires
+    // and only ONE position is read. The gather below is the REFERENCE readout that the copula
+    // tests drive directly (test_slew_copula, test_voice_count_partial) — not dead code, but not a
+    // production path either, and worth knowing before reasoning about cache reach from it.
+    //
+    // It differs from the production path in two ways. It gathers the compile-time K, not the
+    // active depth kAct, so its reach from `pos` is the full ceiling. And it prunes around `pos`
+    // rather than around the counter. Neither matters while only tests enter it: a test reads at
+    // an unscrubbed position, so K behind pos is inside the span. It WOULD matter if a scrubbed
+    // production read were ever routed here — scrub::worstGatherReach describes the production
+    // scrub path (kAct taps from N-f), not this one. Give it a kAct before changing that.
     inline void patternRhythmAt(int64_t pos, float slew, RhythmDraw& out) const {
         pruneDrawCache_(rhythmDrawCache_, pos);   // bound the cache to the live window (before any cache ref is taken)
         const float r = slewKnobToR(slew);
