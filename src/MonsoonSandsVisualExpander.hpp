@@ -149,7 +149,7 @@ struct MonsoonSandsVisualExpander : Module {
         // (name panel slots) but reserve NO param slots — OwnerCell reads/writes editor.monoOwner
         // via get/setMonoOwner (persisted as editorMonoOwner, default Mono owns).
         // Direction (6 lanes): STORE-BACKED (MVC step 1d). dirDispId ids KEPT (name panel slots)
-        // but reserve NO param slots — DirCell reads/writes editor.laneDir[15*6+lane] via
+        // but reserve NO param slots — DirCell reads/writes editor.laneDir at the V1 row (kMonoLaneDirRow) via
         // get/setMonoLaneDir (persisted as editorLaneDir). Only the gate-mod jack (input) is here.
         for (int l = 0; l < dotModular::SandsGrid::MONO_LANES; ++l) {
             configInput(dirModId(l), std::string(names[l]) + " direction gate-mod");

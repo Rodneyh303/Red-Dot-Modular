@@ -38,7 +38,7 @@ LOCK_SEMANTICS:307 has the ruling row (array READ, like LOR -> LATCH).
 But `MonsoonLockManager.hpp` has **no `Direction` and no `Owner` entry**. The enum has 13 controls;
 these two are missing. Phase 2 must ADD them, not just thread them.
 
-Their state lives in the store: `editor.laneDir[96]` (Monsoon.hpp:616), accessed via
+Their state lives in the store: `editor.laneDir[112]` (16 x 7, `redDot::laneDir::index`), accessed via
 `getLaneDir/setLaneDir` (:729-732) and `getMonoLaneDir/setMonoLaneDir`. Written from the Sands visual
 editors (StraitsEastSandsVisual.cpp:514 DirCell, :922 `monoDirAuthority`). Owner similarly.
 

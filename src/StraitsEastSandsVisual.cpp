@@ -1464,7 +1464,13 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 // through monoDirAuthority above (which IS East's monoDirId when East owns V1,
                 // and Mono's/Macro's cell otherwise — writing monoDirId unconditionally would
                 // just poke a store nobody reads).
-                if (ch != 0) { if (auto* m = redDot::lookupMonsoon(mod)) m->setLaneDir(ch - 1, lane, (float)nxt); }
+                // The STORE row is the voiceSlot (V1 -> 0, V2..V16 -> 1..15), which is `ch` — not
+                // `pv`. pv = ch - 1 is the POLY-BANK index, correct for voiceDirLatch_ above and
+                // wrong here: this write used it, so cycling V2's direction wrote V1's row and
+                // V16's wrote V15's. A leftover from the Phase A move of this store off poly-bank
+                // rows onto voiceSlot rows (CA8); the DirCell read path already uses
+                // currentSlot(), so display and store disagreed on which voice they meant.
+                if (ch != 0) { if (auto* m = redDot::lookupMonsoon(mod)) m->setLaneDir(ch, lane, (float)nxt); }
                 // (dirDispId proxy write DELETED — MVC step 1d: the store-backed DirCell reads
                 // getLaneDir live; the store write above is what the cell now displays.)
             }

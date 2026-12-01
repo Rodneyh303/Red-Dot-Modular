@@ -103,7 +103,7 @@ struct MonsoonExpanderManager {
         int paramId = -1;              // param-backed source (legacy; no live callers after de-param)
         // Field-backed sources (MVC de-param): direction lives in the Monsoon store, not a param.
         // eastMonoLane >= 0 marks a field source; macroGlobal selects WHICH store region:
-        //   false → Monsoon::getMonoLaneDir(eastMonoLane)  (Mono V1 or East V1 — editor.laneDir[15*6+l])
+        //   false → Monsoon::getLaneDir(kMonoLaneDirRow, eastMonoLane)  (Mono V1 or East V1)
         //   true  → Monsoon::getGlobalDir(eastMonoLane)    (Macro global — editor.globalDir[l])
         int eastMonoLane = -1;         // >=0 => field-backed; the lane index for the accessor
         bool macroGlobal = false;      // true => Macro global field (getGlobalDir), else getMonoLaneDir
