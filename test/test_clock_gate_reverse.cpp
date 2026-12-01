@@ -345,11 +345,13 @@ int main() {
               "the PENDING light would be dark with a flip armed — reversePending() must be "
               "true between the arm and the wrap");
 
-        // Arming twice before the boundary is one flip, like Change Alley's TRUE-REV.
+        // armReverse stages a SPECIFIC value, so staging the same value twice is one flip.
+        // (What a PRESS does is cycleReverse, which is the next leg — it cycles, it does not
+        // re-stage the same value.)
         eng.armReverse(true);
         CHECK(eng.reversePending() && !eng.reverseActive(),
-              "a second arm before the boundary changed the outcome — the arm must be "
-              "idempotent while pending");
+              "staging the same value twice changed the outcome — armReverse must be "
+              "idempotent for a given value while pending");
 
         // Step short of a lap: still pending.
         for (int i = 0; i < 8; ++i) { const auto rm = stepTick(); eng.executeModeA(rm, 4.f, in); }
@@ -365,6 +367,72 @@ int main() {
         CHECK(!eng.reversePending(),
               "the PENDING light stayed lit after the boundary consumed the flip — it must "
               "go dark on its own, with no separate clear to drift out of step");
+    }
+
+    // ── REVERSE IS A 2-STATE CYCLE: a second press CANCELS the pending flip ─────────────
+    // Rodney's ruling, 2026-12-01. The family is the DirCell (four presses return to the
+    // committed direction), not dice or TRUE-REV (one-shot events, where arming twice is one
+    // event and there is nothing to return to). Reverse is a persistent direction, so pressing
+    // twice means "I changed my mind".
+    //
+    // The cancel is not a separate mechanism: pending IS staged != committed, so cycling the
+    // staged value back to the committed one leaves nothing pending and the light goes out.
+    // Before this, the press computed its target from the COMMITTED state
+    // (armReverse(!reverseActive())), so a second press re-staged the same target and the flip
+    // could not be called off.
+    {
+        SequencerEngine eng; eng.reset(); eng.numPolyVoices = 0;
+        const PatternInput in = makeInput();
+        identityWindow(eng); populateV0(eng, in);
+        const auto lap = [&]() { for (int i = 0; i < 17; ++i) { const auto rm = stepTick(); eng.executeModeA(rm, 4.f, in); } };
+
+        CHECK(!eng.reverseActive() && !eng.reversePending(), "cycle: starts off and idle");
+
+        eng.cycleReverse();
+        CHECK(eng.reversePending() && !eng.reverseActive(), "cycle: one press arms the flip");
+
+        eng.cycleReverse();
+        CHECK(!eng.reversePending(),
+              "cycle: a SECOND press left the flip armed — the whole point of the cycle is that "
+              "it cancels, and the pending light must go dark with it");
+        CHECK(!eng.reverseActive(), "cycle: and cancelling must not commit anything either");
+
+        // Cancelled means cancelled: a full phrase must pass with nothing happening.
+        lap();
+        CHECK(!eng.reverseActive(),
+              "cycle: the cancelled flip committed at the boundary anyway");
+        CHECK(!eng.reversePending(), "cycle: and nothing was left pending behind it");
+
+        // Third press re-arms, and this one is allowed to land.
+        eng.cycleReverse();
+        CHECK(eng.reversePending(), "cycle: a third press arms again");
+        lap();
+        CHECK(eng.reverseActive(), "cycle: the re-armed flip committed at the boundary");
+        CHECK(!eng.reversePending(), "cycle: the light goes dark once consumed");
+
+        // Now committed-ON, the cycle has to work the same way coming back.
+        eng.cycleReverse();
+        CHECK(eng.reversePending() && eng.reverseActive(),
+              "cycle: from committed-ON, one press arms the flip back to forward and reverse "
+              "stays active until the wrap");
+        eng.cycleReverse();
+        CHECK(!eng.reversePending(),
+              "cycle: the second press must cancel from the ON side too, not just from OFF");
+        CHECK(eng.reverseActive(), "cycle: and reverse stays ON, since the flip was called off");
+        lap();
+        CHECK(eng.reverseActive(), "cycle: still ON a phrase later — nothing was pending");
+
+        // An ODD number of presses always leaves a flip armed, an EVEN number never does.
+        // This is the property the cycle gives and the old committed-state read did not.
+        for (int presses = 1; presses <= 9; ++presses) {
+            SequencerEngine e2; e2.reset(); e2.numPolyVoices = 0;
+            identityWindow(e2); populateV0(e2, in);
+            for (int i = 0; i < presses; ++i) e2.cycleReverse();
+            char m[96];
+            std::snprintf(m, sizeof m, "cycle: %d press%s leaves pending == %s",
+                          presses, presses == 1 ? "" : "es", (presses % 2) ? "true" : "false");
+            CHECK(e2.reversePending() == (bool)(presses % 2), m);
+        }
     }
 
     std::printf(failures ? "%d failed (%d checks)\n" : "all %d checks passed\n",

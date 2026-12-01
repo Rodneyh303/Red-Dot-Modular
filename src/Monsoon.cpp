@@ -1153,16 +1153,20 @@ void Monsoon::process(const ProcessArgs& args) {
     input.subGateConnected = false; input.subGateRise = false;
     input.ghostConnected = false; input.ghostRise = false; input.ghostHigh = false;
     const bool gate3Rise = cachedGate3Connected && gate3Trig.process(input.gate3, 0.1f, 1.f);
-    // REVERSE MODE: arm a direction flip from either source. The flip does NOT happen here —
-    // armReverse only stages, and the engine's reverseLatch_ commits it at the next phrase
+    // REVERSE MODE: cycle the direction flip from either source. The flip does NOT happen here —
+    // cycleReverse only stages, and the engine's reverseLatch_ commits it at the next phrase
     // wrap, which is what keeps a mid-phrase jolt impossible. Mode-agnostic on purpose: the
     // phase origin has its own reverse source, and arming while in phase mode simply leaves
     // a staged value that applies when the user returns to clock or gate.
+    //
+    // Both sources go through the ONE engine method, so a second press OR a second gate rise
+    // before the boundary cancels the flip — see cycleReverse for why the cycle is the right
+    // family here and dice is not.
     {
         const bool g4Rise  = inputs[GATE4_INPUT].isConnected()
                           && gate4Trig.process(inputs[GATE4_INPUT].getVoltage(), 0.1f, 1.f);
         const bool btnRise = reverseBtn.process(params[REVERSE_PARAM].getValue() > 0.5f);
-        if (g4Rise || btnRise) engine.armReverse(!engine.reverseActive());
+        if (g4Rise || btnRise) engine.cycleReverse();
     }
     if (modeSelect == 1) {
         // GATE origin: TWO explicit subgate inputs, NO normalling (GATE_SUBDIVISION_STEP_GATE.md §271).

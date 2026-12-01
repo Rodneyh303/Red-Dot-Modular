@@ -363,12 +363,18 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // One control, one edge definition, one commit site, and the committed value is
     // unreachable except through read().
     //
-    // UNSPECIFIED AND NOT INVENTED HERE: what reverse should do under LOCK. Direction's
-    // policy freezes a change under lock and flushes it at unlock (LOCK_SEMANTICS §9, via
-    // LaneDirPolicy::scopeLive's scope bits), but reverse has no scope bit of its own and the
-    // prompt rules only on cadence. scopeLive therefore returns true — reverse commits at the
-    // wrap whether or not the engine is locked. FLAGGED for Rodney; if it should freeze, this
-    // policy is the one place that changes.
+    // LOCK — RESOLVED (Rodney 2026-12-01): reverse STAYS LIVE under lock. scopeLive returns
+    // true, so the flip commits at the wrap whether or not the engine is locked.
+    //
+    // Why it is not Direction's policy, which freezes under lock and flushes at unlock
+    // (LOCK_SEMANTICS §9, via LaneDirPolicy::scopeLive's scope bits): MonsoonLockManager splits
+    // controls into LATCH (generation shaping — Spread, Lor, Pins, BigFive, Reseed, Direction)
+    // and LIVE (transport and output mapping — Clock, Mute, Transpose). Reverse touches no
+    // probability array; it reverses the order a frozen pattern is READ in, which puts it with
+    // Clock. Per-lane Direction is LATCH because it changes which steps feed the read and so
+    // shapes the pattern. The performing reason is the same one: lock exists so you can play
+    // against a pattern you have committed to, and a locked pattern you cannot reverse is a
+    // locked pattern you cannot perform with.
     struct ReversePolicy {
         using Value = bool;
         static constexpr std::size_t N = 1;
@@ -1350,10 +1356,27 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     int&    voiceLorRef(dotModular::VoiceSlot bank, int item)    { return voiceLorStore_[bank.v][item]; }
     int     voiceLor(dotModular::VoiceSlot bank, int item) const { return voiceLorStore_[bank.v][item]; }
     LaneDir& voiceLorDirRef(dotModular::VoiceSlot bank)          { return voiceLorDir_[bank.v]; }
-    // REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE). armReverse stages the pending value; the
-    // flip lands at the next phrase wrap. Idempotent while pending, like Change Alley's
-    // TRUE-REV arm: arming twice before the boundary is one flip.
+    // REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE). armReverse stages a specific value; the flip
+    // lands at the next phrase wrap.
     void    armReverse(bool rev)   { reverseLatch_.stage(0, rev); }
+
+    // WHAT A PRESS OR A GATE RISE DOES (Rodney's ruling, 2026-12-01): reverse is a CYCLE over its
+    // two states, not a one-shot arm, so a second press before the boundary CANCELS the flip.
+    //
+    // This advances the PENDING value, which is what makes the cancel fall out for free: pending
+    // is defined as staged != committed, so staging back to the committed value leaves nothing
+    // pending and the light goes out. No second flag, no clear path to forget.
+    //
+    // Shaped after the DirCell, the only other staged control the user cycles rather than fires:
+    //   nxt = (((int)voiceDirLatch_.peek(pv, lane)) + d) % 4;      // StraitsEastSandsVisual
+    // Four presses there return to the committed direction; two presses here do the same over two
+    // states. Dice and Change Alley's TRUE-REV are deliberately NOT this: they are one-shot events
+    // that fire and are consumed, so arming twice is one event and there is nothing to return to.
+    // Reverse is a persistent direction, which is why it cycles instead.
+    //
+    // It lives on the engine rather than at the call site so the button, GATE4 and any later
+    // source cannot each compute the next value their own way — the Cantonment latchRow rule.
+    void    cycleReverse()         { reverseLatch_.stage(0, !reverseLatch_.peek(0)); }
     bool    reverseActive()  const { return reverseLatch_.read(0); }
     // What the PENDING LIGHT shows (Rodney's panel addendum): a flip is armed but the phrase
     // has not wrapped yet, i.e. the staged value differs from the committed one. Goes dark on
