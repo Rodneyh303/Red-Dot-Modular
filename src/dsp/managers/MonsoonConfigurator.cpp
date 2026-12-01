@@ -71,8 +71,11 @@ void MonsoonConfigurator::setup(Monsoon* m) {
     m->configParam(RHYTHM_MIX_PARAM, -(float)redDot::scrub::kMaxScrubEver, (float)redDot::scrub::kMaxScrubEver, 0.f, "Rhythm scrub", " draws");  // Part B offset-direct: value = signed draw offset; 0 = live; widget maps rotation to the ACTIVE range (maxScrubForK)
     m->configParam(MELODY_MIX_PARAM, -(float)redDot::scrub::kMaxScrubEver, (float)redDot::scrub::kMaxScrubEver, 0.f, "Melody scrub", " draws");  // Part B offset-direct: value = signed draw offset; 0 = live; widget maps rotation to the ACTIVE range (maxScrubForK)
     m->configParam(QMIX_MIX_PARAM, -(float)redDot::scrub::kMaxScrubEver, (float)redDot::scrub::kMaxScrubEver, 0.f, "Q-mix scrub", " draws");  // Part B offset-direct: value = signed draw offset; 0 = live; widget maps rotation to the ACTIVE range (maxScrubForK)
-    // Part B: per-stream MA depth K — integer taps, snapped; detents {1,16,32,64,96} live in
-    // the widget (snapKToDetent). K is a copula-WINDOW parameter like slew: latched every
+    // Part B: per-stream MA depth K — integer taps. The detents {1,16,32,64,96} are applied in
+    // ParameterManager::get*Depth (snapKToDetent), not here and not in the widget: that is the
+    // one read the engine, the probability display and the scrub budget all share, so none of
+    // them can disagree about which K is live. configParam just gives the continuous range.
+    // K is a copula-WINDOW parameter like slew: latched every
     // cycle, consumed at the draw boundary. Shorter K = less smoothing, LONGER jog reach
     // (the cache-budget trade: K=96 -> +/-32, 64 -> +/-64, 32 -> +/-96, 16 -> +/-112).
     // Range from the constants; the DEFAULT stays 64, NOT the new 96 ceiling, so loading an
