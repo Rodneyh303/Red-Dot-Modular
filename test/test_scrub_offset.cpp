@@ -205,6 +205,43 @@ int main() {
         }
     }
 
+    // 10. THE DEPTH READ PATH: every knob position the user can reach lands on a detent.
+    //     depthFromParam IS what ParameterManager::get{Rhythm,Melody,Qmix}Depth does with the
+    //     raw param, so this drives the real composition and not a copy. Before 2026-12-01
+    //     nothing called snapKToDetent at all: the knob was a continuous 1..COPULA_K trimpot that
+    //     the getters merely rounded, while two comments claimed the widget snapped.
+    {
+        // sweep the whole continuous range finely, including the fractional values a trimpot
+        // actually produces and the out-of-range values a bad CV or a stale patch could hand in
+        for (int q = -400; q <= 4400; ++q) {
+            const float raw = (float)q / 40.f;            // -10.0 .. 110.0 in 0.025 steps
+            const int   k   = depthFromParam(raw);
+
+            bool isDetent = false;
+            for (int d : kDepthDetents) if (k == d) isDetent = true;
+            CHECK(isDetent, "10: every reachable knob position resolves to a detent");
+            CHECK(k >= kMinCopulaK && k <= COPULA_K, "10: and stays inside the depth bounds");
+            CHECK(budgetFits(k, maxScrubForK(k)), "10: with a range that fits the pool");
+            CHECK(k + maxScrubForK(k) == kCacheHalfSpan, "10: spending the pool exactly");
+            CHECK(depthFromParam((float)k) == k, "10: the resolved K is a fixed point");
+        }
+        // the table, through the read path, at the knob values that produce it
+        CHECK(depthFromParam(96.f) == 96, "10: knob at the top is K=96 -> +/-32");
+        CHECK(depthFromParam(64.f) == 64, "10: knob at 64 is the default pairing -> +/-64");
+        CHECK(depthFromParam(64.4f) == 64, "10: 64.4 rounds down and stays on 64");
+        CHECK(depthFromParam(1.f)  == 1,  "10: knob at the bottom is K=1 -> +/-127");
+        CHECK(depthFromParam(0.f)  == kMinCopulaK, "10: below the range clamps up, not to 0");
+        CHECK(depthFromParam(1e9f) == COPULA_K,    "10: above the range clamps to the ceiling");
+        // a value BETWEEN detents must not survive the read - the defect this leg exists for
+        for (int between : {7, 24, 40, 55, 73, 85}) {
+            bool landed = false;
+            for (int d : kDepthDetents) if (depthFromParam((float)between) == d) landed = true;
+            CHECK(landed, "10: an off-detent knob value never reaches the engine as itself");
+            CHECK(depthFromParam((float)between) != between || between == 1,
+                  "10: and it is actually moved, not passed through");
+        }
+    }
+
     if (g_fail == 0) std::printf("  OK\n");
     else             std::printf("  %d FAILURE(S)\n", g_fail);
     return g_fail ? 1 : 0;

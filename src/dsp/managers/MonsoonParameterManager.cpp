@@ -151,14 +151,28 @@ float ParameterManager::getMelodyMix() const { return clampv(readParam_(MELODY_M
 float ParameterManager::getQmixSlew() const { return clampv(readParam_(DICE_SLEW_Q_PARAM, -1.f, 1.f) + cv3Offsets[4], -1.f, 1.f); }
 float ParameterManager::getQmixMix() const { return clampv(readParam_(QMIX_MIX_PARAM, -95.f, 95.f) + cv3Offsets[5] * scrubCvScale_[2], -95.f, 95.f); }
 
-// Part B: per-stream MA depth K (integer taps 1..64; the param snaps, CV none for now —
-// depth is a structural choice like note length, not a modulation target yet).
-// MA depth bounds come from redDot::scrub (kMinCopulaK..COPULA_K) rather than repeating 64:
-// the ceiling is also the compile-time tap-array size and the DEPTH_*_PARAM range, and a clamp
-// that lagged behind it would silently cap the deepest detent.
-int ParameterManager::getRhythmDepth() const { return rack::math::clamp((int)std::lround(readParam_(DEPTH_R_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K)), redDot::scrub::kMinCopulaK, redDot::scrub::COPULA_K); }
-int ParameterManager::getMelodyDepth() const { return rack::math::clamp((int)std::lround(readParam_(DEPTH_M_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K)), redDot::scrub::kMinCopulaK, redDot::scrub::COPULA_K); }
-int ParameterManager::getQmixDepth()  const { return rack::math::clamp((int)std::lround(readParam_(DEPTH_Q_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K)), redDot::scrub::kMinCopulaK, redDot::scrub::COPULA_K); }
+// Part B: per-stream MA depth K (integer taps, CV none for now — depth is a structural choice
+// like note length, not a modulation target yet).
+//
+// Bounds come from redDot::scrub (kMinCopulaK..COPULA_K) rather than repeating the number: the
+// ceiling is also the compile-time tap-array size and the DEPTH_*_PARAM range, and a clamp that
+// lagged behind it would silently cap the deepest detent.
+//
+// SNAPPED TO THE DETENTS HERE (2026-12-01), which is the one read the engine, the probability
+// display and the scrub budget all go through — so they cannot disagree about which K is live.
+// Two comments used to say the WIDGET snapped (Monsoon.hpp, MonsoonConfigurator.cpp) and nothing
+// called snapKToDetent at all; the knob was a continuous 1..COPULA_K trimpot that these getters
+// merely rounded. Two things were wrong with that beyond the false comment. A continuous depth
+// cannot be returned to by hand, and reproducing a position is the whole reason the jog offsets
+// snap to integers. And because maxScrubForK() is computed from the live K, a continuous depth
+// re-clamped the scrub offset continuously, dragging the draw you were sitting on; across five
+// detents it moves in steps you can learn.
+// The composition itself lives in redDot::scrub::depthFromParam so test_scrub_offset drives
+// the real thing rather than a re-implementation of it.
+
+int ParameterManager::getRhythmDepth() const { return redDot::scrub::depthFromParam(readParam_(DEPTH_R_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K)); }
+int ParameterManager::getMelodyDepth() const { return redDot::scrub::depthFromParam(readParam_(DEPTH_M_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K)); }
+int ParameterManager::getQmixDepth()  const { return redDot::scrub::depthFromParam(readParam_(DEPTH_Q_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K)); }
 
 // ──── Octave Range Getters ──────────────────────────────────────────────────
 

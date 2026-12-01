@@ -220,6 +220,22 @@ constexpr int snapKToDetent(int k, const std::array<int, N>& detents) {
 // Default-detent overload, so callers that want the standard stops need not name the array.
 constexpr int snapKToDetent(int k) { return snapKToDetent(k, kDepthDetents); }
 
+// A raw DEPTH_*_PARAM value -> the live K. This is the whole of what
+// ParameterManager::get{Rhythm,Melody,Qmix}Depth does with the knob, kept here so a headless
+// test drives the real composition instead of a copy of it: round, clamp into
+// [kMinCopulaK, COPULA_K], then snap to a detent.
+//
+// The snap is what makes a depth setting reproducible. A continuous knob over 1..96 cannot be
+// returned to by hand, and returning to a position is the reason the jog offsets snap to
+// integers in the first place. It also keeps the jog range stepping in five learnable jumps:
+// maxScrubForK() reads the live K, so a continuous depth re-clamps the scrub offset
+// continuously and drags whatever draw you were sitting on.
+inline int depthFromParam(float raw) {
+    const int rounded = (int)std::lround(raw);
+    const int bounded = std::max(kMinCopulaK, std::min(COPULA_K, rounded));
+    return snapKToDetent(bounded);
+}
+
 // Does a given half-span cover the deepest gather at EVERY detent, where "deepest" means the
 // range THE LIVE BUDGET actually hands out — maxScrubForK at kCacheHalfSpan, not at the span
 // under test. Passing the span under test into the range calculation makes the comparison

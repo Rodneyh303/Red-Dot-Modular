@@ -328,8 +328,10 @@ namespace MonsoonIds {
 
         // ── Part B (CC_PROMPT_SCRUB32): per-stream MA DEPTH K (R/M/Q). IDs are FROZEN
         //    here deliberately (saved patches carry param ids; geometry is provisional,
-        //    ids are not — the prompt's ruling). Integer K in [1, 64], default 64; the
-        //    widget snaps to the detent set {1, 16, 32, 64} (snapKToDetent). Latched every
+        //    ids are not — the prompt's ruling). Integer K in [kMinCopulaK, COPULA_K],
+        //    default 64; ParameterManager::get*Depth snaps the read to the detent set
+        //    {1, 16, 32, 64, 96} (snapKToDetent) — the knob itself is a plain continuous
+        //    trimpot, and the snap lives at the one read everything shares. Latched every
         //    control cycle, consumed at the DRAW boundary with slew (one window-param
         //    consume), and the scrub budget re-clamps when a K commit shrinks the range
         //    (the accepted jump — the readout shows it). ──
