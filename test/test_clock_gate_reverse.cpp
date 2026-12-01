@@ -196,6 +196,177 @@ int main() {
         }
     }
 
+    // ── 4. GATE RETROGRADE: each gate edge reads one step BACKWARD ─────────────────────
+    // Spec test 3. Gate mode is externally clocked, so reverse means the READ walks back
+    // through the pattern while time still moves forward.
+    //
+    // p = +1 is the golden pin: StepAdvance::decide(1, u) is FORWARD for every u, so every
+    // rise moves the playhead. Under reverse, StepAdvance::mirror turns that into BACKWARD
+    // for every rise — which is what makes this comparison exact rather than statistical.
+    {
+        SequencerEngine fwd, rev;
+        const PatternInput in = makeInput();
+        for (SequencerEngine* e : { &fwd, &rev }) {
+            e->reset(); e->numPolyVoices = 0; identityWindow(*e); populateV0(*e, in);
+            e->voices[VoiceResolver::slot(1)].variationProb = 1.f;   // always advance
+        }
+
+        std::vector<int> fwdSteps, revSteps;
+        for (int i = 0; i < 16; ++i) {
+            fwd.executeModeB(/*gate1Rise=*/true, /*gate1High=*/true, 4.f, in, +1);
+            fwdSteps.push_back(fwd.getRhythmStep());
+        }
+        for (int i = 0; i < 16; ++i) {
+            rev.executeModeB(true, true, 4.f, in, -1);
+            revSteps.push_back(rev.getRhythmStep());
+        }
+
+        int fwdMoved = 0, revBackward = 0;
+        for (size_t i = 1; i < fwdSteps.size(); ++i)
+            if (((fwdSteps[i] - fwdSteps[i-1]) + 16) % 16 == 1) ++fwdMoved;
+        for (size_t i = 1; i < revSteps.size(); ++i)
+            if (((revSteps[i-1] - revSteps[i]) + 16) % 16 == 1) ++revBackward;
+
+        CHECKF(fwdMoved >= 14,
+               "vacuous: the forward gate walk did not step forward (%d of 15) — p=1 should "
+               "advance on every rise", fwdMoved);
+        CHECKF(revBackward >= 14,
+               "GATE retrograde: only %d of 15 rises stepped one cell BACKWARD — dir is not "
+               "reaching advancePlayhead through the decision mirror", revBackward);
+    }
+
+    // ── 5. ONE REVERSE LAP, AND REVERSE IS THE FORWARD WALK MIRRORED ──────────────────
+    // Spec test 3's remaining clause was "the boundary interrupt clears at the reverse wrap".
+    // That is NOT observable from a Rack-free rig, and finding out why is worth recording:
+    //
+    //   - the interrupt clears gs.gateHeld BEFORE the step executes ("Applied before wasHeld
+    //     capture"), and the step then re-arms it for the new note, so nothing is visible
+    //     after executeModeB returns — measured FORWARD as well as reverse: both give zero
+    //     observed clears, so there is no reverse asymmetry to catch here;
+    //   - `wrapped`'s other consumers are the Phrase-quant direction commit and the
+    //     module-layer draw roll, neither of which moves inside executeModeB (the draw
+    //     counter stays put in both directions across two laps).
+    //
+    // atPhraseEdge() is (netSteps_ % len) == 0 — direction-agnostic by construction, and its
+    // own comment records it as bit-identical on cold reverse. So the clause is a FEEL-TEST,
+    // recorded as such in the spec rather than pinned by a test that cannot see it.
+    //
+    // What IS provable is the traversal: one reverse lap returns to the starting cell, and
+    // the reverse walk visits the forward walk's cells in mirror order.
+    {
+        SequencerEngine fwd, rev;
+        const PatternInput in = makeInput();
+        for (SequencerEngine* e : { &fwd, &rev }) {
+            e->reset(); e->numPolyVoices = 0; identityWindow(*e); populateV0(*e, in);
+            e->voices[VoiceResolver::slot(1)].variationProb = 1.f;
+        }
+        std::vector<int> f, r;
+        for (int i = 0; i < 17; ++i) { fwd.executeModeB(true, true, 4.f, in, +1); f.push_back(fwd.getRhythmStep()); }
+        for (int i = 0; i < 17; ++i) { rev.executeModeB(true, true, 4.f, in, -1); r.push_back(rev.getRhythmStep()); }
+
+        CHECKF(f.front() == f.back(),
+               "a forward lap did not return to the starting cell (%d -> %d)", f.front(), f.back());
+        CHECKF(r.front() == r.back(),
+               "a reverse lap did not return to the starting cell (%d -> %d)", r.front(), r.back());
+        // Cell k of the reverse walk is cell (16 - k) mod 16 of the forward walk: the same
+        // ring traversed the other way from the same entry.
+        int mirrored = 0;
+        for (int k = 1; k < 16; ++k) if (r[k] == f[16 - k]) ++mirrored;
+        CHECKF(mirrored == 15,
+               "the reverse walk is not the forward walk mirrored (%d of 15 cells match) — "
+               "reverse is visiting a different set of cells, not the same ring backward",
+               mirrored);
+    }
+
+    // ── 6. GATE SUBDIVIDED reverse walks the SHARED playhead backward ─────────────────
+    // Spec test 4. The ratchet and ghost streams do not carry their own direction — they
+    // move the one playhead through the same decision. So mirroring the decision has to be
+    // enough for them too; if it were not, the subgate stream would drift against the main
+    // gate in reverse.
+    {
+        SequencerEngine eng; eng.reset(); eng.numPolyVoices = 0;
+        const PatternInput in = makeInput();
+        identityWindow(eng); populateV0(eng, in);
+        eng.voices[VoiceResolver::slot(1)].variationProb = 1.f;
+
+        std::vector<int> steps;
+        for (int i = 0; i < 16; ++i) {
+            eng.executeModeBSubdivided(/*mainGateRise=*/true, /*mainGateHigh=*/true,
+                                       /*subGateRise=*/false, 4.f, in,
+                                       /*ghostRise=*/false, /*ghostHigh=*/false, -1);
+            steps.push_back(eng.getRhythmStep());
+        }
+        int backward = 0;
+        for (size_t i = 1; i < steps.size(); ++i)
+            if (((steps[i-1] - steps[i]) + 16) % 16 == 1) ++backward;
+        CHECKF(backward >= 14,
+               "GATE SUBDIVIDED retrograde: only %d of 15 main-gate rises stepped backward "
+               "— the subdivided path is not mirroring its decision", backward);
+    }
+
+    // ── 7. GATE FORWARD IS UNTOUCHED ──────────────────────────────────────────────────
+    // Spec test 5 for the gate half: a defaulted dir and an explicit +1 must agree, or
+    // threading the parameter changed today's behaviour.
+    {
+        SequencerEngine a, b;
+        const PatternInput in = makeInput();
+        for (SequencerEngine* e : { &a, &b }) {
+            e->reset(); e->numPolyVoices = 0; identityWindow(*e); populateV0(*e, in);
+            e->voices[VoiceResolver::slot(1)].variationProb = 1.f;
+        }
+        for (int i = 0; i < 16; ++i) {
+            a.executeModeB(true, true, 4.f, in);        // defaulted
+            b.executeModeB(true, true, 4.f, in, +1);    // explicit
+            CHECKF(a.getRhythmStep() == b.getRhythmStep(),
+                   "gate rise %d: defaulted dir and explicit +1 disagree (%d vs %d)",
+                   i, a.getRhythmStep(), b.getRhythmStep());
+        }
+    }
+
+    // ── 8. THE PHRASE-BOUNDARY LATCH: armed now, flips at the wrap ─────────────────────
+    // Rodney's cadence ruling: "the toggle changes direction at the END OF THE CURRENT
+    // PHRASE, never mid-phrase". Reverse rides the CA1 LatchedControl skeleton for this —
+    // one edge definition (ctx.wrapped), one commit site (the post-advance block in
+    // advancePlayhead) — rather than a hand-rolled pending flag, which is the shape that
+    // produced the double-commit and wrong-phase drift bugs CA1 was filed for.
+    {
+        SequencerEngine eng; eng.reset(); eng.numPolyVoices = 0;
+        const PatternInput in = makeInput();
+        identityWindow(eng); populateV0(eng, in);
+
+        CHECK(!eng.reverseActive(), "reverse starts committed-off");
+        CHECK(!eng.reversePending(), "nothing is pending before anything is armed");
+
+        eng.armReverse(true);
+        CHECK(!eng.reverseActive(),
+              "arming reverse flipped it immediately — the flip must wait for the phrase "
+              "wrap, or a mid-phrase jolt is exactly what the cadence ruling forbids");
+        CHECK(eng.reversePending(),
+              "the PENDING light would be dark with a flip armed — reversePending() must be "
+              "true between the arm and the wrap");
+
+        // Arming twice before the boundary is one flip, like Change Alley's TRUE-REV.
+        eng.armReverse(true);
+        CHECK(eng.reversePending() && !eng.reverseActive(),
+              "a second arm before the boundary changed the outcome — the arm must be "
+              "idempotent while pending");
+
+        // Step short of a lap: still pending.
+        for (int i = 0; i < 8; ++i) { const auto rm = stepTick(); eng.executeModeA(rm, 4.f, in); }
+        CHECKF(!eng.reverseActive(),
+               "reverse committed mid-phrase, after %d of 16 steps", 8);
+        CHECK(eng.reversePending(), "the flip stopped being pending without committing");
+
+        // Complete the lap: the wrap commits it.
+        for (int i = 0; i < 9; ++i) { const auto rm = stepTick(); eng.executeModeA(rm, 4.f, in); }
+        CHECK(eng.reverseActive(),
+              "a full phrase did not commit the armed flip — the latch is not seeing the "
+              "wrap edge at its commit site");
+        CHECK(!eng.reversePending(),
+              "the PENDING light stayed lit after the boundary consumed the flip — it must "
+              "go dark on its own, with no separate clear to drift out of step");
+    }
+
     std::printf(failures ? "%d failed (%d checks)\n" : "all %d checks passed\n",
                 failures ? failures : checks, checks);
     return failures ? 1 : 0;

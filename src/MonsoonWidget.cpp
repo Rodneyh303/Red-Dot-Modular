@@ -537,6 +537,11 @@ MonsoonWidget::MonsoonWidget(Monsoon* module) {
 
         // Part B (CC_PROMPT_SCRUB32): per-stream MA DEPTH — plain snapped trims on the
         // provisional right strip (ids frozen; geometry temporary until the panel rework).
+        // REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE): the arm button. Geometry is
+        // provisional — the spare band right of the jack row, aligned to the DEPTH
+        // columns ("functional now, pretty later", Rodney). The param id is not
+        // provisional: saved patches carry it.
+        bindParam<VCVButton>("param_REVERSE_PARAM", MonsoonIds::REVERSE_PARAM);
         bindParam<Trimpot>  ("param_DEPTH_R_PARAM", MonsoonIds::DEPTH_R_PARAM);
         bindParam<Trimpot>  ("param_DEPTH_M_PARAM", MonsoonIds::DEPTH_M_PARAM);
         bindParam<Trimpot>  ("param_DEPTH_Q_PARAM", MonsoonIds::DEPTH_Q_PARAM);
@@ -558,6 +563,9 @@ MonsoonWidget::MonsoonWidget(Monsoon* module) {
         bindLight<MediumLight<RedLight>>  ("light_MUTE_LIGHT",        MonsoonIds::MUTE_LIGHT);
         bindLight<MediumLight<BlueLight>> ("light_RESET_LIGHT",       MonsoonIds::RESET_LIGHT);
         bindLight<MediumLight<GreenLight>>("light_RUN_GATE_LIGHT",    MonsoonIds::RUN_GATE_LIGHT);
+        // Lit while a reverse flip is ARMED and the phrase has not wrapped — the same
+        // arm/consume shape as the dice lights.
+        bindLight<MediumLight<GreenLight>>("light_REVERSE_PENDING_LIGHT", MonsoonIds::REVERSE_PENDING_LIGHT);
 
         // Inputs (two rows) — bound by name
         bindInput<PJ301MPort>("input_RUN_GATE_INPUT",      MonsoonIds::RUN_GATE_INPUT);
@@ -566,6 +574,7 @@ MonsoonWidget::MonsoonWidget(Monsoon* module) {
         bindInput<PJ301MPort>("input_GATE1_INPUT",         MonsoonIds::GATE1_INPUT);
         bindInput<PJ301MPort>("input_GATE2_INPUT",         MonsoonIds::GATE2_INPUT);
         bindInput<PJ301MPort>("input_GATE3_MOD_INPUT",     MonsoonIds::GATE3_MOD_INPUT);
+        bindInput<PJ301MPort>("input_GATE4_INPUT",         MonsoonIds::GATE4_INPUT);   // REVERSE: 2nd arming source
         bindInput<PJ301MPort>("input_CLK_INPUT",           MonsoonIds::CLK_INPUT);
         bindInput<PJ301MPort>("input_LENGTH_INPUT",        MonsoonIds::LENGTH_INPUT);
         bindInput<PJ301MPort>("input_OFFSET_INPUT",        MonsoonIds::OFFSET_INPUT);
@@ -1065,6 +1074,8 @@ void MonsoonWidget::draw(const DrawArgs& args) {
         labelAt("input_GATE1_INPUT",         JLBL, "G1");
         labelAt("input_GATE2_INPUT",         JLBL, "G2");
         labelAt("input_GATE3_MOD_INPUT",     JLBL, "G3");
+        labelAt("input_GATE4_INPUT",         JLBL, "G4");
+        labelAt("param_REVERSE_PARAM",      -6.f, "REV");
         labelAt("input_CLK_INPUT",           JLBL, "CLK");
         labelAt("input_LENGTH_INPUT",        JLBL, "LEN");
         labelAt("input_OFFSET_INPUT",        JLBL, "OFF");

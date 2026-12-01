@@ -1104,7 +1104,16 @@ void Monsoon::process(const ProcessArgs& args) {
         modeController->setPhaseReverse(effReverse);
         engine.pe.setReverseActive(effReverse);
     } else {
-        engine.pe.setReverseActive(false);
+        // CLOCK / GATE origins (CC_PROMPT_CLOCK_GATE_REVERSE): the draw axis follows the
+        // engine's COMMITTED reverse latch — armed by the panel or G4, promoted at the phrase
+        // wrap — instead of the hardcoded false this used to force.
+        //
+        // ONE WRITER. The draw axis is set here and nowhere else: this site picks the source
+        // by origin (phase.reverse above, the latch here) rather than each origin's path
+        // writing it for itself. The controller only passes `dir` to the executors. Two
+        // writers would have made the draw axis depend on which ran later in process(),
+        // which is the kind of ordering dependency that does not survive a refactor.
+        engine.pe.setReverseActive(engine.reverseActive());
     }
 
     MONSOON_PROF_END(clockPhase);
@@ -1144,6 +1153,17 @@ void Monsoon::process(const ProcessArgs& args) {
     input.subGateConnected = false; input.subGateRise = false;
     input.ghostConnected = false; input.ghostRise = false; input.ghostHigh = false;
     const bool gate3Rise = cachedGate3Connected && gate3Trig.process(input.gate3, 0.1f, 1.f);
+    // REVERSE MODE: arm a direction flip from either source. The flip does NOT happen here —
+    // armReverse only stages, and the engine's reverseLatch_ commits it at the next phrase
+    // wrap, which is what keeps a mid-phrase jolt impossible. Mode-agnostic on purpose: the
+    // phase origin has its own reverse source, and arming while in phase mode simply leaves
+    // a staged value that applies when the user returns to clock or gate.
+    {
+        const bool g4Rise  = inputs[GATE4_INPUT].isConnected()
+                          && gate4Trig.process(inputs[GATE4_INPUT].getVoltage(), 0.1f, 1.f);
+        const bool btnRise = reverseBtn.process(params[REVERSE_PARAM].getValue() > 0.5f);
+        if (g4Rise || btnRise) engine.armReverse(!engine.reverseActive());
+    }
     if (modeSelect == 1) {
         // GATE origin: TWO explicit subgate inputs, NO normalling (GATE_SUBDIVISION_STEP_GATE.md §271).
         // Gate 1 = main, Gate 2 = ratchet, Gate 3 = ghost (the §421 mode-agnostic invariant; pitch
@@ -1679,7 +1699,8 @@ void Monsoon::process(const ProcessArgs& args) {
 
         if (uiManager) {
             // Move these here from per-sample logic
-            uiManager->updateDiceLights(engine.pe.isRhythmSeedPending(), engine.pe.isMelodySeedPending(), engine.pe.isQmixSeedPending());
+            uiManager->updateDiceLights(engine.pe.isRhythmSeedPending(), engine.pe.isMelodySeedPending(), engine.pe.isQmixSeedPending(),
+                                        engine.reversePending());
             uiManager->updateLockLight(locked);
             uiManager->updateMuteLight(muted);
             

@@ -33,7 +33,11 @@ public:
     /// Update dice lights (rhythm, melody and qmix). qmixSeedPending defaults to false so the
     /// batch updateAllLights() (which has no qmix state) still compiles; the live per-block path
     /// in Monsoon.cpp passes engine.pe.isQmixSeedPending() explicitly.
-    void updateDiceLights(bool rhythmSeedPending, bool melodySeedPending, bool qmixSeedPending = false);
+    // reversePending is PASSED IN, not read off mainModule: this manager holds a
+    // type-erased rack::engine::Module* (it touches only lights/params), so it cannot
+    // see Monsoon::engine. Same shape as the three seed flags above it.
+    void updateDiceLights(bool rhythmSeedPending, bool melodySeedPending, bool qmixSeedPending = false,
+                          bool reversePending = false);
     
     /// Update lock indicator light
     void updateLockLight(bool locked);

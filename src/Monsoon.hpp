@@ -336,6 +336,13 @@ namespace MonsoonIds {
         DEPTH_M_PARAM,
         DEPTH_Q_PARAM,
 
+        // ── REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE) ──────────────────────────────
+        // The momentary that ARMS a direction flip. The flip itself lands at the next
+        // phrase boundary (Rodney's cadence ruling), so this param only stages — the
+        // engine's reverseLatch_ owns the commit. Idempotent while pending, like Change
+        // Alley's TRUE-REV arm. Id appended and FROZEN: saved patches carry param ids.
+        REVERSE_PARAM,
+
         NUM_PARAMS
     };
 
@@ -425,6 +432,12 @@ namespace MonsoonIds {
         POLY_DNA_VOICE_14_OFF_INPUT,
         POLY_DNA_VOICE_15_LEN_INPUT,
         POLY_DNA_VOICE_15_OFF_INPUT,
+
+        // ── REVERSE MODE: the G4 jack, the second arming source ──────────────────────
+        // A rising edge arms the same pending flip the button does. Assignable like G3
+        // (the Gate3Target pattern), with REVERSE TOGGLE its only target today. Id
+        // appended and FROZEN.
+        GATE4_INPUT,
 
         NUM_INPUTS
     };
@@ -591,6 +604,12 @@ namespace MonsoonIds {
         // (between press and the phrase boundary), like R/M.
         QMIX_DICE_LIGHT,
 
+        // ── REVERSE MODE: lit while a flip is ARMED but the phrase has not wrapped ───
+        // Driven straight from engine.reversePending() (staged != committed), so it goes
+        // dark when the boundary consumes the flip without a separate clear that could
+        // drift out of step with the latch — the Change Alley dice-light shape.
+        REVERSE_PENDING_LIGHT,
+
         NUM_LIGHTS
     };
 
@@ -712,6 +731,13 @@ struct Monsoon : Module {
     int  cv3Target   = CV3_RHYTHM_SLEW;
     int  gate3Target = G3_REDICE_R;
     dsp::SchmittTrigger gate3Trig;   // rising-edge detect for GATE3 actions
+    // REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE): two arming sources, one pending flip.
+    // Both call engine.armReverse(!engine.reverseActive()), which is naturally idempotent —
+    // pressing twice before the phrase wrap stages the same value twice, so it is one flip
+    // (the Change Alley TRUE-REV rule). Whether a second press should CANCEL instead is an
+    // open ruling, flagged in the prompt; cancelling would be armReverse(reverseActive()).
+    dsp::SchmittTrigger gate4Trig;   // rising-edge detect for the G4 reverse arm
+    dsp::BooleanTrigger reverseBtn;  // the panel REV button
     dsp::SchmittTrigger rafflesGateTrig[14];  // Raffles's 14 die-action gates (incl Last*)
     // Per-voice "sounding this gate cycle" latch (Mode B poly gate-width follow).  Latched from
     // voices[i].gs.gateHeld right after executePolyVoices runs (onset/landing/rest decision — in
