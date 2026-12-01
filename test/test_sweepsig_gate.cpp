@@ -35,7 +35,8 @@
 #include "PatternEngine.hpp"
 #include "SequencerEngine.hpp"
 #include "SpreadInterp.hpp"
-#include "VoiceResolver.hpp"    // the prob-out seam the widget's resolve drives
+#include "VoiceResolver.hpp"
+#include "SandsProbView.hpp"    // the prob-out seam the widget's resolve drives
 #include "WarpF.hpp"
 #include <cstdio>
 #include <cstring>
@@ -86,10 +87,12 @@ static void fillSlewedGolden(PatternEngine& pe) {
 // The widget's exact resolve shape: ch 0..nV carry voices 1..nV+1 (ch0 → the mono
 // voice), every channel Macro-OWN at the lane's step. [out lane][ch].
 static void resolveAll(SequencerEngine& se, const int stepArr[7], int nV, float out[7][16]) {
-    dotModular::VoiceResolver rr(se);
+    // Mirrors the widget: ONE view for the module, built once, every channel through it.
+    const auto macroView = dotModular::SandsProbView::forMacro(se);
     for (int l = 0; l < 7; ++l)
         for (int ch = 0; ch <= nV; ++ch)
-            out[l][ch] = rr.laneProbabilityAtStep(ch + 1, l, stepArr[l]);
+            out[l][ch] = macroView.at(dotModular::VoiceResolver::slot(ch + 1),
+                                      dotModular::LaneId{l}, stepArr[l]);
 }
 static bool sameBits(float a, float b) { return std::memcmp(&a, &b, sizeof(float)) == 0; }
 
@@ -317,9 +320,15 @@ int main() {
                 "StraitsSandsMacroVisual.cpp: the fingerprint gate decision is missing");
         EXPECTF(contains(macro, "sweepSigCapture(sweepSig_, eng, stepArr.data(), nV)"),
                 "StraitsSandsMacroVisual.cpp: the signature capture is missing");
-        EXPECTF(contains(macro, "laneProbabilityAtStep(ch + 1, l, stepArr[l])"),
+        // The seam moved: Macro's resolve now goes through SandsProbView, the module's ONE
+        // view, so no call site names a lens (CA6). The property pinned is unchanged —
+        // every channel reads the one accessor at Macro's own step, ch v -> voice v+1.
+        EXPECTF(contains(macro, "macroView.at(dotModular::VoiceResolver::slot(ch + 1)"),
                 "StraitsSandsMacroVisual.cpp: the resolve no longer reads the ONE "
-                "accessor through the resolver seam (ch v → voice v+1)");
+                "accessor through the module's view (ch v → voice v+1)");
+        EXPECTF(contains(macro, "SandsProbView::forMacro(eng)"),
+                "StraitsSandsMacroVisual.cpp: the out walk no longer builds Macro's view — "
+                "a per-call lens could come back");
         EXPECTF(!contains(macro, "step != row.step"),
                 "the per-row step-NUMBER trigger survives — keyed on the step edge it "
                 "cannot skip anything else (Rodney's bisect: the 3% regression)");

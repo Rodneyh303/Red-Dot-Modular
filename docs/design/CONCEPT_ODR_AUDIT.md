@@ -288,8 +288,132 @@ accessor-parity gap is the reason this class keeps recurring.
 > And `applyAnchorV1Only` turned out to have live callers (`SpreadManager.hpp:308` plus four
 > suites), so it stays; it now reads `polySlewedPub(pe, lane, 0, step)`.
 >
-> **Still open — the three stores, which are the root.** Each needs a Rack feel-test, so they
-> are not folded into the mechanical pass.
+> **Correction to this entry, 2026-12-01.** It first listed the direction split as
+> `macroDirLatch_` vs `laneDirV_[v]`. **`laneDirV_` does not exist** — it was retired, and every
+> remaining mention is a comment saying "was `laneDirV_`". I took the name from the stale
+> comment at `SequencerEngine.hpp:1562` and repeated it in this document, which is the exact
+> failure this document exists to catalogue. The ninth such comment this session. The real
+> member is `voiceDirLatch_` (a `LatchedBank2D`).
+>
+> And the direction STORE is already unified: `kMonoLaneDirRow == 0`, so
+> `getLaneDir(kMonoLaneDirRow, l)` and `getLaneDir(0, l)` are the same cell, and both arms
+> resolve through the same `redDot::resolveDirItem`. What is left is two latch objects holding
+> one answer, and two different delegated-flag sources (`src.macroGlobal` from
+> `monoDirAuthority` vs `topo.owner(v, l) == MACRO`). Whether those two agree is worth a pin.
+>
+> **Still open — the two real stores, which are the root.** Lane tick and spread amount. Each
+> needs a Rack feel-test, so they are not folded into a mechanical pass.
+
+---
+
+## CA9 — RESOLVED 2026-12-01 · The OUT jack and the bars beside it reported different quantities (found with CA6, scoped by Rodney)
+
+CA6 was one channel on the wrong lens. The larger case underneath it: **East's bars and East's
+OUT were reading different functions entirely.**
+
+| | East's bars | East's OUT (before) |
+|---|---|---|
+| ch0 (V1) | `effectiveProbability(Owner)` | `masterLaneProbability` → `effectiveProbability(MacroOwn)` — CA6, fixed in #406 |
+| ch1..ch15 | `effectiveProbability(Owner)` | `polyLaneProbability` → `pe.warpRow` — the CONSUMPTION mirror |
+
+Measured before the fix: the production out disagreed with the bars on **105 of 112 cells** —
+exactly 15 voices × 7 lanes, V1's seven agreeing because #406 had already moved ch0.
+
+`polyLaneProbability`'s own comment said "the CV out reports what the voice will CONSUME".
+That is the wrong authority. **Rodney's ruling:** the Sands bars and the prob OUT are about the
+probability GENERATED AND READ — the drawn value after spread, warp, LOR, slew, scrub and
+Change Alley, plus their modulation. The threshold the engine later compares it against
+(`draw >= restProb`) is consumption and is a different signal. Macro reports what Macro
+computes, East what East computes, each reflecting lane delegation.
+
+That last clause is why "one shared value" cannot be the fix: Macro's view and East's view of
+the same cell are legitimately different numbers. An earlier proposal of mine — publish the
+warp mirror and have every consumer read it — is wrong for exactly that reason and was
+withdrawn.
+
+**The fix: `src/dsp/SandsProbView.hpp`.** One view per module, mint-only (private ctor;
+`forMacro` / `forEast`), so no call site can name a lens and no consumer can invent a third.
+`at(voice, lane, step)` for the bars and Macro's out (which samples at Macro's own global LOR
+step); `sampleNow(voiceNumber, lane)` returns `{step, value}` together for East's out, because
+the jack needs the step for sample-and-hold and computing it twice is how the two drift. Six
+consumers moved onto it: East's out sweep and its three bars sites, Macro's bars and its out
+walk. No cache inside the view — Macro's sweep is already step-cached by the module and East's
+is control-rate throttled; a third copy of that policy is not wanted.
+
+**The pins.** `test/test_prob_out_equals_bars.cpp` asserts VALUE EQUALITY, not response parity:
+for each view, the out value equals the bars value at the step the out sampled. The parity
+formulation in `test_prob_out_accessor_parity` caught CA6 but could never have caught this —
+`warpRow` and `effectiveProbability` both respond to spread and warp, they just report
+different numbers. A `static_assert` pins that `SandsProbView` is not constructible with a
+lens argument, and the suite asserts the two views differ somewhere, or the equality legs
+would pass under either lens.
+
+`test/lint_prob_view_chokepoint.py` keeps the view the only way in: the module layer
+(`src/*.cpp`, `src/*.hpp`) may not call `effectiveProbability`, `laneProbability`,
+`laneProbabilityAtStep` or `polyLaneProbability` directly. Comments are exempt. Mutation-tested
+by planting a bypass. Wired into `run_all.sh`.
+
+**Now production-dead** (test-only): `laneProbability`, `laneProbabilityAtStep`,
+`polyLaneProbability`, and `finalRandomByStrand` — the last had no callers in `src/` even
+before this. Four accessors that each composed a probability a slightly different way. They
+are kept for now because several suites drive them; deleting them is a follow-up, and the lint
+prevents a new production caller meanwhile.
+
+Suites 195/195.
+
+---
+
+## CA8 — LIVE DEFECT · `editor.laneDir` is 6 lanes wide and indexed by a 7-lane loop (found 2026-12-01 while mapping CA7)
+
+Not a duplication finding. A bug, found by following CA7's stores down.
+
+The lane axis went 6 → 7 with the sands consolidation (`STRAND_LEGATO = 6`,
+`NUM_STRANDS = 7`, "was 6"). The loops that read and write direction were widened to 7, and
+`MonsoonExpanderManager.cpp:445` documents deleting its old `l < POLY_LANES` arm as dead code
+on exactly that ground. But the store did not move:
+
+```cpp
+float laneDir[96] = {0};                                              // Monsoon.hpp:910 — 16 x 6
+float getLaneDir(int v, int lane) const { return editor.laneDir[v*6 + lane]; }   // :1616, no bounds check
+void  setLaneDir(int v, int lane, float x) { editor.laneDir[v*6 + lane] = x; }   // :1617
+```
+
+Its neighbour in the same struct is `bool eastOwns[112]` — **16 × 7**. One array of the pair got
+the migration; the other did not.
+
+**Consequences, all on live paths:**
+
+| | effect |
+|---|---|
+| read, lane 6, v < 15 | `getLaneDir(v, 6)` = `laneDir[(v+1)*6 + 0]` = voice **v+1's MELODY** direction. LEGATO follows another voice's melody lane. |
+| read, lane 6, v = 15 | `laneDir[96]` — one past the array. |
+| write, lane 6 | `setLaneDir(v, 6, x)` clobbers voice v+1's MELODY direction cell. The East DIR cells are built for `lane < EAST_LANES` and `EAST_LANES == 7`, so the UI reaches it. |
+| write, lane 6, v = 15 | out-of-bounds write into adjacent struct storage. The next declared member is `eastOwns`. The exact landing depends on layout and is not asserted here. |
+
+Both direction staging loops run `l < NUM_STRANDS` with no guard
+(`MonsoonExpanderManager.cpp:138-143` reset, `:445-468` push), and the push reaches
+`v = effPolyVoices` from the `v = 1` loop at `:214`.
+
+**A second, independent problem in the same array — the row convention.** The declaration
+comment at `:905` says poly-bank (`v = 0..14 -> V2..V16, v = 15 -> V1/mono`); the accessor
+comment at `:1612` says row 0 = V1. They contradict each other, and the writers disagree too:
+`StraitsEastSandsVisual.cpp:717` and `:1453` write voiceSlot rows (V1 → 0), while `:1466`
+writes `setLaneDir(ch - 1, ...)` from a `ch = 0..15` loop whose `ch == 0` arm is V1 — so a
+direction gate-mod aimed at V2 writes row 0, the row the UI shows for V1. The array's own
+comment says "Scheduled for reconciliation — MVC_UNIFICATION.md step 1". A lint cannot settle
+which convention is intended; that is Rodney's call.
+
+**The gate:** `test/lint_store_axis_width.py` reads `NUM_STRANDS` and `kVoiceSlots` from source
+and checks each per-(voice, lane) editor store's stride and declared length against them. It
+FAILS on `laneDir` today. It is deliberately NOT wired into `run_all.sh` yet — doing that while
+the defect is open would turn the suite red for everyone; it gets wired in with the fix, the
+same PENDING pattern `lint_probmod_vocabulary.py` already uses.
+
+**The fix is not mechanical.** Widening to `16 × 7` changes the persisted array length
+(`MonsoonPersistenceManager.cpp:202` and `:585` write and read exactly 96 floats), so it needs
+a patch migration mapping old `v*6 + lane` to new `v*7 + lane`, and that migration has to know
+which row convention the old data used — which is the open question above. Needs a decision
+before code.
 
 Rodney's question, after CA6: *why is mono still getting special treatment and own code paths?*
 Measured answer: it is not algorithmically special anywhere in this chain. Three STORES keep V1
@@ -309,7 +433,7 @@ in a parallel array, and every mono-only function exists to serve that split.
 | Quantity | V1 lives in | V2..V16 live in | Note |
 |---|---|---|---|
 | lane tick | `laneTick_[l]` | `laneTickV_[v][l]` | **row 0 of `laneTickV_` is never advanced** — the loop at `SequencerEngine.cpp:1558` starts at `v=1` |
-| lane direction | `macroDirLatch_.read(strand)` | `laneDirV_[v]` | `laneDirV_[0]` IS maintained, "for store consistency" |
+| lane direction | `macroDirLatch_.read(strand)` | `voiceDirLatch_.read(v, el)` | row 0 maintained, read by nothing in production (verified: no production call reaches the poly LOR with a slot-0 argument) |
 | spread amount | `spread[0][lane]` (engine) | `cachedPolySpread[v][lane]` (pattern engine) | the CA6 split |
 
 **11 loops** across `SequencerEngine.cpp`, `MonsoonExpanderManager.cpp` and
@@ -413,6 +537,21 @@ and were re-verified against this branch's code:
 > "share the delegation primitive?" question now has a concrete candidate that did not exist
 > when this was written: `SandsTopology::owner(voice, Element)`, which answers delegation for
 > all nine ownable elements from all four stores.
+>
+> **2026-12-01 (latest):** CA10 is RESOLVED — VAR/LEG spread never reached the poly voices in
+> MACRO_SOLE. It is an instance of **CA2**, which was filed MED and left unscheduled, so CA2
+> moves up: its cost is not duplication but that nobody can answer "which lanes does this
+> cover?" without counting assignment statements. Also correcting an earlier line below: CA7's
+> remaining roots are **two** stores, not three — lane tick and spread amount. The direction
+> store turned out already unified (`kMonoLaneDirRow == 0`); I had taken `laneDirV_` from a
+> stale comment. So the live order is **CA8 (decided, needs the migration), CA2, CA7, CA3,
+> CA4**.
+>
+> **2026-12-01 (later):** CA9 is RESOLVED — the OUT/bars divergence, the larger case CA6 sat
+> inside. Rodney settled the authority question: the jack and the bars carry the GENERATED
+> probability, per module, reflecting delegation. `SandsProbView` is the chokepoint and a lint
+> holds it. CA8 is open and waiting on nothing but the migration (convention decided:
+> voiceSlot, row 0 = V1, stride 7).
 >
 > **2026-12-01:** CA6 is RESOLVED (see its entry). Its root cause is filed as **CA7** — "mono
 > is voice 0" is false in three stores, which is why the lens could be picked per-voice at all.

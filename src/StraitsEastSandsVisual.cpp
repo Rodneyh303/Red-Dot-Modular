@@ -27,6 +27,7 @@
 #include "ui/GoldPolyPort.hpp"
 #include "dsp/managers/SandsParameterManager.hpp"
 #include "dsp/managers/SpreadManager.hpp"
+#include "dsp/SandsProbView.hpp"   // the ONE view of the GENERATED probability — bars and prob-OUT read the same number through it (CA6 and the ch1+ mirror gap)
 #include "dsp/VoiceResolver.hpp"   //  activeVoiceCount + voice identity, single source of truth for the tab→voice mapping and uniform 16-voice addressing for prob-out
 #include "dsp/LaneMapping.hpp"        // lane constants + strong types (identity — tables deleted Phase 3b)
 
@@ -1754,8 +1755,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
                 for (int s = 0; s < SandsVisualEditorV4::STEP_COUNT; ++s)
                     visualEditor->currentState.lanes[lane].probabilities[s] =
-                        monsoon->engine.effectiveProbability(dotModular::VoiceResolver::slot(vs + 1), dotModular::LaneId{lane}, s,
-                                                             SequencerEngine::ProbLens::Owner);
+                        dotModular::SandsProbView::forEast(monsoon->engine)
+                            .at(dotModular::VoiceResolver::slot(vs + 1), dotModular::LaneId{lane}, s);
         }
         // ── Mono tab (V1) bar fill: same pattern but base from MONO slewed arrays
         //    and spread from V1 computation (store + East CV + Macro send), NOT
@@ -1779,9 +1780,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
                 for (int s = 0; s < SandsVisualEditorV4::STEP_COUNT; ++s)
                     visualEditor->currentState.lanes[lane].probabilities[s] =
-                        monsoon->engine.effectiveProbability(
-                            dotModular::VoiceResolver::mono(), dotModular::LaneId{lane}, s,
-                            SequencerEngine::ProbLens::Owner);
+                        dotModular::SandsProbView::forEast(monsoon->engine)
+                            .at(dotModular::VoiceResolver::mono(), dotModular::LaneId{lane}, s);
         }
 
         // Surface the engine's CV-APPLIED L/O/R to the display window so the
@@ -1891,9 +1891,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 for (int el = 0; el < dotModular::SandsGrid::EAST_LANES; ++el)
                     for (int s = 0; s < SandsVisualEditorV4::STEP_COUNT; ++s)
                         visualEditor->currentState.lanes[el].probabilities[s] =
-                            monsoon->engine.effectiveProbability(
-                                dotModular::VoiceResolver::mono(), dotModular::LaneId{el}, s,
-                                SequencerEngine::ProbLens::Owner);
+                            dotModular::SandsProbView::forEast(monsoon->engine)
+                                .at(dotModular::VoiceResolver::mono(), dotModular::LaneId{el}, s);
             }
         } else if (selectedVoice >= 1) {
             const int pv = polyVoice();
@@ -2045,7 +2044,11 @@ void StraitsEastSandsVisual::process(const ProcessArgs&) {
     // still set every sample and the CV is continuous; only the COMPUTATION is throttled.
     // Channel count is likewise set every sample so polyphony changes take effect at once.
     const bool recompute = rateManager.ticked(redDot::Rate::Control);
-    dotModular::VoiceResolver resolver(eng);
+    // ONE view for this module, built once: East reads the OWNER's resolved amounts. The
+    // lens is not nameable at a call site, so the bars below and this sweep cannot diverge
+    // (CONCEPT_ODR_AUDIT.md CA6 — ch0 had been on Macro's lens; and ch1..ch15 had been on
+    // pe.warpRow, the CONSUMPTION mirror, which disagreed with the bars on 105 of 112 cells).
+    const auto eastView = dotModular::SandsProbView::forEast(eng);
     // Phase 2: Now 5 poly outputs
     for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {
         auto& out = outputs[PROB_OUT_START + l];
@@ -2053,13 +2056,17 @@ void StraitsEastSandsVisual::process(const ProcessArgs&) {
         // Uniform addressing: VCV channel ch (0-based) carries voice number ch+1.
         //   ch 0 → voice 1 (mono master strand) — previously hardcoded 0V; now its real draw.
         //   ch v → voice v+1 (poly) for v in 1..nV.
-        // The resolver maps voice 1 → master accessors, voices 2..16 → poly bank (voice-2),
-        // so this single loop replaces the old hand-split (0V stub + per-poly indexing).
+        // The view answers every voice the same way — one lens, the voice's own lane step —
+        // so this single loop replaces both the old hand-split (0V stub + per-poly indexing)
+        // and the per-voice accessor dispatch that followed it.
         if (!recompute) continue;                      // ports hold their last voltage
         for (int ch = 0; ch < nCh; ++ch) {
             const int voice = ch + 1;                  // 1..16
-            int step = resolver.laneStep(voice, l);
-            float raw = resolver.laneProbability(voice, l);
+            // The step and the value from ONE call: the jack needs the step for S&H edge
+            // detection, and computing it twice is how the two drift apart.
+            const auto smp = eastView.sampleNow(voice, dotModular::LaneId{l});
+            int step = smp.step;
+            float raw = smp.value;
             float val;
             if (sh) {
                 if (step != probLastStep[l][ch]) { probHeld[l][ch] = raw; probLastStep[l][ch] = step; }

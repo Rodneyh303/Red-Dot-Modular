@@ -101,8 +101,10 @@ int main() {
               "above is pinning agreement on invariance and not on movement");
     }
 
-    // ── 1b. SPREAD, FOLLOW-CA MODE: the case where V1's spread is LIVE ──────────────────
-    // Under follow-CA the endpoints no longer collapse (own = the PRE-remap draw, target =
+    // ── 1b. SPREAD, FOLLOW-CHANGE-ALLEY MODE: the case where V1's spread is LIVE ───────
+    // "CA" here is CHANGE ALLEY, the module — not an abstract mode. spreadTargetMode == 1
+    // means a Change Alley is driving the voice, which is an ordinary patch, not an edge
+    // case. Under it the endpoints no longer collapse (own = the PRE-remap draw, target =
     // the POST-remap draw — resolveFollowCaSpread), so V1's spread amount does move V1's
     // value, in the audio and in the out alike. That makes the LENS observable: the Owner
     // lens takes its amount from spreadERef(0, lane) — what East authors — while MacroOwn
