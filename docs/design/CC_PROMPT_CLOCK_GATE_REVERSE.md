@@ -108,6 +108,50 @@ Mutation: gate dir not threaded to advancePlayhead → test 3 fails; boundary in
 forward wrap only → the reverse-wrap gate-clear test fails; setReverseActive not called for clock →
 test 2 (draw-axis mirror) fails.
 
+## PROGRESS (2026-12-01)
+
+**Verified against the code, as this prompt asks.** Every state claim above still holds:
+`executeModeA(rm, noteVal, in, int dir = +1)` accepts `dir`; `ModeController::executeModeA()`
+(now `:389`, was `:337`) calls it without one; `executeModeE` (`:373`) passes
+`phaseReverse ? -1 : +1`; `executeModeB`/`executeModeBSubdivided` take no `dir`.
+
+**The coordination warning at the top is now stale, in a good way.** `fix/ca5-walkkey-gate`
+has 34 unmerged commits, but its engine diff touches `executeStep`, `quantize` and
+`executePolyVoice` — NOT `executeModeB`/`executeModeBSubdivided`. Gate reverse will not
+collide with the tie work as it currently stands.
+
+**One correction to the mechanism this prompt describes.** The retrace is credited to "the
+Gaussian-copula reversibility (forward then an equal reverse returns to the same draw
+state)". Reading the draw path, it is simpler and stronger than that: a draw's Philox base is
+`(uint64_t)(rhythmDrawCtr) * DRAW_CHUNK + rhythmCursor++` (`PatternEngine.hpp:1159`) and the
+counter is signed. Draw content is a pure function of an ADDRESSABLE counter, so stepping
+back to counter k regenerates draw k because it *is* draw k — no inversion is involved, and
+the route taken to get there does not matter. That is a better guarantee than reversibility:
+it holds even if forward and reverse runs differ in length or are interleaved with scrubs.
+Pinned explicitly, since it is the property the whole feature leans on.
+
+**Done — spec tests 1, 2 and 5's engine half** (`test/test_clock_gate_reverse.cpp`, 40 checks):
+- CLOCK retrograde: `dir=-1` steps the read one cell BACKWARD through the ring on 15 of 15
+  consecutive reads, and a full reverse lap returns the playhead to its start. The forward
+  run is asserted to actually move first, so "reversed" is not vacuous.
+- DRAW RETRACE: forward k draws then reverse k draws returns `rhythmDrawCtr` AND every cell
+  of the slewed buffer bit-identically, with a check that the forward k changed something.
+  `setReverseActive(true)` is confirmed to make `rhythmDrawDir()` return −1.
+- FORWARD BIT-IDENTITY: a defaulted `dir` and an explicit `+1` produce identical reads.
+
+**Still to do:**
+1. GATE engine half — thread `int dir = +1` through `executeModeB` and
+   `executeModeBSubdivided` to `advancePlayhead`, with the four subtleties listed above
+   (boundary-interrupt clear at the REVERSE wrap, subgate ratchet/ghost on the shared
+   playhead, `legatoCheckpointOnFall` direction, `advanceOffset_` composition). Spec tests
+   3 and 4. Rack-free testable.
+2. CONTROLLER wiring — pass `rev ? -1 : +1` in `ModeController::executeModeA()` and the gate
+   paths; call `engine.pe.setReverseActive(rev)` where the phase path does; the PENDING flag
+   with the phrase-boundary commit. Rack-side, CI-compiled.
+3. PANEL — shift the output gates right, add `GATE4_INPUT` next to G3, the G4 assignable menu
+   with REVERSE TOGGLE as its one entry. Freezes a port id, so it wants Rodney's eyes before
+   the enum lands.
+
 ## Report
 Red/green, the control-source choice implemented, whether clock/gate reverse drives the draw counter,
 and any gate subtlety that needed a ruling (subgate reverse semantics especially).
