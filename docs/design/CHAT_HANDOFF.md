@@ -10,7 +10,11 @@ narratives cost weeks; verify against code/tests, not vibes).
 - CLAUDE CODE (CC) = executes the plans/prompts this chat produces. CC is good at mechanical + TESTABLE
   work; it FAILS at behavioural bugs it can't verify (no Rack) and will confidently say "fixed" when not.
   So: give CC verifiable tasks with tests; Rodney feel-tests in Rack.
-- Branch: lane-expander-refactor is the live branch (NOT master). Push there. CI is green via GitHub Actions.
+- Branch: MASTER is the live branch and the target for all PRs. `lane-expander-refactor` was the live
+  branch when this doc was written; it is fully merged, STALE, and now DELETED from origin — do not base
+  work on it. Cut feature/fix branches off master and open PRs INTO it; never push straight to master.
+  CLAUDE.md carries the same rule and wins any disagreement with this doc. CI (GitHub Actions) builds
+  Linux, Windows and macOS per PR.
 - Repo: github.com/Rodneyh303/Red-Dot-Modular  (VCV Rack v2 plugin, C++).
 
 ## WHO RODNEY IS (for calibration, not flattery)
@@ -36,18 +40,54 @@ Read in this order:
 3. Grep/read specific code when a detail matters. plans/Monsoon_plugin_codebase_familiarization.md helps.
 Then just ask Rodney "what are we working on" — he'll point you.
 
-## CURRENT STATE (updated 2026-10-18b — verify with git log AND git ls-remote)
-*** BRANCH REALITY — READ THIS BEFORE BELIEVING ANY "DONE" BELOW ***
-Phase 2 (editor widget) and Phase 2.5 are NOT on lane-expander-refactor. They live on two UNMERGED
-branches, and Phase 2.5 IS DONE on the second:
-  - feat/dmcurve-widget-phase2  — the editor widget
-  - feat/dmcurve-phase2-5       — contains the widget branch PLUS all of Phase 2.5
-Verified in code (not commit messages): Distribution.hpp on phase2-5 declares 8 classes with Mobius and
-LogitSigmoid present, Arcsine GONE; MonotoneCurve::fromDistribution exists; DmcurveDevHost has the generic
-param knobs. test_distribution.cpp built and run from that branch: 56,395 passed, 0 failed. git merge-tree
-says the merge into lane-expander-refactor is CONFLICT-FREE.
->>> ACTION OUTSTANDING: merge feat/dmcurve-phase2-5 into lane-expander-refactor. Phase 3 builds on ONE
-    trunk; a second unmerged layer is how doc/code drift compounds. <<<
+## CURRENT STATE (updated 2026-12-02 — verify with git log AND git ls-remote)
+*** EVERYTHING BELOW IS ON MASTER. There are no unmerged feature branches. ***
+The 2026-10-18 "BRANCH REALITY" block is spent: `feat/dmcurve-widget-phase2`, `feat/dmcurve-phase2-5` and
+`lane-expander-refactor` are all GONE from origin, and their content is on master. Verified in code, not
+commit messages: `src/dsp/Distribution.hpp` declares 10 types with Mobius and LogitSigmoid present,
+`MonotoneCurve::fromDistribution` exists, `WarpBank::serialize/parse` round-trip `editor.warp` in the
+persistence manager, and the warp mirror + its display twin (`warpDisplayMix` -> `WarpBank::warpedValue`
+-> `resolveWarpCell`) are live in the engine. So Phase 2, Phase 2.5 AND Phase 3 (warp integration) have
+all shipped. Suite: `CPATH=/home/claude/simde bash test/run_all.sh` — 202 suites green, plus five gates
+(anchor/bind, array-guard, prob-view chokepoint, store-axis width, probmod vocabulary).
+
+### 2026-12-01/02 — the CA (Concept ODR) arc, CA1 through CA11, ALL CLOSED
+Rodney's directive that started it: *"Why is mono in this code still getting special treatment and own code
+paths? … I am so tired of waiting for engine work to finish due to constant odr dry violations and
+unjustified special paths, even after I ask for an audit."* `docs/design/CONCEPT_ODR_AUDIT.md` is the
+record; each entry says what the duplicated CONCEPT was, what it cost, and what pins it now. Worth reading
+before any engine work, because four of the eleven are shapes a duplication audit structurally cannot see:
+
+- Width arithmetic (CA8): `editor.laneDir` was `float[96]` strided `v*6` while `NUM_STRANDS` had gone to 7,
+  so lane 6 read the NEXT voice's cell and at v=15 ran past the array. Plus a second defect in the same
+  store: the dir-mod writer passed the POLY-BANK index into a voiceSlot-indexed store, so cycling V2's
+  direction wrote V1's row. Index math now lives once in `src/dsp/LaneDirIndex.hpp`, and
+  `test/lint_store_axis_width.py` checks all 16 lane-axis editor stores (it is WIRED now; it was not, and
+  it failed on master for weeks).
+- One number spelled twice with different values (CA11): the draw cache pruned by a stale local
+  `SCRUB_K = 6` while the budget law said 32, so the ten deepest positions churned on every gather.
+- Two stores for one quantity (CA7, last): the spread AMOUNT lived in `SequencerEngine::spread[16][7]`
+  (row 0 only) and `PatternEngine::cachedPolySpread[16][7]` (rows 1..n only), with
+  `effectiveProbability` branching on `v == 0`. One store now, row 0 = V1.
+- Twelve literals for one ceiling (CA12): "max MA depth" was spelled in four places. `scrub::COPULA_K` is
+  the one source and the ceiling went 64 -> 96 in a single constant.
+
+### 2026-12-01/02 — scrub/depth pool, reverse mode, and persistence
+- SCRUB POOL = `COPULA_K + SCRUB_K` = 128, margin 0. Depth detents {1,16,32,64,96} split it:
+  K=96 -> +/-32, 64 -> +/-64, 32 -> +/-96, 16 -> +/-112, 1 -> +/-127. The depth DEFAULT stays 64, so an
+  existing patch keeps its averaging and gains +/-64 of jog. `depthFromParam` snaps the read to a detent —
+  before that nothing called `snapKToDetent` at all and the knob was continuous.
+- CLOCK/GATE REVERSE MODE shipped: engine, wiring, panel (button + GATE4 + pending light). All four open
+  rulings settled 2026-12-01 — a second press CANCELS (reverse is a 2-state CYCLE like the DirCell, not a
+  one-shot arm like dice or CA's TRUE-REV); reverse STAYS LIVE under lock (it is transport, not generation
+  shaping); gate composition is MIRROR not override; committed reverse does NOT survive a patch save.
+- PERSISTENCE: the poly draw field is NO LONGER SAVED. `polyRhythm/Melody/OctaveRandom` (3 x 240 floats)
+  held the post-everything final, and the load path already seeds Philox, re-applies `drawCtr` and calls
+  `recomputeEffective*` full-field with no lock gate — so the rebuild overwrote every restored cell.
+  `test_poly_dna_rebuild` pins that (poison all 720 cells, assert bit-identity after rebuild) and is what
+  makes the deletion safe. Seven write-only `*Source` DNA arrays were deleted the same way.
+- NO BACKWARD COMPATIBILITY FOR SAVED PATCHES is now a CLAUDE.md non-negotiable (Rodney 2026-12-01) and
+  both legacy migration blocks are gone. Do not write migration paths or legacy index helpers.
 
 RECENTLY DONE & VERIFIED:
 - The "brutal war" is WON: V16 melody-bar flicker + a hidden spread-lane crossing bug both TERMINATED at
@@ -119,8 +159,10 @@ Key settled decisions:
   "MODULATED WARP IS A REAL COPULA CHANGE" + SESSION_LOG_2026-10-18.md sections 5-7.
 - .dmcurve = JSON (consistent w/ .dmtune, shares the patch dataToJson schema). Distribution choice = patch
   state (no .dmdist file). Shipped defaults + user curves all .dmcurve.
-NEXT: Phase 2.5 is DONE on feat/dmcurve-phase2-5 (see CURRENT STATE) — MERGE IT FIRST. Then Phase 3
-(integration: wire warp into a lane, Macro/Sands scope, .dmcurve load/save, LIVE-PREVIEW KEYSTONE).
+STATUS 2026-12-02: Phases 2, 2.5 and 3 have ALL SHIPPED and are on master — warp is wired into the
+lanes, the mirror and its display twin are live, and WarpBank round-trips through the patch. The design
+decisions below are the settled record of WHY it is built this way; they are not a to-do list any more.
+Treat the "NEXT"/"OUTSTANDING" phrasing anywhere below as historical unless git says otherwise.
 
 PHASE 3 ARCHITECTURE — SETTLED 2026-10-18 (full reasoning: SESSION_LOG_2026-10-18.md + …-18b.md):
 - STORAGE: warped_[16][7][16] MIRROR alongside random_ (the insertion seam is polyRandom() -> random_, the
@@ -173,11 +215,14 @@ UI ATTACHMENT — SETTLED 2026-10-18b (full detail: SESSION_LOG_2026-10-18b.md �
 - SEND/TAP ALL ON MACRO, authored per-voice via Macro's TAB; East RECEIVES only (no East send/tap controls).
   macroTap[224] authored on Macro, read by East, never written by East — fold into the send-tap CC prompt.
 - POPUP TRIGGER button near deleg/dir cells: Macro ALWAYS; East ONLY when lane delegated to East.
-- GEOMETRY INTEGRITY = test/audit_anchor_bind.py (CI via run_all.sh:251): asserts every generator anchor
-  has a widget bind + counts match SandsGrid constants. east(99)/macro(126) pass today. Width task =
-  add anchors in panel_src gen + binds in widget + `counts` IN THE SAME COMMIT (the audit's one gap: a
-  wrong/absent count is only caught if you added it). Only 4 modules migrated (east/macro/keppel/causeway);
-  UNMIGRATED={} is empty (others just absent) — GOAL: migrate ALL panels eventually.
+- GEOMETRY INTEGRITY = test/audit_anchor_bind.py (CI via run_all.sh, in the gate block after the suites):
+  asserts every generator anchor has a widget bind + counts match SandsGrid constants. 13 migrated modules
+  pass as of 2026-12-02 (was 4 — east/macro/keppel/causeway — when this was written). Width task = add
+  anchors in panel_src gen + binds in widget + `counts` IN THE SAME COMMIT (the audit's one gap: a
+  wrong/absent count is only caught if you added it). GOAL: migrate ALL panels eventually. Monsoon itself
+  is still NOT migrated, so its panel anchors are hand-maintained in res/panels/Monsoon_panel_*.svg —
+  anchors are `<circle id="..." cx cy r="3" fill="none" stroke="none"/>`, and both dark and light panels
+  must gain the same ones.
 - SUBPANELS (param mods' right long-term home) BLOCKED by the adjacency problem, which is NOT a bespoke
   bug — it is the GENERAL connection/binding problem the suite already has a LOCKED SPEC + partial
   migration for. See docs/design/CONNECTION_MODEL_MIGRATION_NOTE.md (added 2026-10-18b) and the spec
@@ -203,15 +248,22 @@ STILL OPEN — BLOCKS CC:
    published-deltas). Drawn curves = index into a set-time PCHIP pool (not inline). Guard the lying-
    abstraction: ONE inline fn per curve shared by both the subclass and the switch; contract test
    lower(d).invCDF(u)==d.invCDF(u). Remaining = the CC build + tests, not a decision.
-2. melodySource[16][16] is WRITTEN in four places and READ in NONE outside persistence. The degree mapping
-   does not consume it. Since faders ARE a discrete inverse-CDF (widths = mass), faderMap . F^-1 is where
-   melody warp lands — PIN THIS SEAM BEFORE DESIGNING IT. Do not design it on a guess. STILL OPEN.
+2. (CLOSED 2026-12-02) melodySource[16][16] was indeed write-only — and so were its six siblings
+   (rhythm/variation/legato/accent/octave/qmix Source). All seven DELETED on Rodney's call: every
+   reference in src/ and test/ was a write, a loader write, or a stride-walk checking the array's SHAPE
+   and never a value. The mechanism they served (cache the draw before rotation/scramble) is superseded —
+   draw content is a pure function of the draw counter now, so the pre-rotation value is re-derivable.
+   THE SEAM QUESTION STANDS, just without a store attached: faders ARE a discrete inverse-CDF
+   (widths = mass), so faderMap . F^-1 is where melody warp lands. PIN THAT SEAM BEFORE DESIGNING IT, and
+   if it needs a pre-warp snapshot, re-derive one from the counter rather than reinstating a cache.
 3. (CLOSED 2026-10-18b) Change Alley is a SEPARATE layer (latent-assignment operator; different files, no
    crossover). CA and w-modulation are INDEPENDENT dependence handles that COMPOSE; neither routes the
    other. (Session-a's "CA routes w's factor structure" claim WITHDRAWN.)
 
-IMMEDIATE CC WORK (ships FIRST, alone, off lane-expander-refactor, before any Phase 3):
-- docs/design/CC_PROMPT_per_voice_send_tap.md — fixes a REAL regression found by code-reading: the
+IMMEDIATE CC WORK — SHIPPED (verified 2026-12-02: `editor.macroTap[224]` exists with
+`getMacroTap/setMacroTap((v*7 + lane)*2 + which)`, and the store-axis lint checks its width). Kept below as
+the record of what the change was and why the per-voice tap forced publish-both-endpoints:
+- docs/design/CC_PROMPT_per_voice_send_tap.md — fixed a REAL regression found by code-reading: the
   Macro→East SEND is per-voice (macroSend[448]) but the PRE/POST TAP is Macro-GLOBAL (globalTap[14]),
   forcing every receiving voice onto one tap. Fix = per-voice tap (macroTap[224]); the non-mechanical
   heart is that per-voice tap moves the choice DOWNSTREAM of the publish, so Macro must publish BOTH
@@ -232,8 +284,51 @@ IMMEDIATE CC WORK (ships FIRST, alone, off lane-expander-refactor, before any Ph
   cast at the storage boundary. Distributions are double (siblings of PhiInv).
 - CC can't verify behavioural/Rack things — give it tested/mechanical tasks; don't let it declare victory on
   feel. Rodney feel-tests.
+- A DUPLICATION AUDIT CANNOT SEE EVERY ODR VIOLATION (learned the hard way across CA1-CA11, 2026-12-01/02).
+  Reading for "the same code twice" found CA1-CA5. Four of the remaining six were invisible to that method
+  because the duplicate was not a routine: one NUMBER spelled twice with different values (CA11), one
+  number spelled with the wrong STRIDE (CA8), two CONSUMERS of one question (CA9), and a branch inside a
+  single function (CA10). The method that found those was tracing one QUESTION to every site that answers
+  it — "what spread amount applies here", "how wide is the lane axis" — and then checking the answers
+  agree. Grep for the concept, not for the code.
+- FILTERED OR TRUNCATED TOOL OUTPUT IS A LEAD, NOT A FINDING. Three wrong conclusions in one session came
+  from a `grep` that dropped line-wrapped writes and a `diff` truncated at 40 lines. If a claim rests on
+  filtered output, widen it before stating the claim.
+- A LINT OR TEST THAT IS NOT WIRED INTO run_all.sh DOES NOT EXIST. Two gates sat passing-but-unwired
+  (`lint_store_axis_width` failing on master, `lint_probmod_vocabulary` clean) while their findings were
+  documented as enforced. Wire it in the same commit that writes it, or it is a comment.
+- WRITE-ONLY STORES ROT QUIETLY. Seven `*Source` arrays and one whole `SequencerEngine::spread` array were
+  written at control rate and read by nothing, each a superseded mechanism nothing was repointed away from.
+  When a mechanism is replaced, delete the old store in the same change — a plausible-looking array that
+  nothing reads is the raw material for the next lying abstraction.
+
+## OUTSTANDING FEEL-TESTS (waiting on Rodney in Rack, as of 2026-12-02)
+Claude cannot verify any of these headless. Listed so a new chat does not re-litigate them as open design.
+- REVERSE MODE: phrase finishes then plays retrograde (clock mode); gate mode with bipolar Variation — the
+  wander should be MIRRORED, not flattened into a straight retrograde, and repeats should stay repeats;
+  the pending light; a second press inside one phrase cancelling the flip; reversing a LOCKED pattern;
+  a held note across a reverse lap.
+- SCRUB/DEPTH: a DEPTH knob landing on five stops rather than sliding; the jog range jumping with it
+  (+/-32 at 96, 64 at 64, 96 at 32, 112 at 16, 127 at 1); a scrub position inside the new range surviving
+  a depth change; whether MA 96 is musically worth it or just flattens; CPU at K=96 with 16 voices (the
+  sandbox was too noisy to size it — `sumZ` reduces the FULL K at every depth, so the cost is real).
+- laneDir: cycling V2's direction from a dir-mod CV and confirming V1's cell no longer moves with it;
+  LEGATO direction on V16 sticking without disturbing another voice.
+- PERSISTENCE: save mid-pattern, reload, poly voices back on the same draws — including LOCKED, and with
+  a patch saved at MA depth 96.
+- SPREAD: V1 spread unchanged after the CA7 store unification (Macro alone, East alone, both on a
+  delegated lane); VAR/LEG spread reaching V2..V16 with Macro alone; East prob OUT ch1+ tracking the strip;
+  East-only voice range strip followed by the engine.
+- Older: Drift as default, retrace under Drift, the VAR/LEG position change, and #404's three panel controls.
 
 ## TRANSITION NOTE
 This is handoff #N — context keeps getting lost across chats despite the docs. The fix: docs ARE the memory;
 this file is the index. When starting fresh, read 00_VISION + this file + the current-focus docs, confirm
 state with `git log`, and ask Rodney what's current. Don't re-derive; read + verify.
+
+AND VERIFY THIS FILE TOO. On 2026-12-02 it still said `lane-expander-refactor` was the live branch (it had
+been merged, gone stale and been deleted), still told you to merge a dmcurve branch that no longer exists,
+still listed per-voice send tap as shipping FIRST before any Phase 3 (both shipped), and still carried
+anchor counts and a run_all.sh line number that had moved. CLAUDE.md is shorter, is auto-loaded, and wins
+any disagreement with this file. When you find a stale claim here, FIX IT IN THE SAME SESSION — the cost of
+this doc being wrong is a fresh Claude confidently building on it.
