@@ -109,15 +109,33 @@ struct SandsTopology {
         // floats (0 = follow Macro), the same convention pushMaskEditor's localEast arg
         // uses, so production fills from these directly rather than building bool copies.
         // != 0.f is the engine's own test (SequencerEngine.cpp: `localEast[v] != 0.f`).
+        // THE ONE singleton-ownership law (CA4). A singleton element — the voice lane or the
+        // mask — is East-owned when East is there AND either no Macro is there to cede to,
+        // or the store says East keeps its own row. The no-Macro term is the escape that
+        // makes "ownership cannot be ceded to a module that is not present" true.
+        //
+        // This is a named function because the ENGINE has to resolve ownership the same way.
+        // SequencerEngine::eastOwnsElement reads voiceLorLocalEast_ / maskLocalEast_ as a
+        // raw flag and is never told whether a Macro is attached, so the flag it is PUSHED
+        // must already be the resolved answer. Monsoon's push sites call this; before CA4
+        // they passed the raw store and the engine disagreed with this authority in two
+        // states (East alone with the default flag: the UI edited East's row while
+        // effectiveVoiceLor read Macro's; Macro alone with the flag left set from a saved
+        // patch: the reverse). Pinned by test_voice_lane_owner_agreement.
+        static constexpr bool singletonEastOwns(bool storeFlag, bool eastPresent,
+                                                bool macroPresent) {
+            return eastPresent && (!macroPresent || storeFlag);
+        }
+
         void fillSingletonOwnersFromStore(const float* voiceLorLocalEast16,
                                           const float* maskLocalEastMask16,
                                           bool eastPresent, bool macroPresent) {
             if (!eastPresent) return;   // rows stay defaulted — the MACRO_SOLE semantics
             for (int v = 0; v < 16; ++v) {
-                voiceLaneEastOwns[v] = !macroPresent
-                                     || (voiceLorLocalEast16 && voiceLorLocalEast16[v] != 0.f);
-                maskEastOwns[v]      = !macroPresent
-                                     || (maskLocalEastMask16 && maskLocalEastMask16[v] != 0.f);
+                voiceLaneEastOwns[v] = singletonEastOwns(
+                    voiceLorLocalEast16 && voiceLorLocalEast16[v] != 0.f, eastPresent, macroPresent);
+                maskEastOwns[v]      = singletonEastOwns(
+                    maskLocalEastMask16 && maskLocalEastMask16[v] != 0.f, eastPresent, macroPresent);
             }
         }
 
@@ -126,10 +144,10 @@ struct SandsTopology {
                                  bool eastPresent, bool macroPresent) {
             if (!eastPresent) return;   // rows stay defaulted — the MACRO_SOLE semantics
             for (int v = 0; v < 16; ++v) {
-                voiceLaneEastOwns[v] = !macroPresent
-                                     || (voiceLaneLocalEast16 && voiceLaneLocalEast16[v]);
-                maskEastOwns[v]      = !macroPresent
-                                     || (maskLocalEast16 && maskLocalEast16[v]);
+                voiceLaneEastOwns[v] = singletonEastOwns(
+                    voiceLaneLocalEast16 && voiceLaneLocalEast16[v], eastPresent, macroPresent);
+                maskEastOwns[v]      = singletonEastOwns(
+                    maskLocalEast16 && maskLocalEast16[v], eastPresent, macroPresent);
             }
         }
 
