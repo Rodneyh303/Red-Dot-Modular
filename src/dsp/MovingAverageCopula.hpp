@@ -27,13 +27,21 @@
 #include <cmath>
 #include <cstddef>
 #include "GaussianCopula.hpp"
+#include "ScrubOffsetCore.hpp"                   // COPULA_K: the one source for the window length
 #include "../third_party/simd/simd_compat.hpp"   // AVX2 __m256d for sumZ SIMD path
 
 namespace redDot {
 
 class MovingAverageCopula {
 public:
-    static constexpr std::size_t K = 64;     ///< window length (taps)
+    /// Window length (taps), and the compile-time size of every weight/tap array built from it.
+    /// ONE source: redDot::scrub::COPULA_K, which the depth param range and the ParameterManager
+    /// clamps also read, and which PatternEngine static_asserts equal to this. sumZ's reduction is
+    /// FIXED at K for cross-platform bit-identity, so a deeper ceiling costs that dot product at
+    /// EVERY depth, not only at the top one — the zero weight tail makes it a no-op in value, not
+    /// in work. Must stay a multiple of 4 for the 4-wide fixed reduction order below.
+    static constexpr std::size_t K = (std::size_t)redDot::scrub::COPULA_K;
+    static_assert(K % 4 == 0, "sumZ reduces 4 lanes at a fixed order; K must be a multiple of 4");
     static constexpr double R_MAX = 0.97;    ///< r clamp: geometric weights degenerate as r -> 1
 
     /// Fill w (K entries) with L2-normalised geometric weights for r. w[0] is the newest draw.

@@ -1,4 +1,5 @@
 #include "MonsoonParameterManager.hpp"
+#include "../ScrubOffsetCore.hpp"   // the MA-depth bounds, one source
 #include "../../Monsoon.hpp"
 #include "../../MonsoonInterchangeExpander.hpp"
 #include "../../MonsoonStraitsExpander.hpp"
@@ -152,9 +153,12 @@ float ParameterManager::getQmixMix() const { return clampv(readParam_(QMIX_MIX_P
 
 // Part B: per-stream MA depth K (integer taps 1..64; the param snaps, CV none for now —
 // depth is a structural choice like note length, not a modulation target yet).
-int ParameterManager::getRhythmDepth() const { return rack::math::clamp((int)std::lround(readParam_(DEPTH_R_PARAM, 1.f, 64.f)), 1, 64); }
-int ParameterManager::getMelodyDepth() const { return rack::math::clamp((int)std::lround(readParam_(DEPTH_M_PARAM, 1.f, 64.f)), 1, 64); }
-int ParameterManager::getQmixDepth()  const { return rack::math::clamp((int)std::lround(readParam_(DEPTH_Q_PARAM, 1.f, 64.f)), 1, 64); }
+// MA depth bounds come from redDot::scrub (kMinCopulaK..COPULA_K) rather than repeating 64:
+// the ceiling is also the compile-time tap-array size and the DEPTH_*_PARAM range, and a clamp
+// that lagged behind it would silently cap the deepest detent.
+int ParameterManager::getRhythmDepth() const { return rack::math::clamp((int)std::lround(readParam_(DEPTH_R_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K)), redDot::scrub::kMinCopulaK, redDot::scrub::COPULA_K); }
+int ParameterManager::getMelodyDepth() const { return rack::math::clamp((int)std::lround(readParam_(DEPTH_M_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K)), redDot::scrub::kMinCopulaK, redDot::scrub::COPULA_K); }
+int ParameterManager::getQmixDepth()  const { return rack::math::clamp((int)std::lround(readParam_(DEPTH_Q_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K)), redDot::scrub::kMinCopulaK, redDot::scrub::COPULA_K); }
 
 // ──── Octave Range Getters ──────────────────────────────────────────────────
 

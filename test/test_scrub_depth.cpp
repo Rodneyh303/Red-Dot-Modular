@@ -84,13 +84,15 @@ int main() {
 
     // ── D3 THE ACCEPTED JUMP: a K commit that shrinks the range clamps the offset ────
     {
+        // The pairing moved with the pool (2026-12-01): at 128 a commit to K=64 leaves +/-64, so
+        // offset 60 stays legal and nothing is clamped. K=96 is now the depth that shrinks it.
         PatternEngine E, R;
-        setup(E, 100, +60.f, 0.6f, 16);                      // K=16: range +/-80, offset 60 legal
+        setup(E, 100, +60.f, 0.6f, 16);                      // K=16: range +/-112, offset 60 legal
         PatternInput in; in.locked = false;
-        E.latchDepth(64, 64, 64);                            // commit K=64 at the boundary...
+        E.latchDepth(96, 96, 96);                            // commit K=96 at the boundary...
         E.applyPendingSeedsAndRedraw(in);
-        setup(R, 100, +32.f, 0.6f, 64);                      // ...range is +/-32 now: 60 clamps to 32
-        CHECK(E.rhythmDepthApplied == 64, "D3: the K commit landed");
+        setup(R, 100, +32.f, 0.6f, 96);                      // ...range is +/-32 now: 60 clamps to 32
+        CHECK(E.rhythmDepthApplied == 96, "D3: the K commit landed");
         CHECK(eq(E, R), "D3: the deep offset CLAMPS to the new range (the accepted jump, pinned)");
     }
 

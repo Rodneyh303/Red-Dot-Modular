@@ -708,6 +708,66 @@ map nodes. At halfSpan 112 that is 225 positions, 9.2 MiB per Monsoon fully swep
 (`[kVoiceSlots][kStepStorage]` per lane) — `float` there would roughly halve the per-position
 cost, but it changes numeric output, so it is not a casual change.
 
+## CA12 — RESOLVED 2026-12-01 · "The maximum moving-average depth" was spelled in four places with twelve literals (found 2026-12-01, raising the pool on Rodney's instruction)
+
+**The concept.** One number: the longest window a read can average over. It is simultaneously the
+compile-time size of every weight and tap array, the top of the depth param's range, the clamp in
+the manager, the deepest detent, and one of the two terms in the cache budget.
+
+**The spellings.** `MovingAverageCopula::K = 64`. `scrub::COPULA_K = 64` (described as a mirror,
+and since CA11 asserted equal, so that pair was already held). Then
+`ParameterManager::get{Rhythm,Melody,Qmix}Depth` with `readParam_(…, 1.f, 64.f)` *and*
+`clamp(…, 1, 64)` — six literals. Then `configParam(DEPTH_{R,M,Q}_PARAM, 1.f, 64.f, 64.f)` — three
+more. Plus `kDepthDetents = {1,16,32,64}`. Raising the ceiling meant editing four files, and a
+clamp left behind would have silently capped the deepest detent with nothing failing.
+
+**The fix.** `scrub::COPULA_K` is the one source. `MovingAverageCopula::K` is defined from it (with
+a `K % 4 == 0` assert, since `sumZ` reduces four lanes at a fixed order). The param range, the
+manager clamps and the top detent all read it — `kDepthDetents` ends in `COPULA_K` itself, so the
+ceiling and the deepest stop cannot drift apart. `kMaxScrubEver` and the three scrub
+`configParam` ranges came off their `95` literals the same way. Raising the ceiling is now one
+constant.
+
+**The raise.** 64 → 96, with the margin gone (see CA11's note on that), so the pool is
+`COPULA_K + SCRUB_K = 128` and Rodney's two pairings are both available: MA 64 with scrub ±64,
+MA 96 with scrub ±32. The full table: K=96→±32, 64→±64, 32→±96, 16→±112, 1→±127. The depth
+default stays **64**, not the new ceiling, so an existing patch keeps the averaging it was voiced
+with — and at the wider pool that default now affords ±64 of jog where it afforded ±32.
+
+**What it costs.** Memory: 257 cache positions instead of 225, 10.56 MiB against 9.24 MiB per
+Monsoon fully swept — +1.3 MiB, half of what the raise alone would have cost, because dropping the
+margin paid for the rest. CPU: real, unlike the scrub range. `sumZ` reduces the full `K`
+unconditionally (the zero weight tail makes the extra taps a no-op in value, not in work), so the
+dot product is 96 mul+add pairs where it was 64 — about 131k extra operations per rhythm recompute
+at 16 voices, at **every** depth, not only at 96. The recompute runs once per draw, not per
+sample. This sandbox is too noisy to size it (three reps at matched depth overlap: 355–504 µs
+against 302–398 µs), so the magnitude **needs a Rack measurement**; the direction was consistent
+in every rep.
+
+**The pins.** Five `static_assert`s in `ScrubOffsetCore`: `kMaxScrubEver == maxScrubForK(kMinCopulaK)`,
+`SCRUB_K == maxScrubForK(COPULA_K)` (so the name keeps meaning "the range at the deepest average"),
+`budgetFits(COPULA_K, SCRUB_K)`, and Rodney's two pairings by name so a later pool change cannot
+quietly drop one. `test_scrub_offset` carries the new table as literals rather than re-derived from
+the constants, plus `!budgetFits(96, 64)` to say what the pool still cannot do. `test_scrub_depth`
+D6 now runs all five detents.
+
+**Two of my own checks caught my own errors, which is the point of writing them.**
+`spanCoversAllDetents` first took the span under test and passed it into `maxScrubForK`, which made
+the comparison tautological — reach came out equal to the span by construction, so the red/green
+pin `!spanCoversAllDetents(kCacheHalfSpan - 1)` failed and exposed it. It now computes the range
+from the live allocation and compares that to the span under test. And the version before that was
+a hand-written conjunction indexed `[0]`..`[3]`, which would have stopped checking the moment the
+fifth detent arrived — the identical shape to CA8's 7-lane axis walked by a 6-wide loop, written by
+me three hours after filing CA8.
+
+**A correction to the record.** When I found that `patternXAt`'s full-K gather is unreachable in
+production, I called it dead code and offered to delete it. That was wrong: `test_slew_copula` and
+`test_voice_count_partial` drive it directly as the reference copula readout. It is a reference
+path that production does not use, which is a legitimate structure — it just was not written down,
+and it differs from the production path in reach (full K from `pos`, not `kAct` from `N-f`) and in
+prune centre (`pos`, not the counter). Documented at the function rather than refactored;
+`scrub::worstGatherReach` now says explicitly that it describes the production scrub path.
+
 1. **CA1** — the `LatchedAtBoundary` skeleton. Highest value: it's where the commit-cadence drift *bugs* occur (the double-commit, then BUG 6's edge correction — two drift events, see above). Pair with the cadence pin the line-level audit proposed.
 2. **CA5** — the `PhaseHolder` / `PositionResolver` migration. The other place drift *bugs* occur (the global<voice desync); the point-fix is cheap, the migration is the class fix.
 3. **CA3** — route `applyMacroCV` through the resolver (or label it); the display-side half already rode in with the display-unify merge (an ancestor of this branch).

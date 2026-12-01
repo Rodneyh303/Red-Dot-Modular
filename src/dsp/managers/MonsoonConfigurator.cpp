@@ -1,5 +1,6 @@
 #include "MonsoonConfigurator.hpp"
 #include "../../Monsoon.hpp"
+#include "../ScrubOffsetCore.hpp"   // the scrub + MA-depth bounds, one source
 
 using namespace rack;
 using namespace MonsoonIds;
@@ -67,16 +68,19 @@ void MonsoonConfigurator::setup(Monsoon* m) {
     m->configButton(LAST_DICE_Q_PARAM,  "Last dice q-mix (previous draw)");
     //mix defaults to 100% B, so that dice defaults to auditioning a new pattern rather than blending with the existing one.
     //mix of 100% mirrors MeloDicer which does not have mix.
-    m->configParam(RHYTHM_MIX_PARAM, -95.f, 95.f, 0.f, "Rhythm scrub", " draws");  // Part B offset-direct: value = signed draw offset; 0 = live; widget maps rotation to the ACTIVE range (maxScrubForK)
-    m->configParam(MELODY_MIX_PARAM, -95.f, 95.f, 0.f, "Melody scrub", " draws");  // Part B offset-direct: value = signed draw offset; 0 = live; widget maps rotation to the ACTIVE range (maxScrubForK)
-    m->configParam(QMIX_MIX_PARAM, -95.f, 95.f, 0.f, "Q-mix scrub", " draws");  // Part B offset-direct: value = signed draw offset; 0 = live; widget maps rotation to the ACTIVE range (maxScrubForK)
-    // Part B: per-stream MA depth K — integer taps, snapped; detents {1,16,32,64} live in
+    m->configParam(RHYTHM_MIX_PARAM, -(float)redDot::scrub::kMaxScrubEver, (float)redDot::scrub::kMaxScrubEver, 0.f, "Rhythm scrub", " draws");  // Part B offset-direct: value = signed draw offset; 0 = live; widget maps rotation to the ACTIVE range (maxScrubForK)
+    m->configParam(MELODY_MIX_PARAM, -(float)redDot::scrub::kMaxScrubEver, (float)redDot::scrub::kMaxScrubEver, 0.f, "Melody scrub", " draws");  // Part B offset-direct: value = signed draw offset; 0 = live; widget maps rotation to the ACTIVE range (maxScrubForK)
+    m->configParam(QMIX_MIX_PARAM, -(float)redDot::scrub::kMaxScrubEver, (float)redDot::scrub::kMaxScrubEver, 0.f, "Q-mix scrub", " draws");  // Part B offset-direct: value = signed draw offset; 0 = live; widget maps rotation to the ACTIVE range (maxScrubForK)
+    // Part B: per-stream MA depth K — integer taps, snapped; detents {1,16,32,64,96} live in
     // the widget (snapKToDetent). K is a copula-WINDOW parameter like slew: latched every
     // cycle, consumed at the draw boundary. Shorter K = less smoothing, LONGER jog reach
-    // (the cache-budget trade: K=64 -> +/-32, K=32 -> +/-64, K=16 -> +/-80).
-    m->configParam(DEPTH_R_PARAM, 1.f, 64.f, 64.f, "Rhythm MA depth", " draws");
-    m->configParam(DEPTH_M_PARAM, 1.f, 64.f, 64.f, "Melody MA depth", " draws");
-    m->configParam(DEPTH_Q_PARAM, 1.f, 64.f, 64.f, "Q-mix MA depth", " draws");
+    // (the cache-budget trade: K=96 -> +/-32, 64 -> +/-64, 32 -> +/-96, 16 -> +/-112).
+    // Range from the constants; the DEFAULT stays 64, NOT the new 96 ceiling, so loading an
+    // existing patch keeps the averaging it was voiced with — and at the wider pool that
+    // default now affords +/-64 of jog where it used to afford +/-32.
+    m->configParam(DEPTH_R_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K, 64.f, "Rhythm MA depth", " draws");
+    m->configParam(DEPTH_M_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K, 64.f, "Melody MA depth", " draws");
+    m->configParam(DEPTH_Q_PARAM, (float)redDot::scrub::kMinCopulaK, (float)redDot::scrub::COPULA_K, 64.f, "Q-mix MA depth", " draws");
     m->paramQuantities[DEPTH_R_PARAM]->snapEnabled = true;
     m->paramQuantities[DEPTH_M_PARAM]->snapEnabled = true;
     m->paramQuantities[DEPTH_Q_PARAM]->snapEnabled = true;
