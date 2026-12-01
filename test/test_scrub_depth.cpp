@@ -102,6 +102,47 @@ int main() {
         CHECK(eq(A, B), "D4: at K=1 the output is r-INVARIANT (no averaging - the raw draw)");
     }
 
+    // ── D6 THE PRUNE SPAN COVERS A LEGAL GATHER AT EVERY DETENT ─────────────────────
+    // The gather fetches [N-f-1-(K-1) .. N-f]; the prune keeps [N-span .. N+span]. If the span
+    // is narrower than the deepest legal reach, the prune evicts positions the next gather still
+    // wants, and they are recomputed every time. Bit-identical (the draw is a pure fn of pos) but
+    // pure waste. The order inside a recompute hides it — prune runs BEFORE the fill, so the deep
+    // entries are present right after one. So gather, THEN prune again, and look.
+    //
+    // Pre-fix the span was MovingAverageCopula::K + a stale local SCRUB_K of 6 + 16 = 86, while
+    // every detent reaches K + maxScrubForK(K) = 96, so this loses the 10 deepest at each detent.
+    {
+        for (int k : redDot::scrub::kDepthDetents) {
+            const int  f    = redDot::scrub::maxScrubForK(k);   // the deepest offset this K affords
+            const int64_t N = 4096;                             // clear of 0, so nothing clamps
+            PatternEngine pe;
+            setup(pe, N, (float)f, 0.7f, k);                    // slew != 0 -> the K-tap copula path
+
+            // What the gather read: the two windows, kAct taps each, lowest at N-f-1-(kAct-1).
+            const int64_t lo = N - f - 1 - (int64_t)(k - 1), hi = N - f;
+            int missing = 0;
+            for (int64_t p = lo; p <= hi; ++p)
+                if (pe.rhythmDrawCache_.find(p) == pe.rhythmDrawCache_.end()) ++missing;
+            char m0[96];
+            std::snprintf(m0, sizeof m0, "D6: K=%d offset=%d - the gather filled every position it read", k, f);
+            CHECK(missing == 0, m0);
+
+            // Now the next recompute's prune, in isolation. Nothing the gather read may go.
+            PatternEngine::pruneDrawCache_(pe.rhythmDrawCache_, N);
+            int evicted = 0;
+            for (int64_t p = lo; p <= hi; ++p)
+                if (pe.rhythmDrawCache_.find(p) == pe.rhythmDrawCache_.end()) ++evicted;
+            char m1[128];
+            std::snprintf(m1, sizeof m1,
+                          "D6: K=%d offset=%d - prune kept all %lld gathered positions (evicted %d)",
+                          k, f, (long long)(hi - lo + 1), evicted);
+            CHECK(evicted == 0, m1);
+            std::printf("    K=%2d offset=%3d reach=%3d span=%lld evicted=%d\n",
+                        k, f, redDot::scrub::worstGatherReach(k),
+                        (long long)PatternEngine::DRAW_CACHE_HALF_SPAN, evicted);
+        }
+    }
+
     // ── D5 UNIFORMITY AT REDUCED K: first-K L2 normalisation keeps the marginal ──────
     {
         const int NS = 1000, SPACING = 70;

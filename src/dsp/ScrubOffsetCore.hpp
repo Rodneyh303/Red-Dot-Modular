@@ -114,22 +114,34 @@ inline int cacheHalfSpan(int margin = 16) { return COPULA_K + SCRUB_K + std::max
 constexpr int kCacheHalfSpan = COPULA_K + SCRUB_K + 16;   // 112 — the fixed entry allocation
 
 // The jog range available for a chosen moving-average period K (clamped non-negative).
-inline int maxScrubForK(int K, int margin = 16, int halfSpan = kCacheHalfSpan) {
+// constexpr so the engine can static_assert its draw-cache prune span against the range this
+// hands out, instead of rebuilding the span from a second copy of the numbers.
+constexpr int maxScrubForK(int K, int margin = 16, int halfSpan = kCacheHalfSpan) {
     const int k = std::max(0, K);
     return std::max(0, halfSpan - k - std::max(0, margin));
 }
 // The inverse: the longest moving-average period that still affords a given jog range.
-inline int maxKForScrub(int scrub, int margin = 16, int halfSpan = kCacheHalfSpan) {
+constexpr int maxKForScrub(int scrub, int margin = 16, int halfSpan = kCacheHalfSpan) {
     const int sc = std::max(0, scrub);
     return std::max(0, halfSpan - sc - std::max(0, margin));
 }
 // Does a (K, scrub) pair fit the allocation?
-inline bool budgetFits(int K, int scrub, int margin = 16, int halfSpan = kCacheHalfSpan) {
+constexpr bool budgetFits(int K, int scrub, int margin = 16, int halfSpan = kCacheHalfSpan) {
     return std::max(0, K) + std::max(0, scrub) + std::max(0, margin) <= halfSpan;
+}
+// What the law actually DEMANDS of a draw cache, in positions each side of the counter.
+// A gather at depth K and integer offset f reads [N-f-1-(K-1) .. N-f], so the farthest position
+// from the counter is |f| + K when f > 0 (at f < 0 the far end is N+|f|, which is nearer). Feed it
+// maxScrubForK(K) and you get the reach of the deepest LEGAL offset at that depth — which is
+// halfSpan - margin at every K, since the range is exactly what the span leaves over.
+// The engine static_asserts its prune span against this instead of rebuilding the span from its
+// own copy of the numbers: that second copy went stale at ±6 and under-covered by 10 positions.
+constexpr int worstGatherReach(int K, int margin = 16, int halfSpan = kCacheHalfSpan) {
+    return std::max(0, K) + maxScrubForK(K, margin, halfSpan);
 }
 // When K changes the jog range changes with it: re-clamp a live offset into the new range
 // (same shape as the viewport's re-clamp — keep the position where it is if it still fits).
-inline int clampOffsetForK(int offset, int K, int margin = 16, int halfSpan = kCacheHalfSpan) {
+constexpr int clampOffsetForK(int offset, int K, int margin = 16, int halfSpan = kCacheHalfSpan) {
     const int lim = maxScrubForK(K, margin, halfSpan);
     return std::min(std::max(offset, -lim), lim);
 }

@@ -1374,19 +1374,41 @@ public:
     //    0 → r =  0     (independent = raw draw, bit-identity)
     //   -1 → r = -R_MAX (max negative correlation = hocket/interlock)
     // r = slewKnob · R_MAX (direct, no inversion). See docs/design/SLEW_COPULA_PLAN.md.
-    static constexpr int SCRUB_K = 6;   // the SCRUB span (Phase 2); NOT the copula K (64). Kept for the scrub callers.
-
     // ── Draw-cache bound (DRAW_BUFFER_AND_PHILOX_EFFICIENCY.md: "prune the trailing edge beyond
     // [N-j..N+j] to bound the cache (currently an unbounded map)"). The working set is the live
-    // window around the counter: K (MA/slew depth) + SCRUB_K (scrub span) + a small margin for the
+    // window around the counter: K (MA/slew depth) + the scrub span + a small margin for the
     // frac offset f. Kept SYMMETRIC (center ± span) so it is BIDIRECTIONAL-ready for reverse/phase
     // mode (the window reaching N+j at a turnaround) — the forward half simply stays empty until
     // reverse mode populates it. A miss just recomputes (the draw is a pure fn of pos), so pruning
     // is BIT-IDENTICAL: eviction changes only WHAT is memoised, never a computed value. Does NOT
     // build the maintained bidirectional buffer (turnaround-free extend-leading-edge) — that is the
     // doc's separate reverse-mode perf item; this is only the memory bound.
-    static constexpr int64_t DRAW_CACHE_HALF_SPAN =
-        (int64_t)redDot::MovingAverageCopula::K + SCRUB_K + 16;
+    //
+    // ONE SOURCE (2026-12-01): this is redDot::scrub::kCacheHalfSpan, the same number the budget
+    // law maxScrubForK() hands out range from. It used to be rebuilt here from a local
+    // `SCRUB_K = 6` left over from Phase 2, when the scrub span really was ±6. That made the span
+    // 86 while every depth detent reaches K + maxScrubForK(K) = 96 by construction, so the ten
+    // deepest positions were evicted and recomputed on each gather that ran. Bit-identical, but
+    // the churn the budget law exists to prevent — and it would have grown to 42 positions the
+    // moment the configured span widened, since the stale 6 could not follow it.
+    static constexpr int64_t DRAW_CACHE_HALF_SPAN = (int64_t)redDot::scrub::kCacheHalfSpan;
+
+    // The two constants the span is composed of must still agree with the engine they describe:
+    // the copula window here IS the one the budget law reserves taps for.
+    static_assert((int)redDot::MovingAverageCopula::K == redDot::scrub::COPULA_K,
+                  "draw-cache budget: the copula window the law reserves for (scrub::COPULA_K) "
+                  "must be the window the engine actually gathers (MovingAverageCopula::K)");
+
+    // The prune must cover the deepest LEGAL gather at every depth detent, or it evicts entries
+    // the next gather still wants. scrub::worstGatherReach states that demand; this asserts the
+    // span meets it. With the old local SCRUB_K = 6 the span was 86 and every detent demanded 96,
+    // so this assert fails on the pre-fix header — that is the proof the churn was real.
+    static_assert(DRAW_CACHE_HALF_SPAN >= redDot::scrub::worstGatherReach(redDot::scrub::kDepthDetents[0]) &&
+                  DRAW_CACHE_HALF_SPAN >= redDot::scrub::worstGatherReach(redDot::scrub::kDepthDetents[1]) &&
+                  DRAW_CACHE_HALF_SPAN >= redDot::scrub::worstGatherReach(redDot::scrub::kDepthDetents[2]) &&
+                  DRAW_CACHE_HALF_SPAN >= redDot::scrub::worstGatherReach(redDot::scrub::kDepthDetents[3]),
+                  "draw-cache prune span is narrower than a legal gather at some depth detent: "
+                  "live entries would be evicted and recomputed every gather");
     template <class Cache>
     static void pruneDrawCache_(Cache& cache, int64_t center) {
         const int64_t lo = center - DRAW_CACHE_HALF_SPAN, hi = center + DRAW_CACHE_HALF_SPAN;

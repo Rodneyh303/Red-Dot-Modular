@@ -654,6 +654,60 @@ and were re-verified against this branch's code:
 > and four of its items are mechanical deletions. So the live order is
 > **CA7, CA3, CA2, CA4**.
 
+## CA11 — RESOLVED 2026-12-01 · LIVE WASTE · Two constants named `SCRUB_K`, and the one the draw cache prunes by went stale at ±6 (found 2026-12-01 while costing Rodney's ±64 question)
+
+**The concept.** "How many draw positions must the cache keep either side of the counter?"
+There is a law for it in `ScrubOffsetCore.hpp`: `K + scrub + margin <= kCacheHalfSpan`, with
+`kCacheHalfSpan = COPULA_K + SCRUB_K + 16 = 112`. `maxScrubForK()` hands out jog range from
+exactly that allocation, which is why halving the moving-average depth doubles the shuttle.
+
+**The second implementation.** `PatternEngine.hpp:1377` held its own `static constexpr int
+SCRUB_K = 6`, from Phase 2 when the scrub span really was ±6, and rebuilt the prune bound from
+it: `DRAW_CACHE_HALF_SPAN = MovingAverageCopula::K + SCRUB_K + 16 = 86`. The shared core said
+112. Nothing else read the local one — its comment "kept for the scrub callers" named callers
+that do not exist.
+
+**What it cost.** A gather reads `[N-f-1-(K-1) .. N-f]`, so the farthest position from the
+counter is `|f| + K` at `f > 0`. Feed that the deepest offset each depth affords and it is
+`halfSpan - margin = 96` at *every* detent, by construction — 64+32, 32+64, 16+80, 1+95. The
+prune kept 86. So the ten deepest positions were evicted and recomputed on each gather that
+ran, at every depth setting. Bit-identical (a draw is a pure function of its position, so
+eviction changes only what is memoised) and therefore invisible except as wasted Philox and
+PhiInv. The order inside `recomputeEffective*` hid it too: prune runs before the fill, so right
+after a recompute the deep entries are present — it is the *next* prune that drops them.
+
+It would also have blocked the thing that surfaced it. Raising the configured span to give ±64
+at K=64 moves `kCacheHalfSpan` to 144 and the reach to 128, while a stale literal 6 keeps the
+prune at 86: 42 positions churning instead of 10.
+
+**The fix.** Deleted the local `SCRUB_K` and defined `DRAW_CACHE_HALF_SPAN` as
+`redDot::scrub::kCacheHalfSpan` — the number the law hands range out of IS the number the cache
+prunes by, one source. The law now also states its own demand, `scrub::worstGatherReach(K)`, so
+the requirement lives beside the allocation rather than being re-derived at the use site; the
+budget helpers became `constexpr` to allow it. Two `static_assert`s in `PatternEngine`: the
+copula window the law reserves taps for equals the window the engine gathers
+(`scrub::COPULA_K == MovingAverageCopula::K`), and the prune span covers `worstGatherReach` at
+all four detents.
+
+**The pins.** The `static_assert` fails to compile on the pre-fix header (86 against 96) — that
+is the fail-before. `test_scrub_depth` leg D6 is the behavioural one: gather at the deepest
+offset each K affords, then run `pruneDrawCache_` again in isolation and assert nothing the
+gather read was evicted. Verified failing with the span mutated back to 86 and the
+`static_assert` neutralised, so the runtime leg stands on its own if the assert is ever removed.
+
+**What a duplication audit would not have seen.** CA11 is not two copies of a routine; it is one
+number spelled twice, in two headers, with different values, where only the *larger* is
+documented as the law. Nothing reads wrong, nothing computes wrong, and no test could fail —
+the only symptom is work done twice. Same class as CA8's width arithmetic: the defect is in a
+constant, not in a code path.
+
+**The measurement that found it.** Costing ±64 meant sizing a draw position: `CachedRhythmDraw`
+24,576 B + `CachedMelodyDraw` 12,288 B + `CachedQmixDraw` 6,144 B, about 42 KiB a position with
+map nodes. At halfSpan 112 that is 225 positions, 9.2 MiB per Monsoon fully swept; 144 would be
+289 positions, 11.9 MiB. Two thirds of every entry is the `double` PhiInv memo
+(`[kVoiceSlots][kStepStorage]` per lane) — `float` there would roughly halve the per-position
+cost, but it changes numeric output, so it is not a casual change.
+
 1. **CA1** — the `LatchedAtBoundary` skeleton. Highest value: it's where the commit-cadence drift *bugs* occur (the double-commit, then BUG 6's edge correction — two drift events, see above). Pair with the cadence pin the line-level audit proposed.
 2. **CA5** — the `PhaseHolder` / `PositionResolver` migration. The other place drift *bugs* occur (the global<voice desync); the point-fix is cheap, the migration is the class fix.
 3. **CA3** — route `applyMacroCV` through the resolver (or label it); the display-side half already rode in with the display-unify merge (an ancestor of this branch).
