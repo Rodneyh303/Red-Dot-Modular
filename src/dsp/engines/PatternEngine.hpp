@@ -935,15 +935,23 @@ struct PatternEngine {
     //  recomputeEffective* with the latched slew; mid-phrase slew changes are latched
     //  but do NOT trigger recompute. See slew_phrase_boundary_cc_brief.md.)
 
-    // ── Source DNA Cache (Original draws before rotation/scramble) ───────────
-    // COLLAPSE: [kVoiceSlots][16] — V1 at [0], V2..V16 at [1..15]. One array per strand.
-    std::array<std::array<float, kStepStorage>, kVoiceSlots> rhythmSource = {};
-    std::array<std::array<float, kStepStorage>, kVoiceSlots> variationSource = {};
-    std::array<std::array<float, kStepStorage>, kVoiceSlots> legatoSource = {};
-    std::array<std::array<float, kStepStorage>, kVoiceSlots> accentSource = {};
-    std::array<std::array<float, kStepStorage>, kVoiceSlots> melodySource = {};
-    std::array<std::array<float, kStepStorage>, kVoiceSlots> octaveSource = {};
-    std::array<std::array<float, kStepStorage>, kVoiceSlots> qmixSource = {};
+    // ── Source DNA Cache — DELETED 2026-12-02 (Rodney's call) ────────────────
+    // Seven [kVoiceSlots][kStepStorage] arrays (rhythm/variation/legato/accent/melody/octave/
+    // qmix Source) cached "the original draws before rotation/scramble". Every reference in
+    // src/ and test/ was a WRITE, a loader write, or a stride-walk that checked the array's
+    // shape and never a value: nothing in the instrument ever read one. 7 KB per Monsoon,
+    // rewritten at control rate.
+    //
+    // The mechanism they served is superseded. Draw content is a pure function of the draw
+    // counter now (the scrub/crab-canon work — recomputeEffectiveRhythm re-derives the whole
+    // MA window from the counter rather than accumulating into it), so "the original before
+    // rotation" is re-derivable and does not need storing. Nothing was ever repointed away
+    // from them; they just stopped being read.
+    //
+    // CHAT_HANDOFF's STILL OPEN item 2 had parked melodySource for the melody-warp seam
+    // (faderMap . F^-1). Rodney's ruling: delete it with the rest — if that seam needs a
+    // pre-warp snapshot it can re-derive one from the counter, and a store that stayed
+    // write-only through the whole scrub arc misleads the next reader more than it helps.
 
     // Caches for UI/Lights to reflect the current state
     // (rhythmPattern[16] RETIRED — ITEM 1: a stale generation-time note/rest prediction

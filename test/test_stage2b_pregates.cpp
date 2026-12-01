@@ -526,13 +526,6 @@ static const char* walkBeyondRing(const SequencerEngine& eng, char* msg) {
     WALK_MATRIX2(pe.remapSnapA, "remapSnapA")
     WALK_MATRIX2(pe.remapSnapV, "remapSnapV")
     WALK_MATRIX2(pe.remapSnapL, "remapSnapL")
-    WALK_VOICESTRIDE(pe.rhythmSource,    "rhythmSource")
-    WALK_VOICESTRIDE(pe.variationSource, "variationSource")
-    WALK_VOICESTRIDE(pe.legatoSource,    "legatoSource")
-    WALK_VOICESTRIDE(pe.accentSource,    "accentSource")
-    WALK_VOICESTRIDE(pe.melodySource,    "melodySource")
-    WALK_VOICESTRIDE(pe.octaveSource,    "octaveSource")
-    WALK_VOICESTRIDE(pe.qmixSource,      "qmixSource")
     // The melody mirrors.
     for (int i = dotModular::kPatternLengthCap; i < dotModular::kStepStorage; ++i) {
         if (pe.melodySemitone[i] != 0)       { std::snprintf(msg, 256, "melodySemitone[%d] = %d", i, (int)pe.melodySemitone[i]); return msg; }
