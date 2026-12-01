@@ -281,8 +281,75 @@ accessor-parity gap is the reason this class keeps recurring.
 > And `applyAnchorV1Only` turned out to have live callers (`SpreadManager.hpp:308` plus four
 > suites), so it stays; it now reads `polySlewedPub(pe, lane, 0, step)`.
 >
-> **Still open — the three stores, which are the root.** Each needs a Rack feel-test, so they
-> are not folded into the mechanical pass.
+> **Correction to this entry, 2026-12-01.** It first listed the direction split as
+> `macroDirLatch_` vs `laneDirV_[v]`. **`laneDirV_` does not exist** — it was retired, and every
+> remaining mention is a comment saying "was `laneDirV_`". I took the name from the stale
+> comment at `SequencerEngine.hpp:1562` and repeated it in this document, which is the exact
+> failure this document exists to catalogue. The ninth such comment this session. The real
+> member is `voiceDirLatch_` (a `LatchedBank2D`).
+>
+> And the direction STORE is already unified: `kMonoLaneDirRow == 0`, so
+> `getLaneDir(kMonoLaneDirRow, l)` and `getLaneDir(0, l)` are the same cell, and both arms
+> resolve through the same `redDot::resolveDirItem`. What is left is two latch objects holding
+> one answer, and two different delegated-flag sources (`src.macroGlobal` from
+> `monoDirAuthority` vs `topo.owner(v, l) == MACRO`). Whether those two agree is worth a pin.
+>
+> **Still open — the two real stores, which are the root.** Lane tick and spread amount. Each
+> needs a Rack feel-test, so they are not folded into a mechanical pass.
+
+---
+
+## CA8 — LIVE DEFECT · `editor.laneDir` is 6 lanes wide and indexed by a 7-lane loop (found 2026-12-01 while mapping CA7)
+
+Not a duplication finding. A bug, found by following CA7's stores down.
+
+The lane axis went 6 → 7 with the sands consolidation (`STRAND_LEGATO = 6`,
+`NUM_STRANDS = 7`, "was 6"). The loops that read and write direction were widened to 7, and
+`MonsoonExpanderManager.cpp:445` documents deleting its old `l < POLY_LANES` arm as dead code
+on exactly that ground. But the store did not move:
+
+```cpp
+float laneDir[96] = {0};                                              // Monsoon.hpp:910 — 16 x 6
+float getLaneDir(int v, int lane) const { return editor.laneDir[v*6 + lane]; }   // :1616, no bounds check
+void  setLaneDir(int v, int lane, float x) { editor.laneDir[v*6 + lane] = x; }   // :1617
+```
+
+Its neighbour in the same struct is `bool eastOwns[112]` — **16 × 7**. One array of the pair got
+the migration; the other did not.
+
+**Consequences, all on live paths:**
+
+| | effect |
+|---|---|
+| read, lane 6, v < 15 | `getLaneDir(v, 6)` = `laneDir[(v+1)*6 + 0]` = voice **v+1's MELODY** direction. LEGATO follows another voice's melody lane. |
+| read, lane 6, v = 15 | `laneDir[96]` — one past the array. |
+| write, lane 6 | `setLaneDir(v, 6, x)` clobbers voice v+1's MELODY direction cell. The East DIR cells are built for `lane < EAST_LANES` and `EAST_LANES == 7`, so the UI reaches it. |
+| write, lane 6, v = 15 | out-of-bounds write into adjacent struct storage. The next declared member is `eastOwns`. The exact landing depends on layout and is not asserted here. |
+
+Both direction staging loops run `l < NUM_STRANDS` with no guard
+(`MonsoonExpanderManager.cpp:138-143` reset, `:445-468` push), and the push reaches
+`v = effPolyVoices` from the `v = 1` loop at `:214`.
+
+**A second, independent problem in the same array — the row convention.** The declaration
+comment at `:905` says poly-bank (`v = 0..14 -> V2..V16, v = 15 -> V1/mono`); the accessor
+comment at `:1612` says row 0 = V1. They contradict each other, and the writers disagree too:
+`StraitsEastSandsVisual.cpp:717` and `:1453` write voiceSlot rows (V1 → 0), while `:1466`
+writes `setLaneDir(ch - 1, ...)` from a `ch = 0..15` loop whose `ch == 0` arm is V1 — so a
+direction gate-mod aimed at V2 writes row 0, the row the UI shows for V1. The array's own
+comment says "Scheduled for reconciliation — MVC_UNIFICATION.md step 1". A lint cannot settle
+which convention is intended; that is Rodney's call.
+
+**The gate:** `test/lint_store_axis_width.py` reads `NUM_STRANDS` and `kVoiceSlots` from source
+and checks each per-(voice, lane) editor store's stride and declared length against them. It
+FAILS on `laneDir` today. It is deliberately NOT wired into `run_all.sh` yet — doing that while
+the defect is open would turn the suite red for everyone; it gets wired in with the fix, the
+same PENDING pattern `lint_probmod_vocabulary.py` already uses.
+
+**The fix is not mechanical.** Widening to `16 × 7` changes the persisted array length
+(`MonsoonPersistenceManager.cpp:202` and `:585` write and read exactly 96 floats), so it needs
+a patch migration mapping old `v*6 + lane` to new `v*7 + lane`, and that migration has to know
+which row convention the old data used — which is the open question above. Needs a decision
+before code.
 
 Rodney's question, after CA6: *why is mono still getting special treatment and own code paths?*
 Measured answer: it is not algorithmically special anywhere in this chain. Three STORES keep V1
@@ -302,7 +369,7 @@ in a parallel array, and every mono-only function exists to serve that split.
 | Quantity | V1 lives in | V2..V16 live in | Note |
 |---|---|---|---|
 | lane tick | `laneTick_[l]` | `laneTickV_[v][l]` | **row 0 of `laneTickV_` is never advanced** — the loop at `SequencerEngine.cpp:1558` starts at `v=1` |
-| lane direction | `macroDirLatch_.read(strand)` | `laneDirV_[v]` | `laneDirV_[0]` IS maintained, "for store consistency" |
+| lane direction | `macroDirLatch_.read(strand)` | `voiceDirLatch_.read(v, el)` | row 0 maintained, read by nothing in production (verified: no production call reaches the poly LOR with a slot-0 argument) |
 | spread amount | `spread[0][lane]` (engine) | `cachedPolySpread[v][lane]` (pattern engine) | the CA6 split |
 
 **11 loops** across `SequencerEngine.cpp`, `MonsoonExpanderManager.cpp` and
