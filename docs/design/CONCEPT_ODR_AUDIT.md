@@ -96,7 +96,53 @@ This is the un-latched path we traced driving the Macro lane-row display (it wri
 **Shape of the fix:** route `applyMacroCV`'s callers through the `SandsModifierResolver` Macro branch (or document it as a deliberately-live diagnostic read, as the prior audit's F2 suggests for the fingerprint site).
 **Confidence:** HIGH it's a verbatim copy (self-documented); the display-side half cleared with the display-unify merge, the manager-side copy remains.
 
-## CA4 — LOW · The engine's `effective*Lor` read hand-rolls delegation + clamp the resolver formalizes (likely two legit stages — flagged, not asserted)
+## CA4 — RESOLVED 2026-12-01 · (was LOW, "flagged, not asserted") The engine's delegation answer disagreed with the topology's
+
+> **The entry guessed wrong, in the safe direction.** It said "likely two legitimate stages,
+> NOT a dup… I am NOT calling it a violation." Checking it found a live divergence of the CA6
+> shape: one question, two answers.
+>
+> | | answer |
+> |---|---|
+> | `SandsTopology::owner(v, Element::voiceLane())` | `!macroPresent \|\| store[v] != 0` — has the no-Macro escape |
+> | `SequencerEngine::effectiveVoiceLor` → `eastOwnsElement` | `return voiceLorLocalEast_[v]` — a raw store read |
+>
+> The engine is never told whether a Macro is attached, and the flag it reads was pushed
+> straight from the editor store (`Monsoon.cpp:2005`). `editor.voiceLorLocalEast` defaults to
+> 0 = follow Macro. So:
+>
+> - **East alone, nothing touched:** the topology says EAST owns, so the UI lets the voice
+>   range strip be edited — and `effectiveVoiceLor` read `macroVoiceLor_`, a row no attached
+>   module authors. **The edit was silently ignored.**
+> - **Macro alone, flag left set by a saved patch:** the mirror. The engine read East's row
+>   after East was removed.
+>
+> The mask had it identically (`maskLocalEast_` / `maskEastOwns`).
+>
+> **The fix:** the engine is pushed the RESOLVED ownership, not the raw flag — the same
+> "delegation is resolved at write time" model Rodney confirmed for spread. The law is now a
+> named function, `SandsTopology::Inputs::singletonEastOwns(storeFlag, eastPresent,
+> macroPresent)`, used by both `fillSingletonOwners*` and Monsoon's two push sites. The
+> editor store stays the authoring surface: the menu checkmarks read `getVoiceLorLocalEast`
+> and persistence saves `editor.voiceLorLocalEast`, both untouched — only the engine's view
+> is resolved. `eastOwnsElement` stays a bare flag read, which is correct once the flag means
+> "the resolved owner".
+>
+> **The pin:** `test/test_voice_lane_owner_agreement.cpp`, 65 checks over both singletons ×
+> six presence/flag combinations. Mutation-verified: feeding the engine the raw flag, as
+> master did, produces **20 disagreements**.
+>
+> **What CA4 asked about and I did NOT change.** Whether the engine's `effective*Lor` should
+> share the resolver's clamp and base+CV-delta composition. That part of the entry still
+> stands as written — those are two legitimate pipeline stages (the resolver composes the
+> committed base manager-side; the engine adds the live CV delta on read), and CA3 showed what
+> happens when you apply an old prescription without re-reading the design. The delegation
+> DECISION was the duplicated part, and that is what this closes.
+>
+> **Needs a Rack feel-test:** East attached, no Macro, nothing else touched — edit a voice's
+> range strip and confirm the engine follows it now. Before this it did not.
+
+### (original entry) CA4 — LOW · The engine's `effective*Lor` read hand-rolls delegation + clamp the resolver formalizes (likely two legit stages — flagged, not asserted)
 
 `SequencerEngine::effectiveVoiceLor` and family (inline in `SequencerEngine.hpp` — `:983+` at the audit baseline, `:1023`/`:1038` @bug6, with the lane member `effectiveLaneLor` at `:1282`) hand-roll {local-vs-macro branch, base + committed-CV delta, `lorRowClamp_`} and do **not** include/use `SandsModifierResolver<LorPolicy>` (grep re-run @bug6: still exactly ONE incidental reference in the whole engine TU — `SequencerEngine.hpp:1899`, the spread-term comment). The resolver also expresses a delegation branch (`delegated`) and a clamp (`constrain`).
 

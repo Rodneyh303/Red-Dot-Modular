@@ -42,6 +42,7 @@ using dotModular::VoiceResolver;   // the mint authority (VoiceSlot cannot be co
 #include "ui/IntertropicalPairing.hpp"   // assignPairIdT / resolveFollowedT — host identity + shared-CA (template forms; the calls below carry the gate marker)
 #include "ui/ModuleLookup.hpp"   // THE module-lookup authority: the topology epoch (CC_PROMPT_MODULE_LOOKUP_AUTHORITY_START)
 #include "dsp/managers/MonsoonConfigurator.hpp"
+#include "dsp/SandsTopology.hpp"   // CA4: singletonEastOwns — the ONE singleton-ownership law, shared with the engine push
 #include "dsp/engines/PatternEngine.hpp"
 #include "dsp/gates/GateState.hpp"
 #include "MonsoonProfile.hpp"   // CC_PROMPT_cpu_section_profile: MONSOON_PROFILE section timers (no-op flag-off)
@@ -2001,10 +2002,32 @@ void Monsoon::process(const ProcessArgs& args) {
         // PENDS under lock (the doc's answer 1A — the mono readStrand's existing
         // law): the editor state IS the pending; the next ungated block commits it.
         // The voice range rides the RHYTHM axis (the engine's Stage A family gate).
+        // CA4: the engine is pushed the RESOLVED ownership, not the raw store flag.
+        // SequencerEngine::eastOwnsElement reads this as a bare flag and is never told
+        // whether a Macro is attached, so resolving it here is what keeps the engine's
+        // answer equal to SandsTopology::owner's. Before this, with East alone and the
+        // store at its default (0 = follow Macro), the UI let the voice range strip be
+        // edited while effectiveVoiceLor read macroVoiceLor_ — a row no attached module
+        // authors — so the edit was silently ignored. The mirror case was a patch saved
+        // with East attached and the flag set, then reopened without East.
+        //
+        // The law is SandsTopology::Inputs::singletonEastOwns, the same one the topology
+        // itself uses. The editor store stays the authoring surface: the menu checkmarks
+        // read getVoiceLorLocalEast and persistence saves editor.voiceLorLocalEast, both
+        // unchanged — only the engine's view is resolved.
+        const bool eastHere_  = expanderManager.cachedEastSandsVisual  != nullptr;
+        const bool macroHere_ = expanderManager.cachedMacroSandsVisual != nullptr;
+        float resolvedVoiceLaneOwn_[16], resolvedMaskOwn_[16];
+        for (int v = 0; v < 16; ++v) {
+            resolvedVoiceLaneOwn_[v] = dotModular::SandsTopology::Inputs::singletonEastOwns(
+                editor.voiceLorLocalEast[v] != 0.f, eastHere_, macroHere_) ? 1.f : 0.f;
+            resolvedMaskOwn_[v] = dotModular::SandsTopology::Inputs::singletonEastOwns(
+                editor.maskLocalEastMask[v] != 0.f, eastHere_, macroHere_) ? 1.f : 0.f;
+        }
         if (dotModular::LockManager::liveNow(dotModular::Control::Lor, engine.locked, engine.scopeLiveMask, /*melodyAxis=*/false))
             engine.pushVoiceLorEditor(
                 editor.voiceLorMacro, editor.voiceLorMacroDir,
-                editor.voiceLorEast, editor.voiceLorEastDir, editor.voiceLorLocalEast);
+                editor.voiceLorEast, editor.voiceLorEastDir, resolvedVoiceLaneOwn_);
 
         // UNIFIED ADDRESSING Stage 4: the OUTPUT-MASK rows (the one output layer) ->
         // the engine's mask store, the same one-block cadence. Runs AFTER the LOR push
@@ -2014,7 +2037,7 @@ void Monsoon::process(const ProcessArgs& args) {
         engine.pushMaskEditor(
             &editor.maskMacroPatternBits, editor.maskMacroKind, editor.maskMacroFollowR,
             editor.maskEastPatternBits, editor.maskEastKind, editor.maskEastFollowR,
-            editor.maskLocalEastMask);
+            resolvedMaskOwn_);   // CA4: resolved, like the voice lane above
 
         // (B) VOICE-LOR PARITY: the L/O/R CV fold — the voice range's mod jacks, applied
         // ON TOP of the pushed base (redDot::resolveVlorCv — the lanes' eastLorVal law,

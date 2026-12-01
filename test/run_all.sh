@@ -195,6 +195,7 @@ TESTS=(
   "test_sands_snap_geom|"   # header-only: the Sands snap magnet's PURE near-miss decision (ui/SandsSnapGeom.hpp) — same-row gap window [0,2] grid units, mirroring Rack v2 updateExpanders' exact rounded-grid-box equality (the "subpanels not snapping together" fix)
   "test_cv_span_offset|"   # CA3: redDot::cvSpanOffset is bit-identical to the LOR CV span expression it replaced — the only local proof, since both call sites are in Rack-dependent managers
   "test_spread_resolver|"
+  "test_voice_lane_owner_agreement|$PE $SE $GS"   # CA4: the engine and SandsTopology must answer "who owns this voice lane / mask?" identically — the engine is never told whether a Macro is attached, so it must be PUSHED the resolved answer (20 disagreements when fed the raw store flag)
   "test_v1_is_tick_row_zero|$PE $SE $GS"   # CA7: V1's lane walk IS row 0 of the per-voice store — laneTick_/laneSign_/lanePingPongHold_ are references to row 0 of their V-counterparts, whose row 0 was never advanced (both loops start at v=1)
   "test_mono_is_voice_zero|$PE $SE $GS"   # CA7: the mono forms ARE the poly forms at voiceSlot 0 — proof of safety for deleting them, plus the surviving law (V1 is the spread anchor, in the audio AND the accessor)
   "test_prob_out_equals_bars|$PE $SE $GS"   # a probability OUT carries the VALUE its own module's bars show — value equality, not response parity: East's out read pe.warpRow (consumption) for ch1..ch15 and disagreed with the bars on 105 of 112 cells
