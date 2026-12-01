@@ -506,7 +506,7 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
             if (eastVisual) {
                 eastVisual->polySpreadEffective[v][PL::PL_REST] = restInterp;
             }
-            engine.pe.cachedPolySpread[v][PL::PL_REST] = restInterp;   // Stage 2a: cache for step-rate refresh
+            engine.pe.setPolySpread(v, PL::PL_REST, restInterp);   // Stage 2a: cache for step-rate refresh
 
             // if (deepEast) {
             //     engine.voices[dotModular::VoiceResolver::slot(v + 1)].restProb = deepEast->params[MonsoonIds::POLY_REST_PARAM_1 + v].getValue();
@@ -528,7 +528,7 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
             }
             melodyInterp = combineSpread(PL::PL_MELODY, melodyInterp);   // owner + Macro-CV blend (spread)
             if (eastVisual) eastVisual->polySpreadEffective[v][PL::PL_MELODY] = melodyInterp;
-            engine.pe.cachedPolySpread[v][PL::PL_MELODY] = melodyInterp;   // Stage 2a: cache for step-rate refresh
+            engine.pe.setPolySpread(v, PL::PL_MELODY, melodyInterp);   // Stage 2a: cache for step-rate refresh
 
             // Stage 2a: removed full-field applyPoly loop — engine refreshes at step advance
             
@@ -553,7 +553,7 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
             }
             octaveInterp = combineSpread(PL::PL_OCTAVE, octaveInterp);   // owner + Macro-CV blend (spread)
             if (eastVisual) eastVisual->polySpreadEffective[v][PL::PL_OCTAVE] = octaveInterp;
-            engine.pe.cachedPolySpread[v][PL::PL_OCTAVE] = octaveInterp;   // Stage 2a: cache for step-rate refresh
+            engine.pe.setPolySpread(v, PL::PL_OCTAVE, octaveInterp);   // Stage 2a: cache for step-rate refresh
 
             // Stage 2a: removed full-field applyPoly loop — engine refreshes at step advance
             
@@ -580,7 +580,7 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
                 }
                 accentInterp = combineSpread(PL::PL_ACCENT, accentInterp);   // owner + Macro-CV blend (spread)
                 if (eastVisual) eastVisual->polySpreadEffective[v][PL::PL_ACCENT] = accentInterp;   // accent spread → editor display
-                engine.pe.cachedPolySpread[v][PL::PL_ACCENT] = accentInterp;   // Stage 2a: cache for step-rate refresh
+                engine.pe.setPolySpread(v, PL::PL_ACCENT, accentInterp);   // Stage 2a: cache for step-rate refresh
 
                 // Stage 2a: removed full-field applyPoly loop — engine refreshes at step advance
             }
@@ -603,7 +603,7 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
                 }
                 qmixInterp = combineSpread(PL::PL_QMIX, qmixInterp);   // owner + Macro-CV blend (spread)
                 if (eastVisual) eastVisual->polySpreadEffective[v][PL::PL_QMIX] = qmixInterp;   // → editor display
-                engine.pe.cachedPolySpread[v][PL::PL_QMIX] = qmixInterp;   // Stage 2a: cache for step-rate refresh
+                engine.pe.setPolySpread(v, PL::PL_QMIX, qmixInterp);   // Stage 2a: cache for step-rate refresh
 
                 // Stage 2a: removed full-field applyPoly loop — engine refreshes at step advance
             }
@@ -630,7 +630,7 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
                     }
                     interp = combineSpread(lane, interp);   // owner + Macro-CV blend (spread) — SAME as REST/MEL/OCT/ACC/QMIX
                     if (eastVisual) eastVisual->polySpreadEffective[v][lane] = interp;
-                    engine.pe.cachedPolySpread[v][lane] = interp;   // Stage 2a: cache for step-rate refresh
+                    engine.pe.setPolySpread(v, lane, interp);   // Stage 2a: cache for step-rate refresh
 
                     // Stage 2a: removed full-field applyPoly loop — engine refreshes at step advance
                 }
@@ -1027,22 +1027,18 @@ void MonsoonExpanderManager::macroPopulationProduce_(SequencerEngine& engine) {
             // P9b: each voice v selects its OWN tap between the published endpoints
             // (this loop is per-voice — v is a receiving voice tracking Macro, so the
             // ceding-voice rule applies, not the Macro-display rule).
-            const float tapR = (mmV ? mmV->getMacroTap(v, PL::PL_REST,   1) : 1.f);
-            const float tapM = (mmV ? mmV->getMacroTap(v, PL::PL_MELODY, 1) : 1.f);
-            const float tapO = (mmV ? mmV->getMacroTap(v, PL::PL_OCTAVE, 1) : 1.f);
-            const float tapA = (mmV ? mmV->getMacroTap(v, PL::PL_ACCENT, 1) : 1.f);
-            const float tapQ = (mmV ? mmV->getMacroTap(v, PL::PL_QMIX,   1) : 1.f);
-            const float spR = math::clamp(macroVis->macroBase[PL::PL_REST][3]   + macroVis->tappedDelta(tapR, PL::PL_REST,   3), -1.f, 1.f);
-            const float spM = math::clamp(macroVis->macroBase[PL::PL_MELODY][3] + macroVis->tappedDelta(tapM, PL::PL_MELODY, 3), -1.f, 1.f);
-            const float spO = math::clamp(macroVis->macroBase[PL::PL_OCTAVE][3] + macroVis->tappedDelta(tapO, PL::PL_OCTAVE, 3), -1.f, 1.f);
-            const float spA = math::clamp(macroVis->macroBase[PL::PL_ACCENT][3] + macroVis->tappedDelta(tapA, PL::PL_ACCENT, 3), -1.f, 1.f);
-            const float spQ = math::clamp(macroVis->macroBase[PL::PL_QMIX][3]   + macroVis->tappedDelta(tapQ, PL::PL_QMIX,   3), -1.f, 1.f);   // QMIX (Task 4c)
-            // Stage 2a: cache spread values for step-rate refresh (was: full-field applyPoly loop)
-            engine.pe.cachedPolySpread[v][PL::PL_REST]   = spR;
-            engine.pe.cachedPolySpread[v][PL::PL_ACCENT] = spA;
-            engine.pe.cachedPolySpread[v][PL::PL_MELODY] = spM;
-            engine.pe.cachedPolySpread[v][PL::PL_OCTAVE] = spO;
-            engine.pe.cachedPolySpread[v][PL::PL_QMIX]   = spQ;
+            // VAR/LEG equal footing (Rodney, 2026-12-01): this was a five-lane unroll, so
+            // in MACRO_SOLE the poly voices' VARIATION and LEGATO spread came from a cell
+            // no publisher wrote and was applied as amount 0, while V1 got both. The tap
+            // and the base are lane-generic, so the unroll bought nothing and cost the two
+            // lanes that keep being forgotten. Stage 2a: cached for step-rate refresh.
+            for (int lane = 0; lane < PL::PL_LANES; ++lane) {
+                const float tap = (mmV ? mmV->getMacroTap(v, lane, 1) : 1.f);
+                const float sp  = math::clamp(macroVis->macroBase[lane][3]
+                                                  + macroVis->tappedDelta(tap, lane, 3),
+                                              -1.f, 1.f);
+                engine.pe.setPolySpread(v, lane, sp);
+            }
         }
     }
 }

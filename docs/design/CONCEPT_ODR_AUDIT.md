@@ -36,6 +36,13 @@ The comment `"copy CA exactly"` is the smoking gun: this lifecycle is **document
 
 ## CA2 — MED · The per-axis pattern-engine lifecycle (rhythm / melody / qmix) is hand-unrolled ×3
 
+> **2026-12-01: this class has now produced a live defect - see CA10.** The spread publishers
+> hand-unroll the same lane axis across six sites in five shapes, and two of them covered 4 and
+> 5 of 7 lanes, so VARIATION and LEGATO spread never reached the poly voices in MACRO_SOLE. The
+> cost of an unrolled axis is not only duplication; it is that nobody can answer "which lanes
+> does this cover?" without counting assignment statements, and counting them is how the gap
+> survived. Worth raising CA2's priority accordingly.
+
 `PatternEngine` writes the same lifecycle out three times, once per axis (all cites are `PatternEngine.hpp`, re-verified still exact — the header declares the trio/counter/zero state; the `.cpp` definitions sit at `:481`/`:602`/`:689` and `:771`/`:826`/`:871`):
 - `recomputeEffectiveRhythm` / `…Melody` / `…Qmix` (`:620-622`) and the `…ForVoice` trio (`:703-705`).
 - `rhythmDrawCtr` / `melodyDrawCtr` / `qmixDrawCtr` (`:901`); `zeroRhythmIndex` / `zeroMelodyIndex` / … (`:920-921`); the three draw caches.
@@ -449,6 +456,61 @@ its fourth appearance after four unification passes.
 
 ---
 
+---
+
+## CA10 — RESOLVED 2026-12-01 · VARIATION and LEGATO spread never reached the poly voices in MACRO_SOLE
+
+An instance of **CA2** (the hand-unrolled per-axis lifecycle), found by accident while
+answering a question about delegation. CA2 was filed MED and left unscheduled; this is what it
+costs when it bites.
+
+**Rodney's ruling:** "Wherever we have probability lane processing variation and legato must be
+on equal footing." And his diagnosis of why it hid, which is the more useful half: *"The mere
+fact you had trouble identifying var leg poly reach indicates code smell."* Asked whether
+VAR/LEG spread reached the poly voices, I could not answer by reading, and got it wrong once on
+the way. The publishers hand-unroll the lane axis across **six sites in five shapes**:
+
+| site | lanes covered |
+|---|---|
+| `MonsoonExpanderManager.cpp:509/531/556/583/606` (East) | 5, one `cachedPolySpread[v][LANE] = ...` each |
+| `MonsoonExpanderManager.cpp:620-636` (East, VAR/LEG) | 2, a side loop of its own |
+| `MonsoonExpanderManager.cpp:1035-1045` (MACRO_SOLE poly push) | **5 - VAR/LEG missing** |
+| `MonsoonSandsManager.cpp:635-638` (standalone Macro) | **4 - VAR/LEG/QMIX missing** |
+
+`refreshPolyRandomCell` is lane-generic over all 7 and applies
+`cachedPolySpread[voice][lane]`, so in MACRO_SOLE the VARIATION and LEGATO cells were read
+default-initialised and applied as amount 0 - silently, with a plausible value. V1 got VAR/LEG
+spread in that config (the `spv` loop publishes all 7 to `spreadERef(0, .)`, and the mono pass
+applies them explicitly at `:615-618`); V2..V16 did not. Mono special-cased again, in the lane
+pair that keeps getting it.
+
+**A correction I owe the record.** I first reported this as "VAR/LEG spread never reaches poly
+voices", which was wrong - the East path covers both through `combineSpread`, with delegation
+resolved. My grep had dropped the line-wrapped writes. The real scope is MACRO_SOLE and
+standalone Macro. Second overclaim from an incomplete read in one session.
+
+**The fix.** Both short publishers now loop the lane axis - a loop cannot cover 4 of 7. The tap
+and the base were already lane-generic (`getMacroTap(v, lane, which)` indexes
+`macroTap[(v*7 + lane)*2 + which]`, stride 7), so the unroll bought nothing and cost the two
+lanes. All six publish sites now go through `PatternEngine::setPolySpread(v, lane, amount)`,
+which records lane coverage in a per-voice bitmask, so "which lanes did the publishers cover?"
+is one flag rather than a survey of assignment statements. `refreshPolyRandomCell` sets
+`polySpreadUnwritten` when it reads a lane no publisher wrote.
+
+That flag is deliberately NOT wired to a Rack WARN: publishers cover voices `1..nPoly`, so
+raising the voice count can have a newly active voice read once before its first publish of
+that tick, and anything reporting to the user must separate that transient from the real gap.
+
+**The pin:** `test/test_varleg_spread_equal_footing.cpp` - leg 1 reproduces MACRO_SOLE's
+five-lane publish and asserts the coverage record catches VAR/LEG; leg 2 asserts full coverage
+reports nothing, or leg 1 would pass on a stuck flag; leg 3 asserts spread moves a poly voice's
+value on all 7 lanes, so publishing the amount is enough. Suites 195/195.
+
+**Needs a Rack feel-test** - both manager files need Rack and cannot be compiled here (the
+plugin-TU smoke test is skipped without an SDK at `RACK_DIR`), so CI is the compile check. With
+Macro attached, no East, several poly voices: VAR and LEG spread should now move V2..V16.
+Before this they moved only V1.
+
 ## Examined and found NOT to be concept-dup
 - The tiered LOR stores (`voiceLorStore_` / `macroVoiceLor_` / `lor()` / `polyLOR()`) — the design; the resolver + effective accessors are the chokepoints.
 - `laneDir_ ← laneDirPending_` at StepEdge (`:455`) vs Phrase (`:520`) — two intentional quantizations, not copies (matches the prior audit's non-finding).
@@ -475,6 +537,15 @@ and were re-verified against this branch's code:
 > "share the delegation primitive?" question now has a concrete candidate that did not exist
 > when this was written: `SandsTopology::owner(voice, Element)`, which answers delegation for
 > all nine ownable elements from all four stores.
+>
+> **2026-12-01 (latest):** CA10 is RESOLVED — VAR/LEG spread never reached the poly voices in
+> MACRO_SOLE. It is an instance of **CA2**, which was filed MED and left unscheduled, so CA2
+> moves up: its cost is not duplication but that nobody can answer "which lanes does this
+> cover?" without counting assignment statements. Also correcting an earlier line below: CA7's
+> remaining roots are **two** stores, not three — lane tick and spread amount. The direction
+> store turned out already unified (`kMonoLaneDirRow == 0`); I had taken `laneDirV_` from a
+> stale comment. So the live order is **CA8 (decided, needs the migration), CA2, CA7, CA3,
+> CA4**.
 >
 > **2026-12-01 (later):** CA9 is RESOLVED — the OUT/bars divergence, the larger case CA6 sat
 > inside. Rodney settled the authority question: the jack and the bars carry the GENERATED
