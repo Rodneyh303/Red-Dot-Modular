@@ -203,6 +203,44 @@ struct PatternEngine {
     // cached spread to the current step only — NOT all 16 steps at control rate.
     // cachedSpreadLiveR/M/Q mirror the lock axes: when false, refresh skips (frozen).
     std::array<std::array<float, PL_LANES>, kVoiceSlots> cachedPolySpread = {};
+
+    // ── Lane coverage for the spread cache (VAR/LEG equal footing) ─────────────────────
+    // Every lane this cache is READ for must have been WRITTEN by some publisher. The
+    // reader (refreshPolyRandomCell) is lane-generic over all 7, but the publishers were
+    // hand-unrolled per lane in six places, and two of them covered only 4 and 5 lanes —
+    // so in MACRO_SOLE the poly voices' VARIATION and LEGATO spread was read from a cell
+    // nothing ever wrote, and applied as amount 0. V1 got VAR/LEG spread; V2..V16 did not.
+    //
+    // A bitmask per voice makes that answerable at the read instead of by surveying the
+    // publishers. Written through setPolySpread, checked in refreshPolyRandomCell. One
+    // shot WARN rather than an assert, matching warpPoolBadAccess_ — a silent wrong value
+    // is the thing worth catching, and aborting Rack over it is worse than reporting it.
+    std::array<uint8_t, kVoiceSlots> spreadLanesWritten = {};
+    static_assert(PL_LANES <= 8, "spreadLanesWritten packs the lane axis into one byte");
+
+    // The ONE way to publish a poly spread amount. Lane-generic on purpose: a publisher
+    // that handles its lanes one at a time can still be audited, because coverage is
+    // recorded here rather than inferred from how many assignment statements it has.
+    void setPolySpread(int v, int lane, float amount) {
+        if (v < 0 || v >= (int)kVoiceSlots || lane < 0 || lane >= PL_LANES) return;
+        cachedPolySpread[v][lane] = amount;
+        spreadLanesWritten[v] |= (uint8_t)(1u << lane);
+    }
+    bool polySpreadWritten(int v, int lane) const {
+        if (v < 0 || v >= (int)kVoiceSlots || lane < 0 || lane >= PL_LANES) return false;
+        return (spreadLanesWritten[v] & (uint8_t)(1u << lane)) != 0;
+    }
+    // Set when a lane's spread is read before any publisher wrote it. Latches: the point
+    // is to notice at all, not to count.
+    //
+    // NOT wired to a WARN in Rack, deliberately. Publishers cover voices 1..nPoly, so
+    // raising the voice count can have a newly active voice read once before its first
+    // publish of that tick — a transient that is not the defect this records. Anything
+    // that reports this to the user has to separate those two cases first. As a flag it
+    // costs nothing and the suites can drive it, which is where the lane-coverage
+    // question actually gets asked.
+    bool polySpreadUnwritten = false;
+
     bool cachedSpreadLiveR = true;   // rhythm axis (REST/ACC/VAR/LEG)
     bool cachedSpreadLiveM = true;   // melody axis (MEL/OCT)
     bool cachedSpreadLiveQ = true;   // QMIX own axis (SB_SANDS_Q)

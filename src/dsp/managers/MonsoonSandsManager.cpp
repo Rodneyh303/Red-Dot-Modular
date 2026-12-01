@@ -631,12 +631,15 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
             engine.pe.cachedSpreadLiveM = mSpM;
             engine.pe.cachedSpreadLiveQ = false;   // standalone Macro: no QMIX axis here (no East)
             engine.pe.cachedSpreadInitialized = true;   // Stage 2a: enable step-rate refresh
-            for (int v = 1; v <= nPoly; ++v) {
-                engine.pe.cachedPolySpread[v][SequencerEngine::PL_REST]   = spv[SequencerEngine::PL_REST];
-                engine.pe.cachedPolySpread[v][SequencerEngine::PL_ACCENT] = spv[SequencerEngine::PL_ACCENT];
-                engine.pe.cachedPolySpread[v][SequencerEngine::PL_MELODY] = spv[SequencerEngine::PL_MELODY];
-                engine.pe.cachedPolySpread[v][SequencerEngine::PL_OCTAVE] = spv[SequencerEngine::PL_OCTAVE];
-            }
+            // VAR/LEG equal footing (Rodney, 2026-12-01): this was a four-lane unroll
+            // (REST/ACCENT/MELODY/OCTAVE) while spv is resolved for all 7 above and
+            // refreshPolyRandomCell reads all 7 — so VARIATION and LEGATO were read from
+            // a cell nothing wrote and applied as amount 0. V1 got them (spreadERef(0, ·)
+            // in the spv loop, and the mono pass applies VAR/LEG explicitly); the poly
+            // voices did not. A loop over the lane axis cannot cover 4 of 7.
+            for (int v = 1; v <= nPoly; ++v)
+                for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+                    engine.pe.setPolySpread(v, lane, spv[lane]);
         }   // if (mSpR || mSpM)
         }   // if (!macroDrivesOutput)
     }       // if (hasMacro && macroVis)

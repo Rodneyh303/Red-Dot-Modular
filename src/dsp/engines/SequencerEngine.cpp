@@ -2664,6 +2664,10 @@ void SequencerEngine::refreshPolyRandomCell(VoiceSlot voice, LaneId engLane, int
         default: return;
     }
     if (!pe.cachedSpreadInitialized || !live) return;   // not yet cached or frozen — leave existing value
+    // VAR/LEG equal footing: this reader is generic over all 7 lanes, so a lane no
+    // publisher wrote would silently apply amount 0 — which is exactly what happened to
+    // VARIATION and LEGATO on the poly voices in MACRO_SOLE. Report it once instead.
+    if (!pe.polySpreadWritten(voice.v, engLane.l)) pe.polySpreadUnwritten = true;
     pe.polyRandom(voice, engLane)[step & (kMaskRing - 1)] =
         redDot::SpreadInterp::applyPoly(pe, engLane.l, voice.v, step & (kMaskRing - 1),
                                         pe.cachedPolySpread[voice.v][engLane.l]);
