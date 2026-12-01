@@ -8,7 +8,8 @@ using namespace MonsoonIds;
 
 // ──── Status Light Updates ──────────────────────────────────────────────────
 
-void UIManager::updateDiceLights(bool rhythmSeedPending, bool melodySeedPending, bool qmixSeedPending) {
+void UIManager::updateDiceLights(bool rhythmSeedPending, bool melodySeedPending, bool qmixSeedPending,
+                                 bool reversePending) {
     if (!mainModule) return;
     auto& lights = mainModule->lights;
     using namespace MonsoonIds;
@@ -17,11 +18,10 @@ void UIManager::updateDiceLights(bool rhythmSeedPending, bool melodySeedPending,
     lights[MELODY_DICE_LIGHT].setBrightness(melodySeedPending ? 1.f : 0.1f);
     lights[QMIX_DICE_LIGHT].setBrightness(qmixSeedPending ? 1.f : 0.1f);
     // REVERSE MODE: lit while a direction flip is ARMED and the phrase has not wrapped.
-    // Read straight off the latch (staged != committed), so it cannot drift out of step with
-    // the flip — there is no separate clear to forget. Same arm/consume shape as the dice
-    // lights above, and the same dim-idle level.
-    lights[REVERSE_PENDING_LIGHT].setBrightness(
-        mainModule->engine.reversePending() ? 1.f : 0.1f);
+    // The caller reads it straight off the latch (staged != committed), so it cannot drift
+    // out of step with the flip — there is no separate clear to forget. Same arm/consume
+    // shape as the dice lights above, and the same dim-idle level.
+    lights[REVERSE_PENDING_LIGHT].setBrightness(reversePending ? 1.f : 0.1f);
 }
 
 void UIManager::updateLockLight(bool locked) {

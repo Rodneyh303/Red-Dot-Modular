@@ -1699,7 +1699,8 @@ void Monsoon::process(const ProcessArgs& args) {
 
         if (uiManager) {
             // Move these here from per-sample logic
-            uiManager->updateDiceLights(engine.pe.isRhythmSeedPending(), engine.pe.isMelodySeedPending(), engine.pe.isQmixSeedPending());
+            uiManager->updateDiceLights(engine.pe.isRhythmSeedPending(), engine.pe.isMelodySeedPending(), engine.pe.isQmixSeedPending(),
+                                        engine.reversePending());
             uiManager->updateLockLight(locked);
             uiManager->updateMuteLight(muted);
             
