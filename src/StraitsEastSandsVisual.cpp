@@ -1468,7 +1468,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 // `pv`. pv = ch - 1 is the POLY-BANK index, correct for voiceDirLatch_ above and
                 // wrong here: this write used it, so cycling V2's direction wrote V1's row and
                 // V16's wrote V15's. A leftover from the Phase A move of this store off poly-bank
-                // rows onto voiceSlot rows (CA13); the DirCell read path already uses
+                // rows onto voiceSlot rows (CA8); the DirCell read path already uses
                 // currentSlot(), so display and store disagreed on which voice they meant.
                 if (ch != 0) { if (auto* m = redDot::lookupMonsoon(mod)) m->setLaneDir(ch, lane, (float)nxt); }
                 // (dirDispId proxy write DELETED — MVC step 1d: the store-backed DirCell reads

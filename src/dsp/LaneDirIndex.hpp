@@ -2,7 +2,7 @@
 // LaneDirIndex — the index math for Monsoon::editor.laneDir, in one place, so a headless test
 // can drive it and a lint can check it.
 //
-// WHY THIS EXISTS (CA13, 2026-12-01). laneDir was float[96] addressed v*6 + lane while
+// WHY THIS EXISTS (CA8, 2026-12-01). laneDir was float[96] addressed v*6 + lane while
 // dotModular::NUM_STRANDS had gone to 7. Two defects came out of that one stale stride:
 //
 //   1. Lane 6 (LEGATO) resolved to [(v+1)*6] — the NEXT voice's lane-0 cell — and at v = 15 to

@@ -458,7 +458,7 @@ Suites 195/195.
 
 ---
 
-## CA8 — LIVE DEFECT · `editor.laneDir` is 6 lanes wide and indexed by a 7-lane loop (found 2026-12-01 while mapping CA7)
+## CA8 — RESOLVED 2026-12-01 · `editor.laneDir` was 6 lanes wide and indexed by a 7-lane loop (found 2026-12-01 while mapping CA7)
 
 Not a duplication finding. A bug, found by following CA7's stores down.
 
@@ -499,16 +499,38 @@ comment says "Scheduled for reconciliation — MVC_UNIFICATION.md step 1". A lin
 which convention is intended; that is Rodney's call.
 
 **The gate:** `test/lint_store_axis_width.py` reads `NUM_STRANDS` and `kVoiceSlots` from source
-and checks each per-(voice, lane) editor store's stride and declared length against them. It
-FAILS on `laneDir` today. It is deliberately NOT wired into `run_all.sh` yet — doing that while
-the defect is open would turn the suite red for everyone; it gets wired in with the fix, the
-same PENDING pattern `lint_probmod_vocabulary.py` already uses.
+and checks each lane-axis editor store against them. It is now WIRED INTO `run_all.sh`, and its
+coverage went from 2 stores to all 16 on the axis.
 
-**The fix is not mechanical.** Widening to `16 × 7` changes the persisted array length
-(`MonsoonPersistenceManager.cpp:202` and `:585` write and read exactly 96 floats), so it needs
-a patch migration mapping old `v*6 + lane` to new `v*7 + lane`, and that migration has to know
-which row convention the old data used — which is the open question above. Needs a decision
-before code.
+Two things per store, and the order matters. The declared WIDTH against
+`kVoiceSlots * NUM_STRANDS * items` is the check that catches this class without depending on
+how any accessor spells its arithmetic. The per-voice STRIDE is checked where an accessor
+spells it, and four spellings are in use (`[v*7 + lane]`, `[(v*7 + lane)*4 + item]`,
+`[slot*21 + bank*3 + c]`, `[v*28 + laneCol]`), all of which reduce to the same invariant: the
+per-voice stride is the lane axis times the items per lane. `laneDir`'s accessors now delegate
+to `redDot::laneDir::index`, so an indirection table resolves the constants out of that header
+— matching only the first spelling is exactly how the earlier version of this lint silently
+stopped checking three stores. It also strips comments before matching, because it had been
+reading `float macroOwn[112]` out of a sentence describing a store that no longer exists.
+Mutation-tested both ways: `kLanes` back to 6, and `spread` declared `[96]`.
+
+**RESOLVED.** The index math moved to `src/dsp/LaneDirIndex.hpp` (`redDot::laneDir::index`), one
+definition, and the store is declared from `kSize`. The row convention question above is settled
+the way the read path already assumed: row 0 = V1, rows 1..15 = V2..V16 — so the `:1466`
+writer's `ch - 1` was the bug, not the convention, and it is now `ch`. `pv = ch - 1` stays as it
+was for `voiceDirLatch_`, which really is poly-bank indexed.
+
+No patch migration was written. Rodney, 2026-12-01: *"Dont need any existing patch
+compatibility. Dont change design for that."* That is now a NON-NEGOTIABLE RULE in CLAUDE.md, so
+an old 96-entry array loads short and the remaining cells come up Forward. The first version of
+this fix did build a `migrateLegacy` re-indexer with its own tests; all of it was deleted on that
+instruction, which left the header and the test smaller and the persistence load a plain copy.
+
+**The pin:** `test_lanedir_axis` walks the whole 16 × 7 axis — every `(voice, lane)` inside the
+array, no two pairs sharing a cell, the walk covering the array exactly, V16 LEGATO last. 229
+checks, 18 of which die against the old stride, verified by mutation. The store lives on a Rack
+module and cannot be instantiated headless, which is why the arithmetic is in a header of its
+own.
 
 Rodney's question, after CA6: *why is mono still getting special treatment and own code paths?*
 Measured answer: it is not algorithmically special anywhere in this chain. Three STORES keep V1

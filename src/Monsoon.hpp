@@ -26,7 +26,7 @@
 #include "dsp/engines/PhaseEngine.hpp"
 #include "dsp/engines/PatternEngine.hpp"
 #include "dsp/engines/SequencerEngine.hpp"
-#include "dsp/LaneDirIndex.hpp"     // editor.laneDir's size, stride and patch migration (CA13)
+#include "dsp/LaneDirIndex.hpp"     // editor.laneDir's size and stride, one definition (CA8)
 #include "dsp/PhaseDistStore.hpp"   // the §14 parameter-set store (the snapshot members below)
 #include "dsp/PhaseDistCellHold.hpp"   // the §14 PPQN-cell hold (the transform's engine-side evaluation state, below)
 #include "dsp/managers/MonsoonSandsManager.hpp"
@@ -933,7 +933,7 @@ struct Monsoon : Module {
         // and the same 16 x 7 shape. v = voiceSlot (row 0 = V1, rows 1..15 = V2..V16, see
         // kMonoLaneDirRow); lane = 0..6 over dotModular::NUM_STRANDS.
         //
-        // WAS float[96] WITH STRIDE v*6 (fixed 2026-12-01, CA13). NUM_STRANDS went 6 -> 7 and
+        // WAS float[96] WITH STRIDE v*6 (fixed 2026-12-01, CA8). NUM_STRANDS went 6 -> 7 and
         // this store never followed, so getLaneDir(v, 6) — LEGATO — resolved to [(v+1)*6], the
         // NEXT voice's lane-0 cell, and at v=15 to [96]: one past the end of the array. The call
         // sites guard the voice index and not the lane, so that was a reachable overrun.

@@ -2,7 +2,7 @@
 """
 lint_store_axis_width.py — every editor store on the lane axis must be as wide as that axis.
 
-WHY (CONCEPT_ODR_AUDIT.md CA13, fixed 2026-12-01): the lane axis went from 6 to 7 lanes with
+WHY (CONCEPT_ODR_AUDIT.md CA8, fixed 2026-12-01): the lane axis went from 6 to 7 lanes with
 the sands consolidation (STRAND_LEGATO = 6, NUM_STRANDS = 7, "was 6"). The loops that read and
 write these stores were widened to 7 — correctly, and one of them even documents deleting its
 old `l < POLY_LANES` arm as dead code. But Monsoon::editor.laneDir kept the 6-wide declaration
@@ -28,7 +28,7 @@ WHAT THIS CHECKS. Two things, for every store in STORES below.
      moved to redDot::laneDir::index() and this lint stopped matching them.
 
 The row CONVENTION is not checked and cannot be: whether row 0 means V1 or the poly bank is a
-design decision, not an arithmetic one. CA13 settled it at row 0 = V1 for laneDir.
+design decision, not an arithmetic one. CA8 settled it at row 0 = V1 for laneDir.
 
 Run:  python3 test/lint_store_axis_width.py     (exit 0 = clean, 1 = a mismatch)
 """

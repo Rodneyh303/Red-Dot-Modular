@@ -2,7 +2,7 @@
 //
 // Compile: see test/run_all.sh (the TESTS[] registry is the source of truth).
 //
-// CA13 (2026-12-01). editor.laneDir was float[96] addressed v*6 + lane while NUM_STRANDS was 7,
+// CA8 (2026-12-01). editor.laneDir was float[96] addressed v*6 + lane while NUM_STRANDS was 7,
 // so lane 6 (LEGATO) resolved to the NEXT voice's lane-0 cell and at v = 15 ran one element past
 // the array. This walks the whole 16 x 7 axis and asserts the three things that were false then:
 // every (voice, lane) lands inside the array, no two pairs share a cell, and the walk covers the
