@@ -9,12 +9,47 @@ The existing panels' CONTROLS are already store-backed, not Rack params: a knob 
 host Monsoon's `EditorState` via `placeStoreKnob<Monsoon,…>` + `lookupMonsoon(module)` (the
 topology-epoch lookup, `ui/StoreBound.hpp` / `ui/ModuleLookup.hpp`). SandsFold already re-hosts the
 98 Sends knobs this way. Because the DATA lives in Monsoon, a control can be drawn by ANY widget
-pointing at the same store — no persistence migration, no param-id juggling. **If these were Rack
-params on each panel's own Module, this whole scheme would be impossible** (you can't move a Rack
-param to another module without breaking patch restore). The de-param law is what makes the
-container a pure re-hosting of existing store-bound widgets.
+pointing at the same store — no persistence migration, no param-id juggling. **Moving an EXISTING
+panel's Rack params to another module is what would be impossible** — patch restore keys params by
+module and index, so a migration breaks saved patches. The de-param law is what makes the container
+a pure re-hosting of existing store-bound widgets.
 
-JACKS are the exception — a port is a real Rack port owned by exactly one Module. See "Ports".
+### CORRECTION 2026-12-02: that is NOT "no Rack params in a fold container"
+The sentence above used to read "if these were Rack params on each panel's own Module, this whole
+scheme would be impossible". That overstates it, and is the kind of overstatement that stops someone
+reaching for params where params are available. Two things it had wrong:
+
+- A CONTAINER IS A MODULE, so it can declare its OWN params with `configParam` up front — the same
+  frozen-union discipline already mandatory for ports. Those are real Rack params: DAW-automatable,
+  MIDI-mappable, right-click-to-type, Ctrl-drag fine control, saved by Rack itself. Fold and unfold
+  just show and hide the widgets, exactly as the ports ruling already works. The answer the
+  architecture chose for jacks works unchanged for knobs.
+- THE CAUSATION RAN THE OTHER WAY. The stores are not store-backed because of fold. Rack Pro
+  automates up to 1024 knobs/sliders/buttons per patch (vcvrack.com/manual/RackPro), and the
+  lane-axis editor stores alone are 1,925 cells: macroSend 448, macroAtten 448, lorBase 336,
+  macroTap 224, spread / eastOwns / laneDir 112 each, plus the globals. Nearly twice the whole-patch
+  cap from these stores by themselves, before any other module in the rack gets one. A 16-voice x
+  7-lane grid of modifiers CANNOT be Rack params. Fold is POSSIBLE because of the de-param decision,
+  not caused by it.
+
+### THE RULING (Rodney, 2026-12-02): choose the automation subset deliberately
+*"we will carefully choose the control subset we expose to daw automation. Not the huge number
+consciously deparammed."* Two surfaces, and the line between them is a DECISION made per band as each
+container is built — not an accident of which control happened to be written as what:
+
+- PERFORMANCE SURFACE → real params on the host or the container. Automatable and mappable. Monsoon
+  has 39 today (including the 2026-12-01 additions: DEPTH_R/M/Q, REVERSE_PARAM). Param IDs are
+  FROZEN once shipped, same as port IDs.
+- AUTHORING SURFACE → store-backed, consciously de-parammed. The per-voice x per-lane grid.
+  Modulated by CV instead (`CvTerm` + its attenuverters), which is the modular answer and is
+  DAW-reachable through MIDI→CV or an automation→CV module.
+
+Ask of every control as Straits folds: does this belong in a DAW automation lane, or is it setup you
+touch once? A container declaring a modest param set for its performance controls and leaving the
+grid in the store gets both properties.
+
+JACKS are the exception to re-hosting — a port is a real Rack port owned by exactly one Module. See
+"Ports". Container-OWNED params are not in that exception; only MIGRATED params are.
 
 ## The two reusable bases
 

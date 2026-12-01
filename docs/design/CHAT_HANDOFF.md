@@ -332,6 +332,14 @@ straits_subgate_panel, straits_qmix_oct_panel), and its spawned panels declare n
 so the declare-on-host rule is already half-true there. Most of the groundwork for one container is
 Straits-shaped.
 
+DAW AUTOMATION — RULED 2026-12-02: a deliberately chosen SUBSET is exposed, not the grid. Rack Pro
+automates up to 1024 params per patch and the lane-axis editor stores alone are 1,925 cells, so the
+per-voice x per-lane grid cannot be params and stays store-backed (CV-modulated via CvTerm, reachable
+from a DAW through MIDI→CV). PERFORMANCE controls get real params on the host or the container — which
+a container CAN declare itself, up front, exactly as it already must for ports. FOLD_CONTAINER_
+ARCHITECTURE's old "no Rack params" claim overstated the constraint and is corrected there. Decide the
+subset per band as each container is built; param IDs freeze once shipped.
+
 THE PRECONDITION TO VERIFY BEFORE WRITING THE BASES — the DE-PARAM STORE LAW. The container only works
 because the panels' controls are store-backed (placeStoreKnob into Monsoon's EditorState), not Rack
 params on each panel's own Module: a control can then be drawn by ANY widget pointing at the same store,
