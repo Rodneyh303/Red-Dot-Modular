@@ -222,15 +222,59 @@ Pinned (`test_clock_gate_reverse`, now 71 checks): arming does not flip immediat
 `reversePending()` is true between the arm and the wrap; a second arm is idempotent; 8 of 16
 steps still has not committed; the wrap commits it; pending clears itself.
 
-**Still to do:**
-1. ~~GATE engine half~~ — DONE. 2. ~~Controller wiring~~ — DONE. Remaining: — thread `int dir = +1` through `executeModeB` and
+**Done — the PANEL** (step 3 below). Rodney, 2026-12-01: "Just use any spare spot on the
+panel. We made it wider recently for scrub knobs. We make it functional now, pretty later."
+So the gate-reposition this prompt specified is NOT done and is not needed — the three new
+controls went into the free band on the right, below the MA-depth knobs from the scrub work:
+
+| anchor | cx, cy | note |
+|---|---|---|
+| `input_GATE4_INPUT` | 670.28, 310.04 | the jack row's free right end, under DEPTH R |
+| `param_REVERSE_PARAM` | 705.71, 310.04 | aligned to the DEPTH M column |
+| `light_REVERSE_PENDING_LIGHT` | 705.71, 327.76 | 17.72 below its button — the RUN_GATE convention |
+
+Verified free before placing: nothing in the panel occupies x > 600 with cy > 280. Added to
+BOTH `Monsoon_panel_dark_monsoon.svg` and `Monsoon_panel_light_monsoon.svg` (97 → 100 anchors
+each), with matching `bindInput`/`bindParam`/`bindLight` and G4/REV labels. Monsoon is not one
+of the 13 modules in `audit_anchor_bind.py`, so that gate does not cover these — checked by
+hand instead: each id present in both SVGs and bound in the widget.
+
+GEOMETRY IS PROVISIONAL, IDS ARE NOT. `REVERSE_PARAM`, `GATE4_INPUT` and
+`REVERSE_PENDING_LIGHT` are appended before their `NUM_*` and frozen, the same discipline the
+DEPTH params' own comment states, because saved patches carry ids.
+
+ARMING: both sources call `engine.armReverse(!engine.reverseActive())`, which is naturally
+idempotent — pressing twice before the wrap stages the same value twice, so it is one flip
+(the CA TRUE-REV rule). The arm is deliberately MODE-AGNOSTIC: the phase origin has its own
+reverse source, so arming while in phase mode just leaves a staged value that applies when
+the user returns to clock or gate. The light reads `engine.reversePending()` in
+`UIManager::updateDiceLights`, beside the dice lights it shares its shape with, at the same
+dim-idle level.
+
+**OPEN, flagged not invented:**
+- **Does a second press CANCEL a pending flip?** Currently no — idempotent, like CA's
+  TRUE-REV. Cancelling would be `armReverse(reverseActive())`. The user can SEE the arm on the
+  light, so cancelling is arguably right; CA's precedent says otherwise.
+- **Should committed reverse PERSIST across a patch save?** Currently no: `REVERSE_PARAM` is a
+  momentary, and the latch is engine state, so a reloaded patch starts forward. Defensible as
+  transport state, but a patch saved mid-retrograde reopens playing forward.
+- **Lock interaction** (from step 2): `ReversePolicy::scopeLive` returns true, so reverse
+  commits at the wrap regardless of lock. Direction freezes under lock and flushes at unlock;
+  reverse has no scope bit.
+
+**Still to do:** nothing in this prompt's scope. The remaining items are the three rulings
+above and Rodney's feel-tests: — thread `int dir = +1` through `executeModeB` and
    `executeModeBSubdivided` to `advancePlayhead`, with the four subtleties listed above
    (boundary-interrupt clear at the REVERSE wrap, subgate ratchet/ghost on the shared
    playhead, `legatoCheckpointOnFall` direction, `advanceOffset_` composition). Spec tests
    3 and 4. Rack-free testable.
-3. PANEL — shift the output gates right, add `GATE4_INPUT` next to G3, the G4 assignable menu
-   with REVERSE TOGGLE as its one entry. Freezes a port id, so it wants Rodney's eyes before
-   the enum lands.
+- reverse in CLOCK mode: arm, hear the current phrase finish, the next one plays retrograde
+- reverse in GATE mode: each external edge reads backward; with Variation bipolar, the wander
+  mirrors rather than disappearing
+- the boundary interrupt across a reverse lap (not pinnable Rack-free — see step 1)
+- the pending light: lit on arm, dark at the wrap, one flip for two presses
+- the G4 assignable menu still has no entries wired; REVERSE TOGGLE is the only target today
+  and the jack arms it directly, so the menu is cosmetic until a second target exists.
 
 ## Report
 Red/green, the control-source choice implemented, whether clock/gate reverse drives the draw counter,

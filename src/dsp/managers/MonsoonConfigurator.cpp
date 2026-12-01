@@ -81,6 +81,13 @@ void MonsoonConfigurator::setup(Monsoon* m) {
     m->paramQuantities[DEPTH_M_PARAM]->snapEnabled = true;
     m->paramQuantities[DEPTH_Q_PARAM]->snapEnabled = true;
 
+    // ── REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE) ──────────────────────────────────
+    // Two arming sources, one pending flip, one light. The button and the G4 edge both
+    // call engine.armReverse(); the commit is the engine's phrase-wrap latch, so neither
+    // source can flip direction mid-phrase. The light shows pending, not active.
+    m->configButton(REVERSE_PARAM, "Reverse (arms at the next phrase boundary)");
+    m->configInput(GATE4_INPUT, "Gate 4 / assignable (reverse toggle)");
+
     // Mode E manual phase (full range = one upward ramp = one bar). Fallback when CV1
     // is unpatched; automatable by a host to drive Mode E from a DAW phase modulator.
     m->configParam(PHASE_PARAM, 0.f, 1.f, 0.f, "Mode E phase (when CV1 unpatched)", "%", 0.f, 100.f);

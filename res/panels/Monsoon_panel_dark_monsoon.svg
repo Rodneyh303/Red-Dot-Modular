@@ -412,7 +412,7 @@
 <circle id="param_RUN_GATE_PARAM" cx="634.84" cy="256.89" r="3" fill="none" stroke="none"/>
 <circle id="param_DEPTH_R_PARAM" cx="670.28" cy="256.89" r="3" fill="none" stroke="none"/>
 <circle id="param_DEPTH_M_PARAM" cx="705.71" cy="256.89" r="3" fill="none" stroke="none"/>
-<circle id="param_DEPTH_Q_PARAM" cx="741.14" cy="256.89" r="3" fill="none" stroke="none"/>
+<circle id="param_DEPTH_Q_PARAM" cx="741.14" cy="256.89" r="3" fill="none" stroke="none"/><circle id="input_GATE4_INPUT" cx="670.28" cy="310.04" r="3" fill="none" stroke="none"/><circle id="param_REVERSE_PARAM" cx="705.71" cy="310.04" r="3" fill="none" stroke="none"/><circle id="light_REVERSE_PENDING_LIGHT" cx="705.71" cy="327.76" r="3" fill="none" stroke="none"/>
 <circle id="input_RUN_GATE_INPUT" cx="44.29" cy="310.04" r="3" fill="none" stroke="none"/>
 <circle id="input_RESET_TRIGGER_INPUT" cx="94.49" cy="310.04" r="3" fill="none" stroke="none"/>
 <circle id="input_SEED_INPUT" cx="144.69" cy="310.04" r="3" fill="none" stroke="none"/>
