@@ -2403,7 +2403,10 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // the tier from the same sixteenth edge (clock or phase), so the engine no longer
     // re-reads a clock object (and Mode E's synthesized phaseView hack is gone).
     StepResult executeModeA(const redDot::RateManager& rm, float noteVal, const PatternInput& input, int dir = +1);
-    StepResult executeModeB(bool gate1Rise, bool gate1High, float noteVal, const PatternInput& input);
+    // dir<0 = REVERSE mode (CC_PROMPT_CLOCK_GATE_REVERSE): each gate edge advances the READ
+    // backward through the pattern, time still moving forward. Composed with gate mode's
+    // own per-rise direction via StepAdvance::mirror — see the note there.
+    StepResult executeModeB(bool gate1Rise, bool gate1High, float noteVal, const PatternInput& input, int dir = +1);
     // subGate subdivision (GATE_SUBDIVISION_STEP_GATE.md).  Three edge streams advance the playhead
     // and each runs executeStep (rest/legato/accent/pitch — all Sands lanes draw, Tie emergent from
     // pitch equality):
@@ -2416,7 +2419,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     //     — executeStep rolls the rest lane first, so restProb may still silence it.
     // mainGateHigh/ghostHigh are passed for the IMPL 2b mirror in tests; the engine itself is
     // region-agnostic (which edge fired selects the region).  Unpatched = executeModeB.
-    StepResult executeModeBSubdivided(bool mainGateRise, bool mainGateHigh, bool subGateRise, float noteVal, const PatternInput& input, bool ghostRise = false, bool ghostHigh = false);
+    StepResult executeModeBSubdivided(bool mainGateRise, bool mainGateHigh, bool subGateRise, float noteVal, const PatternInput& input, bool ghostRise = false, bool ghostHigh = false, int dir = +1);
     // (executeModeC/D removed — MODE_COLLAPSE_6_TO_3: dead code; the controller routes C→A, D→B,
     //  and the quantiser is now the q-mix axis engaged per-step in the dispatch, not an engine mode.)
     float quantize(float vIn);

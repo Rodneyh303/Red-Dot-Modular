@@ -2325,7 +2325,7 @@ void SequencerEngine::legatoCheckpointOnFall() {
     pendingCheckpointArrivalV_[0] = true;
 }
 
-StepResult SequencerEngine::executeModeB(bool gate1Rise, bool gate1High, float noteVal, const PatternInput& input) {
+StepResult SequencerEngine::executeModeB(bool gate1Rise, bool gate1High, float noteVal, const PatternInput& input, int dir) {
     lastNoteVal_ = noteVal;
     // Phase A: voices[0] (V1) is populated by the controller (updatePatternInput).
     resetActivatedPolyVoices_();  // Phase B: reset newly-activated voices' stale gs state
@@ -2354,9 +2354,15 @@ StepResult SequencerEngine::executeModeB(bool gate1Rise, bool gate1High, float n
             wrapped = false;
         } else if (!started()) {
             // The seed: initialization, not a sequence-motion decision (no draw consumed).
-            wrapped = advancePlayhead();
+            // Still honours dir, so a sequence started in reverse enters from the window's
+            // far end rather than stepping forward once before reversing.
+            wrapped = advancePlayhead(dir);
         } else {
-            const dotModular::StepAdvance::Decision d = decideStepAdvance_(VoiceResolver::mono(), -1, scanOfsV_[0]);
+            // REVERSE MODE: mirror the per-rise decision, so the probabilistic wander is
+            // preserved and reversed rather than overridden. The fold and advancePlayhead
+            // below both key off `d`, so they inherit it without knowing about reverse.
+            const dotModular::StepAdvance::Decision d = dotModular::StepAdvance::mirror(
+                decideStepAdvance_(VoiceResolver::mono(), -1, scanOfsV_[0]), dir);
             // STAGE 1 (CC_PROMPT_GATE_STEP_ADVANCE_SPEC): the main-gate advance is
             // PROBABILISTIC — u < the resolved Variation probability in gate mode moves
             // the playhead. p=1 is the GOLDEN PIN: decide(1, u) == FORWARD for every
@@ -2395,7 +2401,7 @@ StepResult SequencerEngine::executeModeB(bool gate1Rise, bool gate1High, float n
         // re-outputs itself identically for as long as the rises keep repeating.
         triggered = true;
     } else if (gate1High && !prevGate1High && !started()) {
-        advancePlayhead();
+        advancePlayhead(dir);   // the high-without-rise seed, same reverse treatment
         triggered = true;
     }
 
@@ -2486,7 +2492,7 @@ StepResult SequencerEngine::executeModeB(bool gate1Rise, bool gate1High, float n
 StepResult SequencerEngine::executeModeBSubdivided(bool mainGateRise, bool mainGateHigh, bool subGateRise,
                                                     float noteVal,
                                                     const PatternInput& input,
-                                                    bool ghostRise, bool ghostHigh) {
+                                                    bool ghostRise, bool ghostHigh, int dir) {
     lastNoteVal_ = noteVal;
     // Phase A: voices[0] (V1) is populated by the controller (updatePatternInput).
     resetActivatedPolyVoices_();  // Phase B: reset newly-activated voices' stale gs state
@@ -2514,12 +2520,17 @@ StepResult SequencerEngine::executeModeBSubdivided(bool mainGateRise, bool mainG
     // re-draw branch exists).
     bool wrapped = false;
     if (!started()) {
-        wrapped = advancePlayhead();   // the seed: initialization, not a motion decision (no draw)
+        wrapped = advancePlayhead(dir);   // the seed: initialization, not a motion decision (no draw)
     } else {
         const int advLevel = mainGateRise ? -1
                            : (subGateRise ? dotModular::SubgateKnobs::RATCHET
                                           : dotModular::SubgateKnobs::GHOST);
-        const dotModular::StepAdvance::Decision adv = decideStepAdvance_(VoiceResolver::mono(), advLevel, scanOfsV_[0]);
+        // REVERSE MODE: mirror the decision once, here. The subgate ratchet and ghost streams
+    // walk the SHARED playhead through the fold and advancePlayhead below, both of which key
+    // off `adv` — so mirroring it is what makes the ratchet advance -1 and the ghost in-gap
+    // read look the other way, without either stream carrying its own reverse logic.
+    const dotModular::StepAdvance::Decision adv = dotModular::StepAdvance::mirror(
+        decideStepAdvance_(VoiceResolver::mono(), advLevel, scanOfsV_[0]), dir);
         // FORWARD advances; BACKWARD (Stage 2 bipolar — a negative threshold at ANY
         // level: the bipolar main through follow-main, or a bipolar mod delta into
         // the level's ADVANCE jack) walks the SHARED playhead backward with wrap

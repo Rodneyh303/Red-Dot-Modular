@@ -46,6 +46,35 @@ struct StepAdvance {
         if (p < 0.f) return (u < -p) ? BACKWARD : REPEAT;   // STAGE 2 (bipolar — sourced, reachable)
         return (u < p) ? FORWARD : REPEAT;                  // STAGE 1/3 unipolar advance
     }
+
+    // REVERSE MODE composition (CC_PROMPT_CLOCK_GATE_REVERSE). Gate mode already had a
+    // per-rise direction — decide()'s sign, the probabilistic retrograde — so a GLOBAL
+    // reverse has to compose with it rather than replace it. The enum's values ARE the
+    // direction signs (BACKWARD = -1, REPEAT = 0, FORWARD = +1), so the composition is a
+    // multiply, and it is total: reverse turns FORWARD into BACKWARD and BACKWARD into
+    // FORWARD, while REPEAT maps to itself because a held step has no direction to mirror.
+    //
+    // At p = +1 — the golden pin, where decide() returns FORWARD for every u — reverse makes
+    // every gate rise step backward, which is the plain reading of the spec ("each external
+    // gate edge advances the READ backward through the pattern, time still moving forward").
+    // With a bipolar p the wander is preserved and mirrored, which is the only composition
+    // that keeps "ONE PLAYHEAD: the direction is whatever THIS event's threshold sign gave"
+    // true in both modes.
+    //
+    // Mirroring the DECISION (rather than the transport call) is what makes this one line:
+    // the per-voice fold and advancePlayhead both key off the decision, so they inherit the
+    // reversal without separately knowing about it.
+    static constexpr Decision mirror(Decision d, int dir) {
+        return (dir < 0) ? (Decision)(-(int)d) : d;
+    }
 };
+
+// The composition must be total and involutive, or a reverse lap would not retrace.
+static_assert(StepAdvance::mirror(StepAdvance::FORWARD,  -1) == StepAdvance::BACKWARD);
+static_assert(StepAdvance::mirror(StepAdvance::BACKWARD, -1) == StepAdvance::FORWARD);
+static_assert(StepAdvance::mirror(StepAdvance::REPEAT,   -1) == StepAdvance::REPEAT);
+static_assert(StepAdvance::mirror(StepAdvance::FORWARD,  +1) == StepAdvance::FORWARD);
+static_assert(StepAdvance::mirror(StepAdvance::mirror(StepAdvance::FORWARD, -1), -1)
+                  == StepAdvance::FORWARD, "mirror twice is identity");
 
 } // namespace dotModular
