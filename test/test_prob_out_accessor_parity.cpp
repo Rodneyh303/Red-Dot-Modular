@@ -87,7 +87,7 @@ int main() {
         const int  st  = eng.masterLaneStep(L);
         const float ch0_before   = outChannel(eng, 0, L);
         const float audio_before = redDot::SpreadInterp::applyPoly(eng.pe, L, 0, st, 0.f);
-        eng.spreadERef(0, L) = 0.9f;
+        eng.pe.setPolySpread(0, L, 0.9f);
         const float ch0_after   = outChannel(eng, 0, L);
         const float audio_after = redDot::SpreadInterp::applyPoly(eng.pe, L, 0, st, 0.9f);
 
@@ -126,7 +126,7 @@ int main() {
         const float ch1_before = outChannel(eng, 1, L);
 
         for (int v = 0; v < 16; ++v) eng.pe.cachedPolySpread[v][L] = 0.9f;
-        eng.spreadERef(0, L) = 0.9f;                     // East's authored amount
+        eng.pe.setPolySpread(0, L, 0.9f);                     // East's authored amount
         for (int v = 0; v < 16; ++v)
             eng.refreshPolyRandomCell(VoiceResolver::slot(v + 1), LaneId{L},
                                       eng.polyLaneStep(LaneId{L}, VoiceResolver::slot(v + 1)));

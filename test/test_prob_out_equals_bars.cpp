@@ -68,7 +68,7 @@ int main() {
     // tier; Macro's publishGlobal authors macroOwnSpread. Negative on one side because the
     // V1 anchor no-op holds only at spread >= 0.
     for (int l = 0; l < 7; ++l) {
-        eng.spreadERef(0, l)   = -0.18f - 0.04f * (float)l;
+        eng.pe.setPolySpread(0, l, -0.18f - 0.04f * (float)l);
         eng.macroOwnSpread[l]  =  0.52f - 0.03f * (float)l;
         for (int v = 0; v < 16; ++v) eng.pe.cachedPolySpread[v][l] = -0.18f - 0.04f * (float)l;
     }

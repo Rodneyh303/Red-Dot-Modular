@@ -468,10 +468,11 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
                 // CC_PROMPT_UI_TO_RESOLVER_SPEC step 1: the delegation rides the ONE
                 // skeleton — SpreadResolver (SandsModifierResolver<SpreadPolicy>) — the
                 // same authority combineSpread (poly) and publishGlobal (Macro-own) use,
-                // and the resolved amount is PUBLISHED to the engine spread store
-                // (spreadERef(0, lane)): the ONE owner-resolved V1 spread, read by BOTH
-                // the audio pass below and SequencerEngine::effectiveProbability's
-                // Owner lens (the display/out twin) — no second resolution anywhere.
+                // and the resolved amount is PUBLISHED to the ONE spread store,
+                // pe.cachedPolySpread, at V1's row (setPolySpread(0, lane)): the ONE
+                // owner-resolved V1 spread, read by BOTH the audio pass below and
+                // SequencerEngine::effectiveProbability's Owner lens (the display/out
+                // twin) — no second resolution anywhere.
                 // BIT-IDENTICAL to the old inline shape by expression order (the
                 // combineSpread note applies verbatim; the delegated branch NEUTRALIZES
                 // the tap — the old delegated delta was the POST macroCVDelta directly).
@@ -502,7 +503,7 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
                     }
                 }
                 const float sp = redDot::SpreadResolver::effective(sin);
-                engine.spreadERef(0, lane) = sp;   // publish: the ONE owner-resolved V1 amount
+                engine.pe.setPolySpread(0, lane, sp);   // publish: the ONE owner-resolved V1 amount
                 return sp;
             };
             // LANE UNIFICATION (Phase 2): sprForLane fetches UNIFIED stores (editor.spread,
@@ -597,9 +598,10 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
                 macroVis->spreadEffective[lane] = sp;
                 spv[lane] = sp;
                 // UI-to-resolver step 1: standalone Macro owns EVERYTHING (no East) —
-                // publish the owner-resolved V1 amount to the engine spread store so
-                // effectiveProbability's Owner lens reads what this pass applies.
-                engine.spreadERef(0, lane) = sp;
+                // publish the owner-resolved V1 amount at V1's row of the ONE spread
+                // store so effectiveProbability's Owner lens reads what this pass applies.
+                // The poly loop below writes rows 1..nPoly from the same spv[lane].
+                engine.pe.setPolySpread(0, lane, sp);
             }
             engine.pe.setSandsActive(true);
             // V1 (mono final arrays): converge the mono draw toward the ensemble.
@@ -635,7 +637,7 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
             // VAR/LEG equal footing (Rodney, 2026-12-01): this was a four-lane unroll
             // (REST/ACCENT/MELODY/OCTAVE) while spv is resolved for all 7 above and
             // refreshPolyRandomCell reads all 7 — so VARIATION and LEGATO were read from
-            // a cell nothing wrote and applied as amount 0. V1 got them (spreadERef(0, ·)
+            // a cell nothing wrote and applied as amount 0. V1 got them (row 0 of the store
             // in the spv loop, and the mono pass applies VAR/LEG explicitly); the poly
             // voices did not. A loop over the lane axis cannot cover 4 of 7.
             for (int v = 1; v <= nPoly; ++v)

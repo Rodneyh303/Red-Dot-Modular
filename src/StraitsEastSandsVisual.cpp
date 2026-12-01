@@ -1778,7 +1778,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             // (v1Loaded_) and only then saves.
             // CC_PROMPT_UI_TO_RESOLVER_SPEC step 2: the V1 bars read the ONE accessor
             // (Owner lens, explicit voiceSlot 0) — the manager's resolver-resolved V1
-            // spread (engine.spread[0][lane], published by sprForLane) + the ONE warp
+            // spread (pe.cachedPolySpread[0][lane], published by sprForLane) + the ONE warp
             // composition over the published snapshots. The hand-rolled spread
             // expression (getSpread + East CV + Macro send blend) was a third
             // re-implementation of the delegation algebra — deleted with the pubSlewed
@@ -1887,7 +1887,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             }
             // Probabilities (CC_PROMPT_UI_TO_RESOLVER_SPEC step 2): the ONE accessor,
             // Owner lens, explicit voiceSlot 0 — the manager's resolver-resolved V1
-            // spread (engine.spread[0][lane], sprForLane's publish) + the ONE warp
+            // spread (pe.cachedPolySpread[0][lane], sprForLane's publish) + the ONE warp
             // composition over the published snapshots. The hand-rolled per-lane
             // ownership switch below (macroBase+macroCVDelta / getSpread+CV+send /
             // spreadE fallback) re-implemented sprForLane's delegation algebra a
