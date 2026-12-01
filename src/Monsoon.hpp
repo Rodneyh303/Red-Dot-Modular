@@ -26,6 +26,7 @@
 #include "dsp/engines/PhaseEngine.hpp"
 #include "dsp/engines/PatternEngine.hpp"
 #include "dsp/engines/SequencerEngine.hpp"
+#include "dsp/LaneDirIndex.hpp"     // editor.laneDir's size, stride and patch migration (CA13)
 #include "dsp/PhaseDistStore.hpp"   // the §14 parameter-set store (the snapshot members below)
 #include "dsp/PhaseDistCellHold.hpp"   // the §14 PPQN-cell hold (the transform's engine-side evaluation state, below)
 #include "dsp/managers/MonsoonSandsManager.hpp"
@@ -928,12 +929,19 @@ struct Monsoon : Module {
     //    dataToJson/dataFromJson (params[] auto-saved; plain fields do not).
     //    PILOT: LANE_DIR only (96). Remaining ranges (MACRO*, VARLEG*) migrate next.
     struct EditorState {
-        // laneDir: per lane (0..5). INDEXING IS POLY-BANK, NOT voiceSlot:
-        //   v = 0..14 -> V2..V16 (poly bank index),  v = 15 -> V1/mono.
-        // index = v*6 + lane  (identical to the old LANE_DIR_START + v*6 + lane).
-        // Differs from lorBase/spread/varlegAtten/macroSend/macroAtten (voiceSlot, mono = 0).
-        // Scheduled for reconciliation — docs/design/MVC_UNIFICATION.md step 1.
-        float laneDir[96] = {0};
+        // laneDir: per voiceSlot x lane, index = v*7 + lane — the SAME axis as spread[112],
+        // and the same 16 x 7 shape. v = voiceSlot (row 0 = V1, rows 1..15 = V2..V16, see
+        // kMonoLaneDirRow); lane = 0..6 over dotModular::NUM_STRANDS.
+        //
+        // WAS float[96] WITH STRIDE v*6 (fixed 2026-12-01, CA13). NUM_STRANDS went 6 -> 7 and
+        // this store never followed, so getLaneDir(v, 6) — LEGATO — resolved to [(v+1)*6], the
+        // NEXT voice's lane-0 cell, and at v=15 to [96]: one past the end of the array. The call
+        // sites guard the voice index and not the lane, so that was a reachable overrun.
+        // It was the last of sixteen per-lane editor stores still off the 7-lane axis.
+        // Old patches are re-indexed on load (MonsoonPersistenceManager): lanes 0..5 carry over,
+        // lane 6 resets to Forward, because the old lane-6 cell held another voice's data and was
+        // never validly its own.
+        float laneDir[redDot::laneDir::kSize] = {0};   // 112 — 16 slots x 7 lanes
         // (varlegDeleg DELETED 2026-11-30.) It was the VAR/LEG position-delegation toggle:
         // 30 floats, v*2 + lane, the only array with no mono slice. Its UI handler had been
         // unreachable for some time (POLY_LANES == 7, so the `lane >= POLY_LANES` arm that
@@ -1639,8 +1647,10 @@ struct Monsoon : Module {
     // Phase A: V1 = index 0. (getMonoLaneDir/setMonoLaneDir DELETED — dead code, all call
     //  sites use getLaneDir(kMonoLaneDirRow, ...) / setLaneDir(kMonoLaneDirRow, ...) directly.)
     static constexpr int kMonoLaneDirRow = 0;   // Phase A: V1 = index 0 (was 15)
-    float getLaneDir(int v, int lane) const { return editor.laneDir[v*6 + lane]; }
-    void  setLaneDir(int v, int lane, float x) { editor.laneDir[v*6 + lane] = x; }
+    // Stride 7, matching getSpread/setSpread and every other per-lane store. Unguarded on lane,
+    // like its siblings — see the laneDir comment in EditorState for what stride 6 cost.
+    float getLaneDir(int v, int lane) const { return editor.laneDir[redDot::laneDir::index(v, lane)]; }
+    void  setLaneDir(int v, int lane, float x) { editor.laneDir[redDot::laneDir::index(v, lane)] = x; }
 
     // varlegAtten RETIRED: VAR/LEG CV-depth now uses the unified macroAtten store via
     // getMacroAtten(v, lane*4+col) with lane 5=VAR, 6=LEG (see macroAtten comment above).

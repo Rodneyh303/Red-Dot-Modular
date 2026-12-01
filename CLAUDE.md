@@ -16,6 +16,10 @@ ARE the durable memory; the chat is just the reasoning that produced them.
   with a test that FAILS before and PASSES after. When in doubt, read the code.
 - You CANNOT verify Rack/behavioural things (no Rack here). Give yourself TESTED, MECHANICAL
   tasks; say "needs Rack feel-test" for anything you can't run. The human feel-tests in Rack.
+- NO BACKWARD COMPATIBILITY FOR SAVED PATCHES, and never shape a design around one. When a
+  store's width, stride or meaning changes, change it cleanly and let old patches load with
+  defaults. Don't write migration paths, legacy index helpers or version branches, and don't
+  keep a worse layout because a patch on disk uses it.
 - Branch discipline: `master` is the live branch and the target for all PRs (the old
   `lane-expander-refactor` is fully merged and STALE — do not base work on it). Cut
   feature/fix branches off `master` and open PRs INTO it. Never push straight to master.

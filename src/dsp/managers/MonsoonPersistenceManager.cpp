@@ -197,9 +197,11 @@ json_t* PersistenceManager::toJson(Monsoon* m) {
     json_object_set_new(root, "melodyPitchV", marr);
 
     // EditorState.laneDir (migrated out of params[]; params were auto-saved, fields are not).
-    // See NUM_PARAMS_MIGRATION.md. 96 floats = 16 voice-bank slots x 6 lanes.
+    // See NUM_PARAMS_MIGRATION.md. 112 floats = 16 voiceSlots x 7 lanes (was 96 = 16 x 6; the
+    // load path below re-indexes an old 96-entry array). Size from the array, not a literal, so
+    // the two cannot disagree the way the stride and NUM_STRANDS did.
     json_t* ld = json_array();
-    for (int i = 0; i < 96; ++i) json_array_append_new(ld, json_real(m->editor.laneDir[i]));
+    for (float d : m->editor.laneDir) json_array_append_new(ld, json_real(d));
     json_object_set_new(root, "editorLaneDir", ld);
 
     // editorVarlegDeleg RETIRED 2026-11-30: the VAR/LEG position-delegation store is gone
@@ -578,9 +580,13 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
 
     // EditorState.laneDir (NUM_PARAMS_MIGRATION.md). Missing key = pre-migration patch ->
     // fields keep their Forward (0) defaults, which matches the old default param value.
+    // Read as many entries as the array holds. A patch written before the 16 x 7 widening has a
+    // 96-entry array and simply loads short, leaving the rest Forward — per CLAUDE.md, saved
+    // patches get no backward compatibility and no migration path is written for them.
     if (auto j = json_object_get(root, "editorLaneDir")) {
         if (json_is_array(j)) {
-            for (size_t i = 0; i < 96 && i < json_array_size(j); ++i) {
+            const size_t n = json_array_size(j);
+            for (size_t i = 0; i < std::size(m->editor.laneDir) && i < n; ++i) {
                 float v = (float)json_real_value(json_array_get(j, i));
                 m->editor.laneDir[i] = math::clamp(v, 0.f, 3.f);
             }
