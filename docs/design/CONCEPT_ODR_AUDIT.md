@@ -54,7 +54,40 @@ The *content* differs per axis (rhythm = gates, melody = pitch, qmix = mix) but 
 **Shape of the fix:** parameterize the axis — an `Axis` enum indexing arrays, or a small `PatternAxis<Policy>` holding {counter, cache, recompute} with the per-axis draw as the policy. Bigger surgery than CA1; worth it when the next pattern-engine change would otherwise be ×3.
 **Confidence:** HIGH the duplication is real; MED on whether it's worth the surgery now vs a test that pins the three lifecycles equivalent.
 
-## CA3 — MED · `applyMacroCV` is a verbatim-copied macro-CV composition that bypasses the resolver
+## CA3 — RESOLVED 2026-12-01 · (was MED) `applyMacroCV` is a verbatim-copied macro-CV composition that bypasses the resolver
+
+> **How it was closed, and why not the way this entry proposed.** The duplication was real:
+> `base + cv*att*(hi-lo)` then clamp, written twice — `MonsoonExpanderManager`'s `eastLorVal`
+> (East's per-voice jack) and `MonsoonSandsManager`'s `applyMacroCV` (Macro's global jack),
+> the latter self-documented as copied verbatim. Both now call
+> `redDot::cvSpanOffset(CvTerm, lo, hi)`.
+>
+> This entry's suggested fix — "route `applyMacroCV`'s callers through the
+> `SandsModifierResolver` Macro branch" — is **superseded**, by a decision recorded with
+> `LorPolicy` after this entry was written. The resolver deliberately does not own this math:
+> the reads are interleaved with module ports (`eastVisual->inputs[...]`, `getPolyVoltage`)
+> and a pure policy cannot take port reads, and the INTERMEDIATE clamp is load-bearing —
+> poly East-owned resolves `clamp(clamp(base+cv) + blend)`, and summing once differs
+> (hi=16, base+cv=21, blend=−3 → 13 vs 16). `LorPolicy::scaleCv` is identity for exactly
+> that reason. Routing through the resolver would have undone a considered choice.
+>
+> So the shared part is the span scaling. The port reads and the clamp stay at each site,
+> which is what the design requires.
+>
+> **The pin:** `test/test_cv_span_offset.cpp`, 3651 checks, **bit** equality against the old
+> expression kept verbatim as the oracle. Both call sites are in Rack-dependent managers and
+> cannot be compiled here, so this is the only local proof that the substitution is exact;
+> CI compiles the sites. Float multiplication is not associative, so one leg asserts the
+> grouping specifically — `cvSpanOffset` computes `(cv*att)*(hi-lo)`, which is how
+> `cv * att * (hi - lo)` already grouped — and an anti-vacuity check confirms that
+> regrouping to `cv*(att*(hi-lo))` really does change bits, or that leg would prove nothing.
+>
+> **Lesson for the remaining items.** An audit entry's suggested fix can go stale faster than
+> its finding. The duplication CA3 named was still there a year later; the remedy it proposed
+> had been ruled out in the meantime, with reasons, in the header the entry pointed at. Read
+> the current design before applying an old prescription.
+
+### (original entry) CA3 — MED · `applyMacroCV` is a verbatim-copied macro-CV composition that bypasses the resolver
 
 The managers' per-lane resolve rides the skeleton (both under `src/dsp/managers/`) — `splitWriteLane` → `SandsModifierResolver<LorPolicy>` (`MonsoonExpanderManager.cpp:264` — the wiring comment; the lambda now at `:308`), spread → `SpreadPolicy` (`:333`), dir → `DirPolicy` (`:458`). Good. But `MonsoonSandsManager.cpp:996-1001` (comment `:994`) defines `applyMacroCV` — `clamp(base + cv·att·(hi−lo))` — **"copied VERBATIM from processDNA's local helper"** (its own comment). It hand-rolls the macro's CV-applied read instead of riding the skeleton's Macro-send branch.
 

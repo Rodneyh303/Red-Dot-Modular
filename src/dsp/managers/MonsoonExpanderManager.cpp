@@ -230,7 +230,11 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
                 if (withCv && eastVisual && eastVisual->inputs[cvId(r,c)].isConnected()) {
                     float att = mmOwn ? mmOwn->getMacroAtten(slot, r*4 + c) : 0.f;   // PER-VOICE depth
                     float cv  = eastVisual->inputs[cvId(r,c)].getPolyVoltage(v) / 10.f;
-                    base = math::clamp(base + cv * att * (hi - lo), lo, hi);
+                    // CA3: the span scaling is the ONE shared primitive; the port reads above
+                    // and the INTERMEDIATE clamp below stay here, both deliberately (see
+                    // cvSpanOffset). Byte-identical: (cv*att)*(hi-lo) is how the old
+                    // expression already grouped.
+                    base = math::clamp(base + redDot::cvSpanOffset({true, cv, att}, lo, hi), lo, hi);
                 }
                 return base;
             };
