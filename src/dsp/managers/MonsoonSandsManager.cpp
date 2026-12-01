@@ -3,6 +3,7 @@
 #include "../VoiceResolver.hpp"   // kMonoSlot — the mono mix-in slice
 #include "../SpreadInterp.hpp"
 #include "../SpreadResolver.hpp"   // step 3b: single authority for effective spread amount
+#include "../SandsModifierResolver.hpp"   // CA3: redDot::cvSpanOffset — the LOR CV span arithmetic, shared with eastLorVal
 #include "../../Monsoon.hpp"
 #include "../../MonsoonSandsVisualExpander.hpp"
 //#include "../../MonsoonSandsExpander.hpp"
@@ -688,13 +689,17 @@ void MonsoonSandsManager::publishGlobalProduce_(Monsoon& ownerMon) {
     // produce only runs with macroVis present).
     Monsoon* gMon = redDot::lookupMonsoon(macroVis);
     if (!gMon && expanderManager.owner) gMon = expanderManager.owner;
-    // (applyMacroCV copied VERBATIM from processDNA's local helper — same reads: the
+    // (applyMacroCV was copied VERBATIM from processDNA's local helper; CA3 extracted the
+    // duplicated span arithmetic into redDot::cvSpanOffset. Same reads: the
     //  Macro CV jacks + gMon's global attens. Both are fingerprint fields below.)
     auto applyMacroCV = [&](float base, int lane, int param, float lo, float hi) -> float {
         if (!macroVis || !macroVis->inputs[Macro::macroCvId(lane,param)].isConnected()) return base;
         float cv  = macroVis->inputs[Macro::macroCvId(lane,param)].getVoltage() / 10.f;
         float att = (gMon ? gMon->getGlobalAtten(lane, param) : 0.f);
-        return clamp(base + cv * att * (hi - lo), lo, hi);
+        // CA3: no longer a verbatim copy of eastLorVal's arithmetic — the span scaling is
+        // redDot::cvSpanOffset, shared with it. The port reads above and the clamp here stay
+        // local, which is what kept this math out of the resolver in the first place.
+        return clamp(base + redDot::cvSpanOffset({true, cv, att}, lo, hi), lo, hi);
     };
     auto publishGlobal = [&](int lane) {
         // bases (knob, no CV)

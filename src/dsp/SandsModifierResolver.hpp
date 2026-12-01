@@ -101,6 +101,29 @@ struct CvTerm {
     float contribution() const { return connected ? unitVoltage * atten : 0.f; }
 };
 
+// The CV offset scaled to a modifier's own span — the arithmetic the LOR CV sites share.
+//
+// CA3 (CONCEPT_ODR_AUDIT.md): `base + cv*att*(hi-lo)`, then clamp, existed twice verbatim —
+// MonsoonExpanderManager's eastLorVal (East's per-voice jack) and MonsoonSandsManager's
+// applyMacroCV (Macro's global jack), the latter self-documented as "copied VERBATIM from
+// processDNA's local helper".
+//
+// WHY THIS IS THE EXTRACTION AND NOT "ROUTE IT THROUGH THE RESOLVER", which is what CA3
+// originally proposed: the resolver deliberately does NOT own this math, for two reasons
+// recorded with LorPolicy below. The reads are interleaved with module ports
+// (eastVisual->inputs[...], getPolyVoltage) and a pure policy cannot take port reads; and
+// the INTERMEDIATE clamp is load-bearing, because poly East-owned resolves
+// clamp(clamp(base+cv) + blend) and summing once differs (hi=16, base+cv=21, blend=-3 →
+// 13 vs 16). So the span scaling is what the two sites actually share; the port reads and
+// the clamp stay where they are.
+//
+// Byte-identical by associativity: contribution() is (unitVoltage * atten), and
+// `cv * att * (hi - lo)` in C++ groups as `(cv * att) * (hi - lo)`. Same operations, same
+// order. Pinned by test_cv_span_offset.
+inline float cvSpanOffset(const CvTerm& t, float lo, float hi) {
+    return t.contribution() * (hi - lo);
+}
+
 // ── the POLICY CONTRACT (a real C++20 concept, not a static_assert fallback) ──
 // What a modifier must supply to ride the skeleton. Everything else — the
 // delegation flow, the tap, skip-if-absent, end-clamp-once — is shared.
