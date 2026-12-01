@@ -301,8 +301,24 @@ accessor-parity gap is the reason this class keeps recurring.
 > one answer, and two different delegated-flag sources (`src.macroGlobal` from
 > `monoDirAuthority` vs `topo.owner(v, l) == MACRO`). Whether those two agree is worth a pin.
 >
-> **Still open — the two real stores, which are the root.** Lane tick and spread amount. Each
-> needs a Rack feel-test, so they are not folded into a mechanical pass.
+> **2026-12-01: the lane tick is resolved.** `laneTick_`, `laneSign_` and
+> `lanePingPongHold_` are now references to row 0 of `laneTickV_` / `laneSignV_` /
+> `lanePingPongHoldV_` — one storage, V1 at index 0, every existing call site unchanged.
+> `polyLaneTick(mono(), lane)` now returns V1's real tick instead of a zero nobody wrote.
+> Pinned by `test_v1_is_tick_row_zero` (140 checks; red before the change with "reads 0").
+> No Rack feel-test needed: no value changes, the storage moves.
+>
+> What that deliberately does NOT merge is the ADVANCE POLICY. Row 0 is advanced by the mono
+> arm (Mono window seed + `effectiveMonoLaneLor` + the mono dir); rows 1..15 by the poly arm
+> (Poly window seed + `effectiveLaneLor` + the voice's own dir). V1's frame IS the mono
+> frame, and a voice's direction is absolute rather than inherited, so that difference is
+> real. `masterLaneStep` and `polyLaneStep` therefore still read different LOR, and
+> collapsing them needs the two direction latches unified first (`macroDirLatch_` vs
+> `voiceDirLatch_` row 0) — manager-side, and gated on proving `src.macroGlobal` equals
+> `topo.owner(0, l) == MACRO`.
+>
+> **Still open — one store.** The spread amount (`spread[0][lane]` vs
+> `cachedPolySpread[v][lane]`). Its writers are manager-side, so it needs a Rack feel-test.
 
 ---
 
@@ -432,7 +448,7 @@ in a parallel array, and every mono-only function exists to serve that split.
 
 | Quantity | V1 lives in | V2..V16 live in | Note |
 |---|---|---|---|
-| lane tick | `laneTick_[l]` | `laneTickV_[v][l]` | **row 0 of `laneTickV_` is never advanced** — the loop at `SequencerEngine.cpp:1558` starts at `v=1` |
+| lane tick | ~~`laneTick_[l]`~~ → `laneTickV_[0][l]` | `laneTickV_[v][l]` | **RESOLVED 2026-12-01** — `laneTick_`/`laneSign_`/`lanePingPongHold_` are now references to row 0, the trick `PatternEngine` already used for the mono draw rows. Row 0 had never been advanced (both the advance loop at `:1554` and the reset at `:199` start at `v=1`) |
 | lane direction | `macroDirLatch_.read(strand)` | `voiceDirLatch_.read(v, el)` | row 0 maintained, read by nothing in production (verified: no production call reaches the poly LOR with a slot-0 argument) |
 | spread amount | `spread[0][lane]` (engine) | `cachedPolySpread[v][lane]` (pattern engine) | the CA6 split |
 

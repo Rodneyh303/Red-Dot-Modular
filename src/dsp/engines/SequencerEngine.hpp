@@ -378,8 +378,10 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // brace on a 7-element array (the accent anti-pattern, QMIX_LANE_PARITY_CHECKLIST.md) value-inited
     // strand 6 (LEGATO) to 0 until the first reset(). Braces now list all 7 so adding an 8th strand can't
     // silently drop it (and mismatches the count visibly if not updated).
-    std::array<int, dotModular::NUM_STRANDS> laneTick_ = {0,0,0,0,0,0,0};
-    std::array<int, dotModular::NUM_STRANDS> laneSign_ = {1,1,1,1,1,1,1};   // derived from laneDir_ (+1/-1)
+    // CA7: laneTick_ / laneSign_ / lanePingPongHold_ MOVED — they are now references to
+    // row 0 of their per-voice counterparts, declared just after those arrays below. V1 is
+    // voice 0, so its lane tick belongs in the per-voice store rather than a parallel one.
+    // (laneSignPending_ stays its own array: it has no per-voice twin.)
     std::array<int, dotModular::NUM_STRANDS> laneSignPending_ = {1,1,1,1,1,1,1};
     // CA1: the Macro/global lane direction (legacy name "mono"). NAME NOTE — "mono" here is
     // the MACRO/global editor's lane direction (Monsoon::kMonoLaneDirRow + macroGlobal), i.e.
@@ -394,7 +396,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     std::array<bool, dotModular::NUM_STRANDS> lanePendulum_ = {false,false,false,false,false,false}; // derived: Pendulum/PingPong
     // PingPong endpoint-repeat: when true, the tick stays at the endpoint for one extra step
     // (the endpoint step repeats) before the direction flips. Per-strand hold flag.
-    std::array<bool, dotModular::NUM_STRANDS> lanePingPongHold_ = {};
+    // (lanePingPongHold_ moved with laneTick_ — see the row-0 references below.)
     // Closed-form window position for a lane at global tick t — the walk-SHAPE function.
     // POSITION_HOLDER_MODEL: the walks no longer evaluate this per step against the one
     // global counter — each holder carries its own PHASE (a bounded int congruent to its
@@ -549,6 +551,30 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // (was laneDirV_ / laneDirVPending_.)
     redDot::LatchedBank2D<LaneDirPolicy, kVoiceSlots, dotModular::NUM_STRANDS> voiceDirLatch_;
     std::array<std::array<bool, dotModular::NUM_STRANDS>, kVoiceSlots> lanePingPongHoldV_ = {};   // per-voice ping-pong hold flag
+
+    // ── CA7: V1 IS voice 0 — one storage for the lane walk ────────────────────────────
+    // V1's lane tick used to live in its own array while V2..V16 lived in laneTickV_, with
+    // ROW 0 OF laneTickV_ NEVER ADVANCED (the advance loop at SequencerEngine.cpp:1554 and
+    // the reset loop at :199 both start at v = 1). Two stores for one quantity, and the
+    // dead row is what let masterLaneStep and polyLaneStep diverge into separate functions.
+    //
+    // These are references to row 0, the same trick PatternEngine already uses for the mono
+    // draw rows (melodyRandom = random_[0][STRAND_MELODY], :292-295). Every existing call
+    // site keeps working, the storage is now single, and polyLaneTick(mono(), lane) returns
+    // V1's real tick instead of a zero nobody wrote.
+    //
+    // What this does NOT merge: the ADVANCE POLICY. Row 0 is advanced by the mono arm (the
+    // Mono window seed + effectiveMonoLaneLor + the mono dir) and rows 1..15 by the poly arm
+    // (the Poly window seed + effectiveLaneLor + the voice's own dir). That difference is
+    // real — V1's frame genuinely is the mono frame, and a voice's direction is absolute,
+    // not inherited — so masterLaneStep and polyLaneStep still differ in which LOR they
+    // read. Collapsing THAT needs the direction latches unified first (macroDirLatch_ vs
+    // voiceDirLatch_ row 0), which is manager-side and not this change.
+    //
+    // SequencerEngine is never copied or memcpy'd (checked), so reference members are safe.
+    std::array<int, dotModular::NUM_STRANDS>&  laneTick_          = laneTickV_[0];
+    std::array<int, dotModular::NUM_STRANDS>&  laneSign_          = laneSignV_[0];
+    std::array<bool, dotModular::NUM_STRANDS>& lanePingPongHold_  = lanePingPongHoldV_[0];
     // (voiceDriverPrev_ is DELETED — POSITION_HOLDER_MODEL: the lane walks read their own
     // phases; the normalized predecessor lives only inside the sign law's expression.)
     // Effective per-voice sign for a strand: +1 if laneSignV_ is 0 (default/unset → follow mono) or
