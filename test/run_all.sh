@@ -145,6 +145,7 @@ TESTS=(
   "test_mode_b_gate|$SE $GS $PE"
   "test_mode_b_gap|$SE $GS $PE"
   "test_gate_mode_agnostic|$SE $GS $PE"
+  "test_clock_gate_reverse|$PE $SE $GS $CE"   # CC_PROMPT_CLOCK_GATE_REVERSE: the CLOCK/GATE reverse axes — engine retrograde (dir=-1 walks the window backward, a full lap returns), the draw retrace is bit-exact because the counter ADDRESSES the draw, and forward is unmoved by an explicit +1
   "test_gate_smoke|$SE $GS $PE $CE"
   "test_modes_bcd|"
   "test_modes_cd_microtonal|"
