@@ -34,7 +34,7 @@
 //
 // DE-PARAM LAW: every control is store-backed (StoreKnob onto Monsoon's
 // editor.warp — the NUM_PARAMS_MIGRATION convention). The module exposes NO
-// host params: config(0, NUM_MOD_INPUTS, 0, 0) — the 42 are the MOD jack CV
+// host params: config(0, NUM_MOD_INPUTS, 0, 0) — those are the MOD jack CV
 // INPUTS (one per param per lane; "modulation sent to a param a distribution
 // doesn't use is HARMLESS — a no-op" — the spec's unused-param ruling).
 // NB the Rack config() signature is (numParams, numInputs, numOutputs,
@@ -44,6 +44,7 @@
 // Rodney's Windows build (wassert -> abort under ModelBox::onButton).
 #pragma once
 #include <rack.hpp>
+#include <array>
 #include <atomic>
 #include "Monsoon.hpp"
 #include "dsp/LaneMapping.hpp"   // SandsLaneNames (the canonical lane-name table)
@@ -73,19 +74,41 @@ namespace SandsDistributionIds {
     // APPENDING — 0..5 keep their pre-gap meaning everywhere (the delta planes,
     // the persisted DistSend groups, every pinned fold test), so nothing pre-gap
     // reshuffles.
-    static constexpr int LANES           = 7;   // dotModular::SandsGrid::POLY_LANES
-    static constexpr int PARAMS_PER_LANE = 8;
-    // THE MOD-JACK INPUT IDS are FROZEN at the pre-gap layout (Rack persists cables
-    // by PORT INDEX — reshuffling would rewire old patches): 0..41 =
-    // lane*6 + p (the six pre-gap params, stride 6 forever), 42..55 = the gap
-    // jacks appended (42 + lane*2 + which, loc then size). The PANEL anchors stay
-    // (lane, param-index)-named — input_dexpmod_{l}_{6,7} bind the appended ids.
-    static constexpr int NUM_MOD_INPUTS  = LANES * PARAMS_PER_LANE;   // 56
-    inline int warpModId(int lane, int p) { return lane * 6 + p; }    // FROZEN stride (pre-gap)
-    inline int gapModId(int lane, int which) { return LANES * 6 + lane * 2 + which; }  // appended
-    inline int modInputId(int lane, int p) {   // the ONE id helper the loops use
-        return p < 6 ? warpModId(lane, p) : gapModId(lane, p - 6);
+    // Both axes come from the store these ids index — WarpBank's delta/send planes
+    // are [LANES][DPARS], and a mod jack is exactly one cell of that. Spelled as
+    // literals before (7, with "dotModular::SandsGrid::POLY_LANES" in a comment, and
+    // 8), which is how the lane count came to have four spellings in the tree.
+    static constexpr int LANES           = dotModular::WarpBank::LANES;
+    static constexpr int PARAMS_PER_LANE = dotModular::WarpBank::DPARS;
+    static_assert(LANES == dotModular::NUM_STRANDS,
+                  "the distribution lane axis must be the poly lane count");
+
+    // ONE stride. This used to be two: ids 0..41 were lane*6 + p for the six pre-gap
+    // params and 42..55 were the gap jacks bolted on at the end, kept that way
+    // because Rack persists cables by port index and reshuffling would rewire old
+    // patches. That is the layout the house rule says not to keep, and it cost two
+    // extra id helpers and a branch in the one helper the loops call. The persisted
+    // DistSend migration that forced it is gone from WarpBank::parse.
+    static constexpr int NUM_MOD_INPUTS  = LANES * PARAMS_PER_LANE;
+    inline constexpr int modInputId(int lane, int p) { return lane * PARAMS_PER_LANE + p; }
+
+    // The ids must fill the declared block exactly: every (lane, p) in range, no two
+    // on one jack, none left over. Not implied by the stride — lane*6 + p over 8
+    // params collides, and that is the shape this replaced.
+    inline constexpr bool modIdsCoverBlock() {
+        std::array<bool, (std::size_t)NUM_MOD_INPUTS> seen{};
+        for (int l = 0; l < LANES; ++l)
+            for (int p = 0; p < PARAMS_PER_LANE; ++p) {
+                const int id = modInputId(l, p);
+                if (id < 0 || id >= NUM_MOD_INPUTS) return false;
+                if (seen[(std::size_t)id]) return false;
+                seen[(std::size_t)id] = true;
+            }
+        for (bool b : seen) if (!b) return false;
+        return true;
     }
+    static_assert(modIdsCoverBlock(),
+                  "the distribution mod-jack ids do not fill NUM_MOD_INPUTS exactly");
     // the SVG anchor prefixes (panel_src/gen_sands_distribution.py emits them)
     static const char* const KNOB_ANCHOR = "param_dexp_";
     static const char* const MOD_ANCHOR  = "input_dexpmod_";

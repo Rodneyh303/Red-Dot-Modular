@@ -53,35 +53,85 @@ source, license to be decided; no wholesale copying either way. Everything in §
 public Rack SDK usage (patterns, not code), so nothing above depends on the license
 choice. `plugin.json` still says `"proprietary"` — update it when the license is chosen.
 
-## 5. Port-count first pass (the freeze-time check GROUP_PANEL_INVENTORY defers)
+## 5. Port counts — EXPANDED (the freeze-time check GROUP_PANEL_INVENTORY deferred)
 
-Bind CALL SITES in each module's widget (`bindInput/bindOutput/addInput/addOutput`);
-sites inside loops multiply into more physical jacks (e.g. StraitsBase's subgate MOD
-binds at StraitsBase.cpp:298 loop over lane x decision), so freeze-time counting must
-expand loops. Zero-jack modules omitted.
+Done for the Straits/Sands fold group (2026-12-02). Two independent sources, made to
+agree, because either one alone has been wrong:
 
-| Module | in sites | out sites |
-|---|---|---|
-| MonsoonWidget (the host) | 12 | 8 |
-| MonsoonRafflesExpander | 17 | 0 |
-| MonsoonInterchangeExpander | 4 | 0 |
-| MonsoonCausewayPolyExpander | 3 (poly) | 0 |
-| MonsoonJunctionExpander | 1 | 0 |
-| MonsoonShophouseExpander | 1 | 0 |
-| MonsoonShophouseMicro | 1 | 0 |
-| MonsoonStraitsExpander | 1 | 5 |
-| StraitsBase | 2 (one looped) | 5 |
-| StraitsEastSandsVisual | 6 | 1 |
-| StraitsSandsMacroVisual | 4 | 1 |
-| SandsDistributionExpander | 1 | 0 |
-| MonsoonChangiExpander (T1) | 0 | 3 |
-| MonsoonChangiT2Expander | 0 | 2 |
-| MonsoonChangiT3Expander | 0 | 1 |
-| Intertropical | 0 | 1 (+config'd 1 in / 6 out) |
-| PhaseDistortion | 1 | 1 |
-| Keppel | 12 | 1 |
-| Woodlands | 0 | 7 |
+- **declared** — `NUM_INPUTS` / `NUM_OUTPUTS` read off the compiler, not off the page,
+  with `template <int N> struct Show; Show<Ids::NUM_INPUTS> x;` and the value taken from
+  the incomplete-type error. The enums are arithmetic over constants in several headers;
+  reading them by eye is how `SG_NUM_MOD_INPUTS` came to claim 8 ports for a loop that
+  would write 10.
+- **bound** — the physical jacks, from `test/audit_anchor_bind.py`'s per-family anchor
+  counts (panel SVG anchors cross-checked against the widget's bind sites).
 
-The hidden spawned panels (5 Straits lanes, 8 subgate panels, QmixOct) and the Sands
-subpanels (MacroSend, PhaseDist) bind NO ports of their own — consistent with the
-declare-on-host rule already being half-true in the existing code.
+### READ THIS BEFORE USING THE NUMBERS: two namespaces are OFFSETS, not counts
+
+`StraitsIds::NUM_INPUTS` is **95**, and Straits has **9** jacks. The enum opens at
+`QUANT_CV_INPUT = MonsoonIds::NUM_INPUTS` (86), because Rack's `config()` may be called
+only once per module and the expander reuses the host's input namespace. So the declared
+value is an absolute end-index into a shared space. Subtract the base:
+
+    Straits' own inputs = StraitsIds::NUM_INPUTS - MonsoonIds::NUM_INPUTS = 95 - 86 = 9
+
+Taking 95 as a jack count would size a container's union block ten times too big.
+
+### The group
+
+| Module | declared in | declared out | bound in | bound out |
+|---|---|---|---|---|
+| StraitsBase | 9 (95 − 86) | 5 | 9 | 5 |
+| StraitsEastSandsVisual | 47 | 7 | 47 | 7 |
+| StraitsSandsMacroVisual | 39 | 7 | 39 | 7 |
+| SandsDistributionExpander | 56 | 0 | 56 | 0 |
+| MonsoonSandsVisualExpander (retired) | 42 | 7 | — | — |
+| StraitsLaneExpander | 0 | 0 | 0 | 0 |
+| StraitsSubgatePanel (x8) | 0 | 0 | 0 | 0 |
+| StraitsQmixOctPanel | 0 | 0 | 0 | 0 |
+| SandsMacroSendSubpanel | 0 | 0 | 0 | 0 |
+| SandsPhaseDistSubpanel | 0 | 0 | 0 | 0 |
+
+The five spawned panels declare `config(0, 0, 0, 0)` (Lane: params only) and contain zero
+bind sites for ports, so the "they bind no ports of their own" claim holds by construction,
+not by inspection.
+
+Breakdowns of the non-obvious ones:
+
+- **StraitsBase 9 in** = 1 quantiser CV + `SubgateKnobs::LEVELS * DECS` subgate mod jacks.
+  The 8 is derived now, not spelled (see #430).
+- **East 47 in** = 28 (7 lanes x LEN/OFF/ROT/SPR) + 7 dir mod + 7 deleg mod + 3 vlor CV
+  + 1 vlor dir mod + 1 vlor deleg mod.
+- **Macro 39 in** = 28 + 7 dir mod + 3 vlor CV + 1 vlor dir mod.
+- **Distribution 56 in** = `LANES * PARAMS_PER_LANE`, one jack per (lane, param), one
+  stride since #432.
+
+### What the count found
+
+Declared and bound disagree nowhere **now**. They disagreed in three places when the
+census started, and each was a different shape:
+
+1. `SG_NUM_MOD_INPUTS` was the literal 8 with "= LEVELS(2) x DECS(4)" in a comment, and
+   seven sites wrote the index arithmetic out by hand while `lvlDec()` sat unused (#430).
+2. East and Macro declared **8** outputs against **7** anchors: `PROB_OUT_START = 0` sat
+   ahead of `PROB_OUT_MEL`, so the named lanes ran 1..7 while every consumer indexed
+   `START + lane` over 0..6. One jack was reserved and never bound (#431).
+3. The Distribution mod-jack ids ran on two strides, 6 then 2, frozen that way so a
+   pre-gap patch's cables stayed put — which cost two id helpers and a branch (#432).
+
+### The gap this census does NOT close
+
+Nothing compares declared against bound automatically. `audit_anchor_bind.py` checks
+anchors against binds — it knew `output_prob_` was 7 — and the enum said 8, and no check
+spanned the two. That is how a dead slot survived.
+
+A gate would need two things it does not have:
+
+- **bind KIND.** `read_binds()` merges `bindParam` / `bindInput` / `bindOutput` into one
+  name set, so it cannot total inputs and outputs separately. Anchor-name prefixes are not
+  a substitute: StraitsBase's mod jacks are anchored `mod_sbg_{l}_{d}`, bound with
+  `bindInput`, and match no `input_` prefix.
+- **the base offset per namespace**, per the Straits case above. A plain
+  `NUM_INPUTS == bound` assert would read 95 against 9 and fail on a correct module.
+
+Worth building before the union enum is frozen, as its own piece.

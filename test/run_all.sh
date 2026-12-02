@@ -68,6 +68,7 @@ TESTS=(
   "test_latch_cell|"   # CA1 (CONCEPT_ODR_AUDIT) - the latched-at-boundary lifecycle as a SELF-FORCING control (redDot::LatchedControl<Policy> over LatchCell). The two bugs that bit were in the EDGE (double-commit: edge checked against a phase that moved between two sites; BUG 6: entry-phase vs landed-phase), so unifying only the copy would have caught neither. This owns the three things that make both classes unrepresentable: (1) the EDGE cadence is ONE definition per control (Policy::edge); (2) ONE commit entry (LatchedControl::tick, edge evaluated once before the sweep => single commit site); (3) committed storage reachable only via read()/commit(). BRIDGES (not yet wired into the engine - the reviewed step): G1 LaneDirPolicy over all 7 strands == a VERBATIM inline dirLive_ oracle, 100k-tick fuzz of (edit,quant,stepEdge,wrap,lock,scope); G2 LorLanePolicy == the refreshLorLatches oracle WITH the suspend||sticky hold, 100k fuzz. G1E pins the EDGE functions DIRECTLY: direction truth table (Phrase fires only on wrap - the BUG-6 guard), LOR edge = phraseEdge||unlockNow (unlock flush fires with no phrase edge), a no-edge control never commits. G3 commit precedence; G4 bank one-sweep. MUTATIONS killed: edge escapes the control (drop policy.edge gate) -> G1a; drop !held -> G2a; drop scopeLive -> G1a; copy-before-gate -> G1a; and the BUG-6 shape (Phrase edge keyed off entry phase c.stepEdge instead of landed c.wrapped) -> G1a + G1Ea + G1Ec.
   "test_fold_panel_width|"   # seamless-fold resize spike core (FoldPanelWidthCore.hpp): clamp/snap/min-content, saved-width decode never crashes, right anchor, neighbour shift
   "test_fold_resize_adjacency|$GS"   # fold resize keeps the row flush for grow AND shrink (the chain-break + shrink-gap feel-test): simulates setModulePosForce's contract and proves resizeNeighbourOrder/resizeSelfFirst land every push on empty space; G3 shows the legacy getModuleIds-order plan RED (grow cascades, shrink gaps)
+  "test_subgate_mod_route|"   # dsp/SubgateModRouteCore.hpp: the 8 SG_MOD jacks on StraitsBase read TWO WAYS (Rodney 2026-12-02) - 1 channel drives the GLOBAL row exactly as before, 2+ drives channel == voice into the PER-VOICE plane. That plane (SubgateBank::ownDelta) was already built, resolved by subgateDisplayThreshold and watchdogged, but setSubgateOwnDelta had ZERO callers: the per-voice subgate knobs live on spawned panels and a spawned panel owns no ports, so nothing could feed it. The tail is SILENT, not a broadcast of ch0 - deliberately unlike Monsoon.cpp:362's quantiser-CV helper, because a delta is not a pitch and shifting the unsent voices would be invisible to the player. S6 pins EXCLUSIVITY (no channel count ever writes both planes), which the caller depends on since subgateDisplayThreshold ADDS the two. Independent double-precision oracle compared at float tolerance (a 1e-9 tolerance failed correct code on the first run); mutation-tested seven ways
   "test_fold_band_set|"   # SEAMLESS_FOLD_PLAN 2026-11-22 rulings (FoldBandSetCore.hpp): width DERIVED from the popped-out bands (sum of extents, order-independent, junk/negative extents are no-ops), snapped UP to the even HP grid anchored at kMinHp (the grid-anchor bug: clampHp(hp,hp) leaves odd HP odd — caught by an INDEPENDENT even-from-12 oracle), kMaxHp cap + bandWouldExceedCap pop-out refusal, edge-pinned ordering (jack panels outside, interior re-orderable, no jack between interiors — oracle = Left/Interior/Right stable partition), and removalNeedsGuard (block/warn iff cabled jack panel)
   "test_fold_band_layout|"   # CC_PROMPT_FOLD_SEAMLESS_DRAW §1-2 (FoldBandLayoutCore.hpp): bands TILE [0,totalPx] exactly (x0==0, x1==next.x0, last==total — no gap/overlap), the single flexible band absorbs the remainder (0-flexible -> last band absorbs; >1 -> first absorbs), interior dividers PIXEL-SNAPPED integer, titleFits conservative (no two titles overlap at min HP, a fitting title never passes its band), degenerate totals (zero/negative) defined no-crash. INDEPENDENT oracle (accumulate mins, remainder to flexible — never layoutBands). Mutation-proven: dropping the flexible remainder -> 429 failures
   "test_fold_viewport|"   # Straits group viewport (FoldViewportCore.hpp): show N subpanels (1/2/4/6), scroll across the rest. maxScroll=max(0,total-visible), clampScroll in [0,maxScroll], visibleRange covers the tail at the end, arrow enablement matches the clamped position, viewport HP snapped to the even grid, reclamp on visible-change keeps the left edge stable. Independent oracles; the forgot-minus-visible mutant fails 606 checks
@@ -417,6 +418,30 @@ fi
 # only dep/include (the simde-only mount). Skipped by the name filter unless it matches
 # "smoke".
 smoke_fail=0
+# AUTO-DISCOVER the SDK (2026-12-02). This gate is the only thing in the battery that type-checks
+# the Rack-side TUs, and it had been SKIPPING for a whole working session because nobody exported
+# RACK_DIR - while a Rack-SDK sat unpacked two directories away. A gate that reports nothing is the
+# same defect as a lint that is never wired: it is assumed to be working. So look for an SDK before
+# giving up, and make the give-up LOUD (see the else branch).
+# The SDK need not match the host OS. The headers are platform-agnostic, this repo has NO per-OS
+# conditionals in src/ (grep ARCH_WIN/ARCH_LIN/__APPLE__: none), and the gate only syntax-checks -
+# it never links - so a Windows SDK type-checks exactly the code the Linux and macOS CI builds do.
+RACK_SDK_HINT="${RACK_SDK_HINT:-}"   # optional: one more place to look, for an unusual layout
+if [ -z "${RACK_DIR:-}" ] || [ ! -f "${RACK_DIR:-}/include/rack.hpp" ]; then
+  # Candidates are RELATIVE to the repo first, then $HOME, then the system spots. Relative
+  # matters: an SDK unpacked beside the checkout (or beside its parent) is the common layout and
+  # does not depend on $HOME being what you expect - in this sandbox $HOME is /root while the
+  # checkout and the SDK both live under /home/claude.
+  for cand in "$RACK_SDK_HINT" \
+              "$root/../Rack-SDK"       "$root/../rack-sdk/Rack-SDK"       "$root/../racksdk/Rack-SDK" \
+              "$root/../../Rack-SDK"    "$root/../../rack-sdk/Rack-SDK"    "$root/../../racksdk/Rack-SDK" \
+              "$HOME/Rack-SDK"          "$HOME/rack-sdk/Rack-SDK"          "$HOME/racksdk/Rack-SDK" \
+              /opt/Rack-SDK /usr/local/Rack-SDK; do
+    if [ -n "$cand" ] && [ -f "$cand/include/rack.hpp" ]; then
+      RACK_DIR="$(cd "$cand" && pwd)"; export RACK_DIR; break
+    fi
+  done
+fi
 if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
   if [ -n "${RACK_DIR:-}" ] && [ -f "${RACK_DIR}/include/rack.hpp" ]; then
     echo "plugin-TU syntax smoke (RACK_DIR=${RACK_DIR}):"
@@ -453,9 +478,75 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
     if [ $smoke_fail -eq 0 ]; then
       printf "  \033[32m✓\033[0m  %d plugin TUs syntax-clean against the real SDK headers\n" "$smoke_total"
     fi
+
+    # ── LINK-SHAPE SWEEP: the one class of error -fsyntax-only cannot see ──────────────
+    # A method DECLARED and never DEFINED compiles clean and fails at LINK. The syntax gate
+    # above passes it, and with a Windows SDK (libRack.dll.a) a real link is not available
+    # here, so compile the TUs to OBJECTS and ask nm which of OUR symbols nothing defines.
+    # Rack's own symbols live in the host binary and are EXPECTED to be undefined in a plugin
+    # object, so they are filtered by namespace rather than by guesswork.
+    #
+    # Added 2026-12-02 for the fold-container work: an IFoldBand override declared in a band
+    # and never written is invisible to a syntax check, and surfaces as a CI link failure or,
+    # worse, a pure-virtual call at runtime.
+    if [ $smoke_fail -eq 0 ] && command -v nm >/dev/null 2>&1; then
+      objdir="$workdir/obj"; mkdir -p "$objdir"
+      obj_i=0; obj_running=0; obj_bad=0
+      for f in src/*.cpp src/dsp/engines/*.cpp src/dsp/managers/*.cpp src/dsp/gates/*.cpp; do
+        extra=""
+        case "$f" in *PatternEngine.cpp) case "$(uname -m)" in x86_64|i686) extra="-mavx" ;; esac ;; esac
+        ( g++ $SMOKE_STD $SMOKE_ARCH $extra $SMOKE_INCS -c "$f" -o "$objdir/$obj_i.o" \
+            2>"$objdir/$obj_i.err" || printf '%s\n' "$f" > "$objdir/$obj_i.bad" ) &
+        obj_i=$((obj_i+1)); obj_running=$((obj_running+1))
+        if [ "$obj_running" -ge "$jobs" ]; then wait; obj_running=0; fi
+      done
+      wait
+      for ((i=0; i<obj_i; i++)); do
+        if [ -f "$objdir/$i.bad" ]; then
+          printf "  \033[31m✗\033[0m  object compile failed: %s\n" "$(cat "$objdir/$i.bad")"
+          grep -m 2 -E "error:" "$objdir/$i.err" | sed 's/^/       /'
+          obj_bad=1
+        fi
+      done
+      if [ "$obj_bad" -ne 0 ]; then
+        smoke_fail=$((smoke_fail+1))
+      else
+        # DEFINED: every symbol any object provides.  WANTED: every symbol any object needs.
+        #
+        # The want side runs through test/link_shape_filter.sh, which decides what counts as a
+        # symbol of OURS.  That filter lives in its own file with its own fixture test
+        # (test_link_shape_filter) because it has been wrong twice: an allow-list that missed
+        # every global-scope name, then a "U "-only prefix strip that let MinGW's WEAK
+        # undefined refs through while a "vtable" deny dropped undefined virtual overrides.
+        # Read the reasons at the top of that script before changing it.
+        #
+        # A vtable the filter keeps comes out as the bare class name, which is what an
+        # undefined virtual override looks like.  So the defined side gets its decorators
+        # stripped too, or every class with a vtable would read as missing.
+        nm -C --defined-only "$objdir"/*.o 2>/dev/null | sed 's/^[^ ]* [A-Za-z] //' | sort -u > "$objdir/defined.txt"
+        sed -E 's/^(vtable|typeinfo name|typeinfo|VTT|guard variable) for //
+                s/^(non-virtual thunk|virtual thunk|covariant return thunk) to //' \
+            "$objdir/defined.txt" > "$objdir/defined.bare"
+        sort -u "$objdir/defined.txt" "$objdir/defined.bare" > "$objdir/defined.all"
+        nm -C -u "$objdir"/*.o 2>/dev/null \
+          | bash "$here/link_shape_filter.sh" > "$objdir/ours.txt"
+        missing="$(comm -23 "$objdir/ours.txt" "$objdir/defined.all" 2>/dev/null | head -12)"
+        if [ -n "$missing" ]; then
+          printf "  \033[31m✗\033[0m  declared but never DEFINED (this is what fails the CI link):\n"
+          printf '%s\n' "$missing" | sed 's/^/       /'
+          smoke_fail=$((smoke_fail+1))
+        else
+          printf "  \033[32m✓\033[0m  link-shape sweep: every symbol our %d TUs need is defined by one of them\n" "$obj_i"
+        fi
+      fi
+    fi
     echo "-----"
   elif [ -z "$filter" ]; then
-    printf "  \033[33m?\033[0m  plugin-TU syntax smoke SKIPPED (no real SDK at RACK_DIR — point RACK_DIR at a Rack-SDK carrying include/rack.hpp to enable)\n"
+    printf "  \033[33m!!\033[0m  \033[33mplugin-TU compile gate DID NOT RUN\033[0m — no Rack SDK found.\n"
+    printf "      Nothing here type-checks the Rack-side TUs without it: widgets, managers and\n"
+    printf "      Monsoon.cpp are invisible to the rack-free battery, so an error there reaches CI.\n"
+    printf "      Looked in RACK_DIR, ~/rack-sdk, ~/racksdk, ~/Rack-SDK, ../Rack-SDK, /opt, /usr/local.\n"
+    printf "      Any OS\x27s SDK will do — the gate syntax-checks and never links.\n"
     echo "-----"
   fi
 fi
@@ -466,6 +557,19 @@ fi
 # exempt classes; the 137-entry baseline is the pre-gate residue outside the audit's
 # named P-A/P-B/P-C scope). ARRAY_GUARD_STRICT=0 = local debug hatch (repo precedent).
 # Skipped by the name filter unless it matches "array".
+# The link-shape filter's own fixture test.  No python, no SDK, no object files, so it runs
+# everywhere the suite runs — including the Windows runner, which is where the weak-symbol
+# bug it pins was the only one to show up.
+# Skipped by the name filter unless it matches "link".
+linkfilter_fail=0
+if [ -z "$filter" ] || [[ "link_shape_filter" == *"$filter"* ]]; then
+  echo "link-shape filter:"
+  if ! bash "$here/test_link_shape_filter.sh"; then
+    linkfilter_fail=1
+  fi
+  echo "-----"
+fi
+
 # ── declared-vs-bound port gate ──────────────────────────────────────────────
 # The anchor/bind audit above proves the panel's anchors and the widget's binds agree
 # with EACH OTHER. Nothing proved either agrees with the count Rack RESERVES in
@@ -500,21 +604,11 @@ if [ -z "$filter" ] || [[ "port_counts" == *"$filter"* ]]; then
     elif g++ -std=c++20 -march=nehalem -I"$here/../src" -I"$here/../dep/include" \
              -isystem "${RACK_DIR}/include" -isystem "${RACK_DIR}/dep/include" \
              -fsyntax-only "$pg_src" 2>"$pg_dir/err"; then
-      printf "  \033[32m✓\033[0m  port gate: %d declared port count(s) across %d module(s) match the jacks bound\n" \
-             "$(grep -c '^static_assert' "$pg_src")" "$(grep -c '^// ---- ' "$pg_src")"
+      printf "  \033[32m✓\033[0m  port gate: %d module(s) reserve exactly the jacks they bind\n" \
+             "$(grep -c '^static_assert' "$pg_src")"
     else
       printf "  \033[31m✗\033[0m  declared port count != jacks bound:\n"
-      # Prefer the assertion text, which names the module and both numbers. But a
-      # missing or renamed id is a plain compile error, not a failed assert (dropping
-      # Cantonment's OutputIds makes MonsoonCantonment::NUM_OUTPUTS not-a-member), so
-      # fall back to the raw errors rather than failing with no reason printed.
-      if grep -q 'static assertion failed' "$pg_dir/err"; then
-        grep -oE 'static assertion failed: .*' "$pg_dir/err" \
-          | sed 's/static assertion failed: /       /' | head -8
-        grep -oE "the comparison reduces to '[^']*'" "$pg_dir/err" | sed 's/^/       /' | head -8
-      else
-        grep -E 'error:' "$pg_dir/err" | sed 's/^/       /' | head -6
-      fi
+      grep -oE 'static assertion failed: [^\n]+' "$pg_dir/err" | sed 's/static assertion failed: /       /' | head -8
       portgate_fail=1
     fi
     rm -rf "$pg_dir"
@@ -532,6 +626,17 @@ if [ -z "$filter" ] || [[ "prob" == *"$filter"* ]]; then
     printf "  \033[33m?\033[0m  prob-view chokepoint SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_prob_view_chokepoint.py"; then
     probview_fail=1
+  fi
+  echo "-----"
+fi
+
+deparam_fail=0
+if [ -z "$filter" ] || [[ "deparam" == *"$filter"* ]]; then
+  echo "de-param store law:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  de-param store law SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_deparam_store_law.py"; then
+    deparam_fail=1
   fi
   echo "-----"
 fi
@@ -569,13 +674,19 @@ if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $portgate_fail -ne 0 ]; then
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
   [ $probview_fail -ne 0 ] && echo "FAILED: prob-view chokepoint"
   [ $smoke_fail -ne 0 ] && echo "FAILED: plugin-TU syntax smoke"
+  [ $linkfilter_fail -ne 0 ] && echo "FAILED: link-shape filter"
   [ $portgate_fail -ne 0 ] && echo "FAILED: declared-vs-bound ports"
+  # These three were in the exit condition above with no line here, so a failing
+  # store-axis, probmod or de-param lint failed the suite WITHOUT NAMING ITSELF.
+  [ $storeaxis_fail -ne 0 ] && echo "FAILED: store-axis width lint"
+  [ $probmod_fail -ne 0 ] && echo "FAILED: probmod vocabulary lint"
+  [ $deparam_fail -ne 0 ] && echo "FAILED: de-param store law"
   exit 1
 fi
 echo "all green"
