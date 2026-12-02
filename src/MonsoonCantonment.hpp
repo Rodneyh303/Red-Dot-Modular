@@ -99,6 +99,13 @@ struct MonsoonCantonment : Module {
     enum InputIds  { TRIG_START = 0, TRIG_TRUE_REV = dotModular::ct::CantonmentPending::N_VERBS,
                      TRIG_BACK_RANDOM = TRIG_TRUE_REV + 1,
                      NUM_INPUTS  = TRIG_BACK_RANDOM + 1 }; // trig jacks + TRUE-REV + RANDOM back
+    // Cantonment has NO output jacks: it binds none, labels none, and never touches
+    // outputs[]. Declared explicitly because config() below passes an UNQUALIFIED
+    // NUM_OUTPUTS, and four headers do `using namespace MonsoonIds;` at file scope,
+    // so without this the name resolved to MonsoonIds::NUM_OUTPUTS - the HOST's 8 -
+    // and this module reserved eight ports that nothing binds, labels or reads.
+    // Found by the declared-vs-bound port gate.
+    enum OutputIds { NUM_OUTPUTS = 0 };
     enum LightIds  { PENDING_LIGHT_START = 0, LIGHT_TRUE_REV = dotModular::ct::CantonmentPending::N_VERBS,
                      NUM_LIGHTS  = LIGHT_TRUE_REV + 1 };  // pending lamps + the TRUE-REV lamp
 
