@@ -59,8 +59,12 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     static constexpr float COL_A3 = 61.f;   // ROT depth
     static constexpr float COL_A4 = 70.f;   // SPR depth
     static constexpr float SPREAD_X = 80.f; // per-lane spread base trimpot
-    static constexpr float ED_X   = 97.f;   // editor (+9mm: the w-level column sits left of the grid)
-    static constexpr float ED_W   = 111.f;  // editor width (fixed; no longer tied to PROB_OUT_X)
+    // ED_X/ED_W ALIAS dotModular::SandsGrid, which is the authority. They were separate
+    // literals here, in StraitsEastSandsVisual.hpp and in SandsGrid.hpp -- three copies of
+    // one number in C++ plus two more in the panel generators, with nothing checking they
+    // agreed. Doubling ED_W for a 64-step grid had to be right in all five.
+    static constexpr float ED_X   = dotModular::SandsGrid::ED_X;   // +9mm: w-level column sits left of the grid
+    static constexpr float ED_W   = dotModular::SandsGrid::ED_W;   // editor width
     // Mirror TAB_TOP_OFFSET_MM in gen_macro_mono.py (extra top margin; 0.5cm=5mm).
     // Base 18 matches the generator's editor recess (was 16 here — a small drift;
     // aligned now so the widget editor sits exactly on the drawn recess).

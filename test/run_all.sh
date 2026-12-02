@@ -685,7 +685,18 @@ if [ -z "$filter" ] || [[ "bandcontent" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ]; then
+edwidth_fail=0
+if [ -z "$filter" ] || [[ "edwidth" == *"$filter"* ]]; then
+  echo "editor width authority:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  editor width authority SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_editor_width_authority.py"; then
+    edwidth_fail=1
+  fi
+  echo "-----"
+fi
+
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
@@ -699,6 +710,7 @@ if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke
   [ $probmod_fail -ne 0 ] && echo "FAILED: probmod vocabulary lint"
   [ $deparam_fail -ne 0 ] && echo "FAILED: de-param store law"
   [ $bandcontent_fail -ne 0 ] && echo "FAILED: band-content measure"
+  [ $edwidth_fail -ne 0 ] && echo "FAILED: editor width authority"
   exit 1
 fi
 echo "all green"
