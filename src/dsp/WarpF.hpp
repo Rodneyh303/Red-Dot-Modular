@@ -642,9 +642,12 @@ inline WarpF warpFromJson(json_t* j) {
 // curves (no scalar param) → no control-path allocation; only voices using a drawn
 // curve consume a pool slot.
 struct WarpBank {
-    static constexpr int N      = 112;   // 16 voice-slots × 7 poly lanes
     static constexpr int VOICES = 16;
-    static constexpr int LANES  = 7;
+    static constexpr int LANES  = 7;      // == dotModular::NUM_STRANDS (asserted where both are visible)
+    // Was the literal 112 with "16 voice-slots x 7 poly lanes" in a comment. Every
+    // flat [N] plane below is one cell per (voice, lane), so say that: an unchecked
+    // comment is how the subgate port block came to claim 8 ports for a 10-port loop.
+    static constexpr int N      = VOICES * LANES;
 
     // (v*7 + lane) — the spread[112] stride.
     static int index(int v, int lane) { return v * LANES + lane; }
@@ -734,12 +737,15 @@ struct WarpBank {
     //     is already per-voice by construction (the receiving side's own expander).
     // PHASE_DISTRIBUTION_SPEC §9 (Rodney: "zero density gaps with controls and
     // modulation similar to atoms"): the two gap params APPENDED to the fold axis —
-    // 0 P1, 1 P2, 2 TILT, 3 LEVEL, 4 MASS, 5 WARP (the pre-gap order UNTOUCHED: the
-    // delta planes' indices, the expander's mod-jack ids 0..41 and every pinned fold
-    // test keep their meaning), 6 GAPLOC, 7 GAPSIZE. The only legacy surface is the
-    // PERSISTED DistSend stride (6 -> 8 per (voice,lane) group) — WarpBank::parse
-    // detects the old 672-entry layout and maps it per-group (identity on 0..5,
-    // identity defaults on 6,7).
+    // 0 P1, 1 P2, 2 TILT, 3 LEVEL, 4 MASS, 5 WARP, 6 GAPLOC, 7 GAPSIZE.
+    //
+    // The param INDICES keep their meaning because the delta planes, the persisted
+    // DistSend groups and the pinned fold tests all key on p — that is a live
+    // contract, not patch compatibility, so appending rather than reshuffling still
+    // holds. What is gone is the PERSISTED-stride migration that used to sit in
+    // parse() and the frozen mod-jack id layout that depended on it; the expander's
+    // ids are one stride of DPARS now. A pre-gap patch's shorter DistSend array just
+    // loads with identity defaults in the tail.
     static constexpr int DPARS = 8;
     static constexpr float kDistSendDefault = 1.0f;
     float    distGlobalDelta[LANES][DPARS]          = {};
@@ -1036,35 +1042,30 @@ struct WarpBank {
         // DistSend (additive): short array keeps the identity tail; absent key leaves
         // the ctor's 1.0 fill. Does NOT participate in `full` (the two 112-banks'
         // contract — additive keys never change an old patch's verdict).
-        // THE STRIDE MIGRATION (PHASE_DISTRIBUTION_SPEC, gap params appended): a
-        // pre-gap patch stores the OLD 6-param layout — flat (v*LANES + lane)*6 + p.
-        // Detected by the exact old length (112 groups x 6); each group's six values
-        // map onto the new group's indices 0..5 IDENTITY (the appended axis kept
-        // 0..5 untouched ON PURPOSE) and the gap sends (6,7) keep the ctor's
-        // identity default. Anything else reads the new layout (short keeps tail).
+        // Read in the current layout only. A pre-gap patch stored 6 per group instead
+        // of DPARS; its array is short, so the loop stops early and the untouched tail
+        // keeps the ctor's identity default. That is the house rule working as
+        // intended — old patches load with defaults.
+        //
+        // There was a stride migration here: it detected the exact old length
+        // (VOICES*LANES groups x 6) and remapped each group onto 0..5. It is gone
+        // under "no backward compatibility for saved patches, and never shape a
+        // design around one". It also carried a cost beyond itself: because the
+        // persisted stride had to stay readable, the expander's mod-jack ids were
+        // frozen at the pre-gap stride of 6 with the gap jacks bolted on at the end,
+        // which needed two id helpers and a branch. Deleting this let that collapse
+        // to one stride.
         if (json_t* js = json_object_get(root, (pfx + "DistSend").c_str())) {
             if (json_is_array(js)) {
                 const size_t n = json_array_size(js);
-                constexpr size_t kGroups = (size_t)VOICES * LANES;
-                const size_t oldLen = kGroups * 6, newLen = kGroups * DPARS;
-                if (n == oldLen && oldLen != newLen) {
-                    for (size_t g = 0; g < kGroups; ++g)
-                        for (int p = 0; p < 6; ++p) {
-                            json_t* jv = json_array_get(js, g * 6 + (size_t)p);
-                            if (json_is_number(jv))
-                                out.distSend[(int)(g / LANES)][(int)(g % LANES)][p]
-                                    = (float)json_number_value(jv);
+                size_t i = 0;
+                for (int v = 0; v < VOICES; ++v)
+                    for (int l = 0; l < LANES; ++l)
+                        for (int p = 0; p < DPARS; ++p, ++i) {
+                            if (i >= n) break;
+                            json_t* jv = json_array_get(js, i);
+                            if (json_is_number(jv)) out.distSend[v][l][p] = (float)json_number_value(jv);
                         }
-                } else {
-                    size_t i = 0;
-                    for (int v = 0; v < VOICES; ++v)
-                        for (int l = 0; l < LANES; ++l)
-                            for (int p = 0; p < DPARS; ++p, ++i) {
-                                if (i >= n) break;
-                                json_t* jv = json_array_get(js, i);
-                                if (json_is_number(jv)) out.distSend[v][l][p] = (float)json_number_value(jv);
-                            }
-                }
             }
         }
         // ── THE BIDIRECTIONAL MIGRATION (the sign owns the reading now): a pre-sign
