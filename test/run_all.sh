@@ -674,7 +674,18 @@ if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ]; then
+bandcontent_fail=0
+if [ -z "$filter" ] || [[ "bandcontent" == *"$filter"* ]]; then
+  echo "band-content measure:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  band-content measure SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/test_band_content_measure.py"; then
+    bandcontent_fail=1
+  fi
+  echo "-----"
+fi
+
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
@@ -687,6 +698,7 @@ if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke
   [ $storeaxis_fail -ne 0 ] && echo "FAILED: store-axis width lint"
   [ $probmod_fail -ne 0 ] && echo "FAILED: probmod vocabulary lint"
   [ $deparam_fail -ne 0 ] && echo "FAILED: de-param store law"
+  [ $bandcontent_fail -ne 0 ] && echo "FAILED: band-content measure"
   exit 1
 fi
 echo "all green"
