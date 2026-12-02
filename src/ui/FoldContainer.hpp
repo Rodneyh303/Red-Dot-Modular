@@ -252,24 +252,37 @@ struct ContainerWidget : rack::app::ModuleWidget {
     void rebuildLayout() {
         ContainerModule* m = containerModule();
         if (!m) return;
-        const std::vector<FoldBand> specs = m->enabledSpecs();
-        const std::vector<int> order = layoutOrder(specs);
+        // orderedBands, NOT layoutOrder: that returns band IDS and this loop indexed the
+        // spec vector with them. One band whose id is 1 in a one-element vector read
+        // specs[1], one past the end, so titleId came back as garbage, bandById() found
+        // nothing, and place() was never called — a panel with none of its knobs.
+        const std::vector<FoldBand> specs = orderedBands(m->enabledSpecs());
 
         std::vector<BandSpec> lay;
-        lay.reserve(order.size());
-        for (int k : order) {
+        lay.reserve(specs.size());
+        for (const FoldBand& fb : specs) {
             BandSpec s;
-            s.titleId    = specs[k].id;
-            s.minWidthPx = specs[k].extentPx;
+            s.titleId    = fb.id;
+            s.minWidthPx = fb.extentPx;
             s.flexible   = false;
             lay.push_back(s);
         }
-        rects = layoutBands(box.size.x, lay);
+
+        // The band AREA starts after the container's chrome, so a band's x0 is relative to
+        // that area and basePx is added when placing. Before this, layoutBands tiled from 0
+        // and nothing ever added basePx, so the width basePx reserved was never actually
+        // left empty — it only inflated the minimum. SandsFold hid that by giving its band
+        // an ABSOLUTE right edge as its extent, which cancelled the missing offset in
+        // position while double-counting the left margin in width (40 HP became 42). With a
+        // second band the two would stop cancelling: band 2 would sit at band 1's absolute
+        // right edge and the chrome would be under band 1's first columns.
+        const float base = std::max(0.f, m->basePx());
+        rects = layoutBands(std::max(0.f, box.size.x - base), lay);
 
         for (IFoldBand* b : m->allBands()) if (b) b->releasePlaced();
         for (const BandRect& r : rects) {
             IFoldBand* b = bandById(r.titleId);
-            if (b) b->place(this, r.x0Px);
+            if (b) b->place(this, base + r.x0Px);
         }
     }
 
@@ -398,15 +411,20 @@ struct ContainerWidget : rack::app::ModuleWidget {
 
         drawChrome(args);
 
+        // Same origin as place(): the rects are relative to the band area, which starts
+        // after the chrome. Drawing at r.x0Px while placing at base + r.x0Px would put a
+        // band's labels one chrome-width left of its own knobs.
+        ContainerModule* bm = containerModule();
+        const float base = bm ? std::max(0.f, bm->basePx()) : 0.f;
         for (const BandRect& r : rects) {
-            if (IFoldBand* b = bandById(r.titleId)) b->draw(args, r.x0Px);
+            if (IFoldBand* b = bandById(r.titleId)) b->draw(args, base + r.x0Px);
         }
         // the band dividers, on integer x so they land on a pixel
         nvgStrokeColor(vg, nvgRGB(0x2a, 0x2d, 0x33));
         nvgBeginPath(vg);
         for (int x : dividerX(rects)) {
-            nvgMoveTo(vg, (float)x, headerPx());
-            nvgLineTo(vg, (float)x, box.size.y - footerPx());
+            nvgMoveTo(vg, base + (float)x, headerPx());
+            nvgLineTo(vg, base + (float)x, box.size.y - footerPx());
         }
         nvgStroke(vg);
 
@@ -426,8 +444,17 @@ struct ContainerWidget : rack::app::ModuleWidget {
         menu->addChild(rack::createMenuLabel("Panel width"));
         const int minC = m->minContentHp();
         const int choices[5] = { minC, m->defaultHp(), 60, 90, (int)kMaxHp };
+        // DEDUPED. Every raw choice is clamped up to minC, so any choice at or below the
+        // content floor collapses onto minC — with minC 42 and the default 40 the menu
+        // listed "42 HP" twice, both ticked. Clamping is right (an unreachable width must
+        // not be offered); offering the same width twice is not.
+        std::vector<int> shown;
         for (int raw : choices) {
             const int hp = clampHp(raw, minC);
+            bool dup = false;
+            for (int s : shown) if (s == hp) { dup = true; break; }
+            if (dup) continue;
+            shown.push_back(hp);
             menu->addChild(rack::createCheckMenuItem(std::to_string(hp) + " HP", "",
                 [m, hp]() { return m->panelHp == hp; },
                 [this, hp]() { resizeWithHistory(hp); }));

@@ -33,24 +33,38 @@ struct SandsSendsBand : fold::IFoldBand {
     // ── the band's geometry (mm), SandsFold's verbatim ──
     // MUST match SandsMacroSendSubpanel.cpp / panel_src/gen_sands_macro_send.py; the subpanel's
     // copies are file-local, and the COUNTS are static_asserted against SandsMacroSendIds below.
+    // The subpanel's mm stations, kept verbatim as the ABSOLUTE panel coordinates they
+    // are in SandsMacroSendSubpanel.cpp, so the cross-reference stays true.
     static constexpr float SEND_X0 = 20.f, TAP_X0 = 58.f, DIST_X0 = 78.f, COL_DX = 9.f;
     static constexpr float ROW_TOP = 27.0f, ROW_PITCH = 12.6f;
     static constexpr int   LANES = 7, NITEM = 4, NTAP = 2, NPAR = 8;   // 7 x (4+2+8) = 98 knobs
+
+    // A band is placed at an x0 the container chooses, so its own stations are RELATIVE to
+    // that origin. SEND_X0 is where the first column sits on the finished panel, so the
+    // band's origin is SEND_X0 and every station is measured from there. The container
+    // supplies the 20 mm back as basePx, which puts every knob exactly where the subpanel
+    // and the old SandsFold put it.
+    static constexpr float ORIGIN_MM = SEND_X0;
     // the content extent: the last column + a knob-radius margin (the min-content rule's input)
+    // The absolute right edge on the finished panel (what the old SandsFold measured), and
+    // the band's OWN width, which is what contentExtentPx must report. Reporting the
+    // absolute edge made the container add basePx on top of a figure that already contained
+    // the left margin: 40 HP became 42.
     static constexpr float BAND_RIGHT_MM = DIST_X0 + (NPAR - 1) * COL_DX + 6.f;
+    static constexpr float BAND_WIDTH_MM = BAND_RIGHT_MM - ORIGIN_MM;
 
     static constexpr int kBandId = 1;
 
     // the mm stations, band-local (x0 is added by the caller at place/draw time)
-    static float sendX(int item) { return SEND_X0 + item * COL_DX; }
-    static float tapX (int k)    { return TAP_X0  + k    * COL_DX; }
-    static float distX(int p)    { return DIST_X0 + p    * COL_DX; }
-    static float rowY (int l)    { return ROW_TOP + l    * ROW_PITCH; }
+    static float sendX(int item) { return (SEND_X0 - ORIGIN_MM) + item * COL_DX; }
+    static float tapX (int k)    { return (TAP_X0  - ORIGIN_MM) + k    * COL_DX; }
+    static float distX(int p)    { return (DIST_X0 - ORIGIN_MM) + p    * COL_DX; }
+    static float rowY (int l)    { return ROW_TOP + l    * ROW_PITCH; }   // y is absolute
 
     // ── IFoldBand ──
     int         bandId()          const override { return kBandId; }
     const char* title()           const override { return "SENDS"; }
-    float       contentExtentPx() const override { return fold::mmToPx(BAND_RIGHT_MM); }
+    float       contentExtentPx() const override { return fold::mmToPx(BAND_WIDTH_MM); }
     bool        isJackPanel()     const override { return false; }   // knobs only
     fold::BandEdge edge()         const override { return fold::BandEdge::Interior; }
 

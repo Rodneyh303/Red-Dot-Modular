@@ -72,13 +72,27 @@ inline bool bandWouldExceedCap(float basePx, const std::vector<FoldBand>& curren
 // (re-orderable knob) bands, then every Right-edge band; within each group by rank
 // then id. Returns ids in final order. This is the ONE placement law — jack panels
 // can never land between knob bands.
-inline std::vector<int> layoutOrder(const std::vector<FoldBand>& bands) {
+// The bands themselves, in layout order. Prefer this to layoutOrder in a consumer that
+// needs each band's fields: layoutOrder returns BAND IDS, and ContainerWidget read them
+// as INDICES into the spec vector. With one band of id 1 in a one-element vector that is
+// specs[1] — one past the end — so the title id came back as garbage, bandById() found no
+// band, place() was never called, and SandsFold rendered with none of its 98 knobs. The
+// ids are not positions and nothing in the type system said so; returning the bands
+// removes the chance to confuse them.
+inline std::vector<FoldBand> orderedBands(const std::vector<FoldBand>& bands) {
     std::vector<FoldBand> v = bands;
     std::stable_sort(v.begin(), v.end(), [](const FoldBand& a, const FoldBand& b) {
         if (a.edge != b.edge) return (int)a.edge < (int)b.edge;
         if (a.rank != b.rank) return a.rank < b.rank;
         return a.id < b.id;
     });
+    return v;
+}
+
+// The same order as IDS. Kept for callers that only need the sequence, and defined in
+// terms of orderedBands so the sort cannot drift between the two.
+inline std::vector<int> layoutOrder(const std::vector<FoldBand>& bands) {
+    const std::vector<FoldBand> v = orderedBands(bands);
     std::vector<int> out;
     out.reserve(v.size());
     for (const FoldBand& b : v) out.push_back(b.id);

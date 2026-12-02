@@ -46,7 +46,10 @@ struct SandsFold : redDot::fold::ContainerModule {
     const std::vector<redDot::fold::IFoldBand*>& allBands() const override { return bandList; }
 
     // the container's own chrome: the lane labels sit left of the band, the title above it
-    float basePx() const override { return rack::mm2px(16.f); }
+    // The band area starts where the first knob column sits, so the band's relative
+    // stations land back on the subpanel's absolute mm. Was 16 mm, which neither matched
+    // the band's own 20 mm inset nor was ever added to a band position.
+    float basePx() const override { return rack::mm2px(redDot::SandsSendsBand::ORIGIN_MM); }
 
     // the spike's default - 40 HP, clamped to whatever the enabled set needs
     int defaultHp() const override { return redDot::fold::clampHp(40, minContentHp()); }
