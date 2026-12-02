@@ -64,8 +64,17 @@ struct SandsFold : redDot::fold::ContainerModule {
     void dataFromJson(json_t* rootJ) override { foldStateFromJson(rootJ); }
 
     SandsFold() {
-        config(0, 0, 0, 0);   // the de-param law: no params of its own, no lights
+        // ORDER MATTERS. The band list is filled FIRST, because config() sizes the port space
+        // from it: unionInCount()/unionOutCount() walk allBands() through the port plan. This
+        // used to read config(0, 0, 0, 0) with the push_back after it, which was correct only
+        // because the Sends band has no ports. Adding Distribution to the group would have left
+        // config() reserving 0 inputs while declareAllPorts handed that band a base and a count,
+        // and the writes would have gone past the end of the port vector.
+        //
+        // Still no params and no lights of its own: the de-param law. Those stay literal
+        // because they are the container's own business, not a band's.
         bandList.push_back(&sends);
+        config(0, unionInCount(), unionOutCount(), 0);
         declareAllPorts();    // the Sends band has none; the call is the contract, not a no-op
         onReset();
     }

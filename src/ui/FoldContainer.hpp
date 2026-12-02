@@ -29,6 +29,7 @@
 #include "FoldBandSetCore.hpp"
 #include "FoldBandLayoutCore.hpp"
 #include "FoldPlacementCore.hpp"   // placeBands: the composition, now a tested core
+#include "FoldPortPlanCore.hpp"    // planPorts: the union port arithmetic, now a tested core
 
 namespace redDot {
 namespace fold {
@@ -150,23 +151,60 @@ struct ContainerModule : rack::engine::Module {
     }
 
     // ── the frozen union port enum ──
-    // Call from a concrete container's constructor AFTER config(): walks the bands in declaration
-    // order and hands each its slice. Every band's ports for every band, declared up front,
-    // whether or not the band is currently popped out.
-    void declareAllPorts() {
-        int inBase = 0, outBase = 0;
+    // All of this is FoldPortPlanCore's arithmetic now. It used to be three separate hand-walks
+    // here - declareAllPorts summing bases, unionInCount and unionOutCount summing counts - which
+    // is the same sum written three times and no test could reach any of them. Two things the
+    // hand-walks got wrong and the core does not:
+    //   - a DUPLICATE bandId was accepted, and since FoldState persists band ids, a lookup by id
+    //     then decided which band a saved cable belonged to by whichever matched first;
+    //   - a negative inCount()/outCount() was ADDED as negative, walking the bases backwards and
+    //     overlapping the previous band's run. The core clamps to 0.
+    //
+    // Computed on demand rather than cached. allBands() is ~6 entries, the plan is only built at
+    // config() time and when declaring ports, and a cache would have to be invalidated by
+    // something - there is no event for "a band changed its port count", so a stale cache is the
+    // more likely bug than the cost of the sum.
+    PortPlan portPlan() const {
+        std::vector<BandPortSpec> declared;
+        declared.reserve(allBands().size());
         for (IFoldBand* b : allBands()) {
             if (!b) continue;
-            b->declarePorts(this, inBase, outBase);
-            inBase  += b->inCount();
-            outBase += b->outCount();
+            BandPortSpec s;
+            s.id       = b->bandId();
+            s.inCount  = b->inCount();
+            s.outCount = b->outCount();
+            declared.push_back(s);
+        }
+        return planPorts(declared);   // plans over the DECLARED list, never enabledSpecs()
+    }
+
+    // Call from a concrete container's constructor AFTER config(): hands each band its slice.
+    // Every band's ports for every band, declared up front, whether or not the band is currently
+    // popped out.
+    //
+    // When the plan is not ok (duplicate band ids) it is EMPTY, so no band is given a base and
+    // nothing is declared. That matches what unionInCount/unionOutCount then report - 0 - so
+    // config() reserves nothing and no band writes past the end of a port vector. A silent group
+    // with no jacks is a loud enough bug to find; mis-assigned cables are not.
+    void declareAllPorts() {
+        const PortPlan plan = portPlan();
+        for (const BandPortSlice& sl : plan.slices) {
+            IFoldBand* band = nullptr;
+            for (IFoldBand* b : allBands()) if (b && b->bandId() == sl.id) { band = b; break; }
+            if (band) band->declarePorts(this, sl.inBase, sl.outBase);
         }
     }
-    int unionInCount() const {
-        int n = 0; for (IFoldBand* b : allBands()) if (b) n += b->inCount(); return n;
+    int unionInCount()  const { return portPlan().totalIn;  }
+    int unionOutCount() const { return portPlan().totalOut; }
+
+    // A band-local port index as the container's index, or -1 when the band is undeclared or the
+    // local id is out of its run. A band that is popped IN still has its slice - that is the
+    // point of the union - so these answer the same whether it is showing or not.
+    int globalInput(int bandId, int localId)  const {
+        return globalInputId(portPlan(), bandId, localId);
     }
-    int unionOutCount() const {
-        int n = 0; for (IFoldBand* b : allBands()) if (b) n += b->outCount(); return n;
+    int globalOutput(int bandId, int localId) const {
+        return globalOutputId(portPlan(), bandId, localId);
     }
 
     // ── the patch JSON ──
