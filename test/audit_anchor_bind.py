@@ -264,12 +264,19 @@ MODULES = {
             "light_connect": 1,
         },
     },
-    # NOTE: intertropical is bind-by-name (param_%d / output_%d via rack::string::f, light_connect via
-    # findNamed) and its panel markers exist, but the audit's bind-regex classifies the "%d"-format
-    # binds as PREFIX binds and only matches output_5.., not output_0.. — a pre-existing audit-tooling
-    # gap with the rack::string::f("name_%d") form, not a widget bug. Adding it here would fail
-    # run_all; left out until the audit learns the "%d"-format pattern. The widget is correct
-    # (bindOutput loop covers 0..NUM_OUTPUTS-1); verified by inspection.
+    "intertropical": {
+        # Was excluded while read_binds took "output_%d" as a literal anchor name. Now
+        # that a printf format resolves to its prefix, the module audits normally.
+        # The exclusion was not free: it is why a declared, configured PHASE_IN with no
+        # jack on the panel and no reader in the .cpp went unnoticed.
+        "widget": ["src/Intertropical.cpp"],
+        "panel": "res/panels/Intertropical_panel_dark.svg",
+        "counts": {
+            "output_": 13,          # 5 note outs (GATE/CV/ACCENT/LEGATO/SLEG) + 8 correlated expr outs
+            "param_": 8,            # the 8 per-output TRANSPOSE knobs
+            "light_connect": 1,
+        },
+    },
 }
 
 # Modules known NOT yet migrated — documented, not audited (no false green either).
@@ -376,7 +383,21 @@ def read_binds(widget_paths):
             if not fm:
                 continue                         # no string name → nothing to bind
             name, plus = fm.group(1), fm.group(2)
-            is_prefix = (plus == "+" or family_is_prefix)
+            # A printf-format name — rack::string::f("output_%d", o) — is a PREFIX up
+            # to the conversion, not a literal. Before this, "output_%d" was taken as
+            # an exact anchor name, matched nothing, and the module had to be left out
+            # of the audit entirely (the old NOTE where intertropical used to sit). It
+            # was that exclusion, not a widget bug, that let intertropical keep a
+            # declared-and-configured PHASE_IN with no jack anywhere on its panel.
+            #
+            # A format with nothing before the conversion ("%d_thing") would truncate
+            # to an empty prefix and match EVERY anchor, turning the audit green by
+            # matching everything, so it stays exact and fails loudly instead.
+            if "%" in name and name.index("%") > 0:
+                name = name[:name.index("%")]
+                is_prefix = True
+            else:
+                is_prefix = (plus == "+" or family_is_prefix)
             if is_prefix:                        # concat prefix OR explicit prefix binder
                 prefixes.add(name)
             else:
@@ -490,6 +511,11 @@ PORT_DECLS = {
         "headers": ["MonsoonCausewayPolyExpander.hpp"],
         "in": "CausewayIds::NUM_INPUTS",
         "out": "0",
+    },
+    "intertropical": {
+        "headers": ["Intertropical.hpp"],
+        "in": "IntertropicalIds::NUM_INPUTS",
+        "out": "IntertropicalIds::NUM_OUTPUTS",
     },
     "cantonment": {
         "headers": ["MonsoonCantonment.hpp"],

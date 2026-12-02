@@ -34,7 +34,17 @@ struct IntertropicalIds {
     };
     static constexpr int TRANSPOSE_FIRST = TRANSPOSE_0;   // TRANSPOSE_0..7 == output 0..7
     enum InputId  {
-        PHASE_IN,                                 // optional external phase (else host bus)
+        // NO input jacks. There was a PHASE_IN here, declared and given a tooltip
+        // ("Phase (optional; else reads host)"), with no jack anywhere on the panel
+        // and no reader anywhere in the .cpp — the only mention outside this enum was
+        // its own configInput. So Rack reserved and labelled a port the player could
+        // never patch and the module would never have read.
+        //
+        // Removed rather than wired up: an external phase input is an unbuilt FEATURE,
+        // not a bug to fix here. It would need a jack on the panel AND a read in
+        // process() that prefers it over the host bus, which is Rodney's call and a
+        // feel-test. Today the module always reads the host bus, which is what it did
+        // before this too — nothing changes behaviourally.
         NUM_INPUTS
     };
     enum OutputId {

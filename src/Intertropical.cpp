@@ -37,7 +37,6 @@ Intertropical::Intertropical() {
                     rack::string::f("Output %d transpose", o + 1), " semitones");
         paramQuantities[Ids::TRANSPOSE_FIRST + o]->snapEnabled = true;   // detented per semitone
     }
-    configInput(Ids::PHASE_IN, "Phase (optional; else reads host)");
     configOutput(Ids::GATE_OUT,   "Gate (poly, active scene, <=8ch)");
     configOutput(Ids::CV_OUT,     "CV (poly, active scene, <=8ch)");
     configOutput(Ids::ACCENT_OUT, "Accent (poly, active scene, <=8ch)");
