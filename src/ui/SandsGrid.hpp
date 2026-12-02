@@ -48,6 +48,37 @@ namespace SandsGrid {
     static constexpr float ED_X = 97.f;
     static constexpr float ED_W = 111.f;
 
+    // ── the step cell's width, in MILLIMETRES ──
+    // THE ONE AUTHORITY for "how wide is one step cell on the panel". It was this
+    // expression written out at six sites in StraitsSandsMacroVisual.cpp and
+    // StraitsEastSandsVisual.cpp, byte-identical, each sizing a widget to one cell.
+    // Doubling ED_W for a 64-step grid would have had to be right in all six.
+    //
+    // EDGE_MM is the grid's left/right inset. Note it is 6 MILLIMETRES here, while
+    // SandsVisualEditorV4::Layout::padding is 6 PIXELS — the same numeral in different
+    // units, 6 mm being 17.7 px. The two are NOT the same quantity and neither is wrong:
+    // Layout works in the widget's own pixel box (boxSize comes from box.size), this
+    // works in panel millimetres. They give slightly different cell widths (9.13 px here
+    // vs 9.87 px there at 32 steps) and that is visible nowhere today, because every
+    // caller of this uses it for box.size ONLY and positions from a panel anchor's
+    // centre, and because editor_recess paints horizontal lane separators and no
+    // vertical step columns, so nothing drawn marks where a column should begin.
+    //
+    // So: use this to SIZE something to a cell in panel mm. Do NOT tile from the grid's
+    // origin with it -- the origin is Layout's, 6 px in, and you would be 11.7 px out.
+    // Layout::stepWidthF() is the authority for anything inside the editor widget.
+    static constexpr float EDGE_MM = 6.f;
+    static constexpr float stepWidthMm(int stepCount) {
+        return (stepCount > 0) ? (ED_W - 2.f * EDGE_MM) / (float)stepCount : 0.f;
+    }
+    // Pins the collapse: this reproduces the expression the six call sites spelled out,
+    // bit for bit, rather than approximately. Each assert was mutated and rejected (the
+    // 32-step one with /31.f, which fails "32-step pitch unchanged").
+    static_assert(stepWidthMm(32) == (ED_W - 2.f * 6.f) / 32.f, "32-step pitch unchanged");
+    static_assert(stepWidthMm(64) == (ED_W - 2.f * 6.f) / 64.f, "64-step pitch");
+    static_assert(stepWidthMm(0) == 0.f, "a zero step count must not divide by zero");
+    static_assert(stepWidthMm(32) > stepWidthMm(64), "more steps means narrower cells");
+
     // UNIFIED ADDRESSING Stage 3 (CC_PROMPT_UNIFIED_ADDRESSING_SPEC.md): the thin
     // VOICE-RANGE strip — a constant-block lane reserved at the TOP of the Sands grid
     // (the frame the probability lanes nest within), on the East + Macro editors only.
