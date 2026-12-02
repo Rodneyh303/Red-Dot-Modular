@@ -1,66 +1,73 @@
-// SandsFold — the seamless-fold RESIZE SPIKE's model (CC_PROMPT_FOLD_RESIZE_SPIKE.md,
-// the WIDGET HALF). One NEW module whose width changes at runtime, saved in the
-// patch, neighbours pushed aside, undoable, hosting the Sends band (98 store-backed
-// knobs — no ports, no Rack params; the de-param law).
+// SandsFold — the seamless-fold spike, now expressed through the reusable bases.
 //
-// This header is the MODEL half only (state + the JSON law), kept Monsoon-free so
-// the width law is exactly as testable as the Rack-free core it rides
-// (ui/FoldPanelWidthCore.hpp — every number comes from there; test_sands_fold_width
-// pins the round trip + the garbage set with INDEPENDENT oracles). The widget
-// (src/SandsFold.cpp) owns the Rack surface.
+// WAS a bespoke Module + ModuleWidget pair (CC_PROMPT_FOLD_RESIZE_SPIKE.md, the WIDGET HALF).
+// FOLD_CONTAINER_ARCHITECTURE build order step 1 is "generalise SandsFold -> ContainerWidget /
+// ContainerModule base; re-express the Sends-only fold as ONE BAND through the base
+// (behaviour-identical - the regression pin)". This is the result: the width law, the resize and
+// its neighbour push, the exact-restore undo and the procedural background all moved into
+// redDot::fold::ContainerModule / ContainerWidget (src/ui/FoldContainer.hpp), and the Sends panel
+// became redDot::SandsSendsBand (src/SandsSendsBand.hpp).
+//
+// What SandsFold still owns is only what is SPECIFIC to it: which bands it has, its default
+// width, and its own title text. That is the point of the exercise - the next container
+// (the Straits group) should be the same three things and nothing more.
+//
+// Every number still comes from the Rack-free cores, each with its own suite: the width law and
+// the resize plan from FoldPanelWidthCore (test_fold_panel_width, test_fold_resize_adjacency,
+// test_fold_undo_restore), the set-to-width derivation from FoldBandSetCore (test_fold_band_set),
+// the band tiling from FoldBandLayoutCore (test_fold_band_layout). test_sands_fold_width pins
+// this module's own round trip and garbage set with independent oracles.
 #pragma once
 #include <rack.hpp>
-#include "ui/FoldPanelWidthCore.hpp"
+#include <vector>
+#include "ui/FoldContainer.hpp"
+#include "SandsSendsBand.hpp"
 
-using namespace rack;
-
-// THE NAME — ONE constant (Rodney renames; Singapore-geography naming is brand
-// identity, so the slug lives here and nowhere else).
+// THE NAME — ONE constant (Rodney renames; Singapore-geography naming is brand identity, so the
+// slug lives here and nowhere else).
 constexpr const char* kSandsFoldSlug = "SandsFold";
 
-struct SandsFold : Module {
-    // ── the Sends band's geometry (mm) — MUST match SandsMacroSendSubpanel.cpp /
-    //    panel_src/gen_sands_macro_send.py (the subpanel's copies are file-local;
-    //    the widget static_asserts the COUNTS against SandsMacroSendIds) ──
-    static constexpr float SEND_X0 = 20.f, TAP_X0 = 58.f, DIST_X0 = 78.f, COL_DX = 9.f;
-    static constexpr float ROW_TOP = 27.0f, ROW_PITCH = 12.6f;
-    static constexpr int   LANES = 7, NITEM = 4, NTAP = 2, NPAR = 8;   // 7 x (4+2+8) = 98 knobs
-    // the band's content extent: the last column + a knob-radius margin (the
-    // min-content rule's input — the width can never squeeze below this).
-    static constexpr float BAND_RIGHT_MM  = DIST_X0 + (NPAR - 1) * COL_DX + 6.f;
+struct SandsFold : redDot::fold::ContainerModule {
+    // The one band. Held by value and exposed as a pointer list, so the band's lifetime is the
+    // module's and the container needs no ownership rules.
+    redDot::SandsSendsBand sends;
+    std::vector<redDot::fold::IFoldBand*> bandList;
 
-    // ── the width state (HP) ──
-    int panelHp = 0;   // constructed below to the default; ALWAYS an allowed width
+    // ── the geometry constants, kept as aliases ──
+    // These were SandsFold's own and are now the BAND's. Aliased rather than deleted because
+    // SandsFold.cpp's static_asserts and the subpanel cross-reference comments name them, and a
+    // reader coming from the old code should land somewhere true rather than nowhere.
+    static constexpr int   LANES = redDot::SandsSendsBand::LANES;
+    static constexpr int   NITEM = redDot::SandsSendsBand::NITEM;
+    static constexpr int   NTAP  = redDot::SandsSendsBand::NTAP;
+    static constexpr int   NPAR  = redDot::SandsSendsBand::NPAR;
+    static constexpr float BAND_RIGHT_MM = redDot::SandsSendsBand::BAND_RIGHT_MM;
 
-    static int minContentHp() { return redDot::fold::contentMinHp(BAND_RIGHT_MM); }
-    static int defaultHp()    { return redDot::fold::clampHp(40, minContentHp()); }
+    const std::vector<redDot::fold::IFoldBand*>& allBands() const override { return bandList; }
 
-    void onReset() override { panelHp = defaultHp(); }
-    // Every write goes through the clamp — the module's width is ALWAYS an allowed
-    // width (the core's law: anything else is snapped, never trusted).
-    void setPanelHp(int hp) { panelHp = redDot::fold::clampHp(hp, minContentHp()); }
+    // the container's own chrome: the lane labels sit left of the band, the title above it
+    float basePx() const override { return rack::mm2px(16.f); }
 
-    // ── the patch JSON ──
-    // Saved as a real (the patch's number type). MISSING -> the default; garbage
-    // (NaN / inf / huge / off-grid) -> decodeSavedHp's snap — never a crash.
-    json_t* dataToJson() override {
-        json_t* rootJ = json_object();
-        json_object_set_new(rootJ, "panelHp", json_real((double)panelHp));
-        return rootJ;
+    // the spike's default - 40 HP, clamped to whatever the enabled set needs
+    int defaultHp() const override { return redDot::fold::clampHp(40, minContentHp()); }
+
+    void onReset() override {
+        enabledBands.clear();
+        enabledBands.push_back(redDot::SandsSendsBand::kBandId);
+        panelHp = defaultHp();
     }
-    void dataFromJson(json_t* rootJ) override {
-        json_t* j = json_object_get(rootJ, "panelHp");
-        const bool present = (j != nullptr && json_is_number(j));
-        const double value = present ? json_number_value(j) : 0.0;
-        panelHp = redDot::fold::decodeSavedHp(present, value, defaultHp(), minContentHp());
-    }
+
+    json_t* dataToJson() override { return foldStateToJson(); }
+    void dataFromJson(json_t* rootJ) override { foldStateFromJson(rootJ); }
 
     SandsFold() {
-        config(0, 0, 0, 0);   // the de-param law: no params, no ports, no lights
-        panelHp = defaultHp();
+        config(0, 0, 0, 0);   // the de-param law: no params of its own, no lights
+        bandList.push_back(&sends);
+        declareAllPorts();    // the Sends band has none; the call is the contract, not a no-op
+        onReset();
     }
 };
 
-// the model pointer (defined in src/SandsFold.cpp; declared here beside the model,
-// the Monsoon.hpp extern family's convention — plugin.cpp reaches it via Monsoon.hpp)
+// the model pointer (defined in src/SandsFold.cpp; declared here beside the model, the
+// Monsoon.hpp extern family's convention — plugin.cpp reaches it via Monsoon.hpp)
 extern Model* modelSandsFold;
