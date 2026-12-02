@@ -417,6 +417,30 @@ fi
 # only dep/include (the simde-only mount). Skipped by the name filter unless it matches
 # "smoke".
 smoke_fail=0
+# AUTO-DISCOVER the SDK (2026-12-02). This gate is the only thing in the battery that type-checks
+# the Rack-side TUs, and it had been SKIPPING for a whole working session because nobody exported
+# RACK_DIR - while a Rack-SDK sat unpacked two directories away. A gate that reports nothing is the
+# same defect as a lint that is never wired: it is assumed to be working. So look for an SDK before
+# giving up, and make the give-up LOUD (see the else branch).
+# The SDK need not match the host OS. The headers are platform-agnostic, this repo has NO per-OS
+# conditionals in src/ (grep ARCH_WIN/ARCH_LIN/__APPLE__: none), and the gate only syntax-checks -
+# it never links - so a Windows SDK type-checks exactly the code the Linux and macOS CI builds do.
+RACK_SDK_HINT="${RACK_SDK_HINT:-}"   # optional: one more place to look, for an unusual layout
+if [ -z "${RACK_DIR:-}" ] || [ ! -f "${RACK_DIR:-}/include/rack.hpp" ]; then
+  # Candidates are RELATIVE to the repo first, then $HOME, then the system spots. Relative
+  # matters: an SDK unpacked beside the checkout (or beside its parent) is the common layout and
+  # does not depend on $HOME being what you expect - in this sandbox $HOME is /root while the
+  # checkout and the SDK both live under /home/claude.
+  for cand in "$RACK_SDK_HINT" \
+              "$root/../Rack-SDK"       "$root/../rack-sdk/Rack-SDK"       "$root/../racksdk/Rack-SDK" \
+              "$root/../../Rack-SDK"    "$root/../../rack-sdk/Rack-SDK"    "$root/../../racksdk/Rack-SDK" \
+              "$HOME/Rack-SDK"          "$HOME/rack-sdk/Rack-SDK"          "$HOME/racksdk/Rack-SDK" \
+              /opt/Rack-SDK /usr/local/Rack-SDK; do
+    if [ -n "$cand" ] && [ -f "$cand/include/rack.hpp" ]; then
+      RACK_DIR="$(cd "$cand" && pwd)"; export RACK_DIR; break
+    fi
+  done
+fi
 if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
   if [ -n "${RACK_DIR:-}" ] && [ -f "${RACK_DIR}/include/rack.hpp" ]; then
     echo "plugin-TU syntax smoke (RACK_DIR=${RACK_DIR}):"
@@ -453,9 +477,75 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
     if [ $smoke_fail -eq 0 ]; then
       printf "  \033[32m✓\033[0m  %d plugin TUs syntax-clean against the real SDK headers\n" "$smoke_total"
     fi
+
+    # ── LINK-SHAPE SWEEP: the one class of error -fsyntax-only cannot see ──────────────
+    # A method DECLARED and never DEFINED compiles clean and fails at LINK. The syntax gate
+    # above passes it, and with a Windows SDK (libRack.dll.a) a real link is not available
+    # here, so compile the TUs to OBJECTS and ask nm which of OUR symbols nothing defines.
+    # Rack's own symbols live in the host binary and are EXPECTED to be undefined in a plugin
+    # object, so they are filtered by namespace rather than by guesswork.
+    #
+    # Added 2026-12-02 for the fold-container work: an IFoldBand override declared in a band
+    # and never written is invisible to a syntax check, and surfaces as a CI link failure or,
+    # worse, a pure-virtual call at runtime.
+    if [ $smoke_fail -eq 0 ] && command -v nm >/dev/null 2>&1; then
+      objdir="$workdir/obj"; mkdir -p "$objdir"
+      obj_i=0; obj_running=0; obj_bad=0
+      for f in src/*.cpp src/dsp/engines/*.cpp src/dsp/managers/*.cpp src/dsp/gates/*.cpp; do
+        extra=""
+        case "$f" in *PatternEngine.cpp) case "$(uname -m)" in x86_64|i686) extra="-mavx" ;; esac ;; esac
+        ( g++ $SMOKE_STD $SMOKE_ARCH $extra $SMOKE_INCS -c "$f" -o "$objdir/$obj_i.o" \
+            2>"$objdir/$obj_i.err" || printf '%s\n' "$f" > "$objdir/$obj_i.bad" ) &
+        obj_i=$((obj_i+1)); obj_running=$((obj_running+1))
+        if [ "$obj_running" -ge "$jobs" ]; then wait; obj_running=0; fi
+      done
+      wait
+      for ((i=0; i<obj_i; i++)); do
+        if [ -f "$objdir/$i.bad" ]; then
+          printf "  \033[31m✗\033[0m  object compile failed: %s\n" "$(cat "$objdir/$i.bad")"
+          grep -m 2 -E "error:" "$objdir/$i.err" | sed 's/^/       /'
+          obj_bad=1
+        fi
+      done
+      if [ "$obj_bad" -ne 0 ]; then
+        smoke_fail=$((smoke_fail+1))
+      else
+        # DEFINED: every symbol any object provides.  WANTED: every symbol any object needs.
+        #
+        # The want side runs through test/link_shape_filter.sh, which decides what counts as a
+        # symbol of OURS.  That filter lives in its own file with its own fixture test
+        # (test_link_shape_filter) because it has been wrong twice: an allow-list that missed
+        # every global-scope name, then a "U "-only prefix strip that let MinGW's WEAK
+        # undefined refs through while a "vtable" deny dropped undefined virtual overrides.
+        # Read the reasons at the top of that script before changing it.
+        #
+        # A vtable the filter keeps comes out as the bare class name, which is what an
+        # undefined virtual override looks like.  So the defined side gets its decorators
+        # stripped too, or every class with a vtable would read as missing.
+        nm -C --defined-only "$objdir"/*.o 2>/dev/null | sed 's/^[^ ]* [A-Za-z] //' | sort -u > "$objdir/defined.txt"
+        sed -E 's/^(vtable|typeinfo name|typeinfo|VTT|guard variable) for //
+                s/^(non-virtual thunk|virtual thunk|covariant return thunk) to //' \
+            "$objdir/defined.txt" > "$objdir/defined.bare"
+        sort -u "$objdir/defined.txt" "$objdir/defined.bare" > "$objdir/defined.all"
+        nm -C -u "$objdir"/*.o 2>/dev/null \
+          | bash "$here/link_shape_filter.sh" > "$objdir/ours.txt"
+        missing="$(comm -23 "$objdir/ours.txt" "$objdir/defined.all" 2>/dev/null | head -12)"
+        if [ -n "$missing" ]; then
+          printf "  \033[31m✗\033[0m  declared but never DEFINED (this is what fails the CI link):\n"
+          printf '%s\n' "$missing" | sed 's/^/       /'
+          smoke_fail=$((smoke_fail+1))
+        else
+          printf "  \033[32m✓\033[0m  link-shape sweep: every symbol our %d TUs need is defined by one of them\n" "$obj_i"
+        fi
+      fi
+    fi
     echo "-----"
   elif [ -z "$filter" ]; then
-    printf "  \033[33m?\033[0m  plugin-TU syntax smoke SKIPPED (no real SDK at RACK_DIR — point RACK_DIR at a Rack-SDK carrying include/rack.hpp to enable)\n"
+    printf "  \033[33m!!\033[0m  \033[33mplugin-TU compile gate DID NOT RUN\033[0m — no Rack SDK found.\n"
+    printf "      Nothing here type-checks the Rack-side TUs without it: widgets, managers and\n"
+    printf "      Monsoon.cpp are invisible to the rack-free battery, so an error there reaches CI.\n"
+    printf "      Looked in RACK_DIR, ~/rack-sdk, ~/racksdk, ~/Rack-SDK, ../Rack-SDK, /opt, /usr/local.\n"
+    printf "      Any OS\x27s SDK will do — the gate syntax-checks and never links.\n"
     echo "-----"
   fi
 fi
@@ -466,6 +556,19 @@ fi
 # exempt classes; the 137-entry baseline is the pre-gate residue outside the audit's
 # named P-A/P-B/P-C scope). ARRAY_GUARD_STRICT=0 = local debug hatch (repo precedent).
 # Skipped by the name filter unless it matches "array".
+# The link-shape filter's own fixture test.  No python, no SDK, no object files, so it runs
+# everywhere the suite runs — including the Windows runner, which is where the weak-symbol
+# bug it pins was the only one to show up.
+# Skipped by the name filter unless it matches "link".
+linkfilter_fail=0
+if [ -z "$filter" ] || [[ "link_shape_filter" == *"$filter"* ]]; then
+  echo "link-shape filter:"
+  if ! bash "$here/test_link_shape_filter.sh"; then
+    linkfilter_fail=1
+  fi
+  echo "-----"
+fi
+
 # CA6 chokepoint: only SandsProbView composes a probability in the module layer, so a
 # strip and its OUT jack cannot report different numbers for one cell.
 # Skipped by the name filter unless it matches "prob".
@@ -524,12 +627,18 @@ if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ]; then
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
   [ $probview_fail -ne 0 ] && echo "FAILED: prob-view chokepoint"
   [ $smoke_fail -ne 0 ] && echo "FAILED: plugin-TU syntax smoke"
+  [ $linkfilter_fail -ne 0 ] && echo "FAILED: link-shape filter"
+  # These three were in the exit condition above with no line here, so a failing
+  # store-axis, probmod or de-param lint failed the suite WITHOUT NAMING ITSELF.
+  [ $storeaxis_fail -ne 0 ] && echo "FAILED: store-axis width lint"
+  [ $probmod_fail -ne 0 ] && echo "FAILED: probmod vocabulary lint"
+  [ $deparam_fail -ne 0 ] && echo "FAILED: de-param store law"
   exit 1
 fi
 echo "all green"
