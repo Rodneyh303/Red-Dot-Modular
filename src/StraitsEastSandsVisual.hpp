@@ -202,10 +202,23 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // Unified lane order (MEL=0 OCT=1 QMIX=2 REST=3 ACC=4 VAR=5 LEG=6) — matches the
         // panel rows, the resolver writes and the labels. (Was REST-first from the OLD
         // spread order, so every id's NAME was crossed with the data it carries.)
-        PROB_OUT_START = 0, PROB_OUT_MEL, PROB_OUT_OCT, PROB_OUT_QMIX, PROB_OUT_REST,
+        // PROB_OUT_START used to be a separate enumerator ahead of MEL, which made
+        // MEL 1 and LEG 7 while every consumer indexes PROB_OUT_START + lane for
+        // lane < POLY_LANES, i.e. 0..6. So the names were one off the convention the
+        // code actually used: outputs[PROB_OUT_MEL] was the OCT jack. Nothing read
+        // them yet, so nothing sounded wrong; it was a trap, not a fault. START is
+        // an alias for MEL now, and the count comes from POLY_LANES.
+        PROB_OUT_MEL = 0, PROB_OUT_OCT, PROB_OUT_QMIX, PROB_OUT_REST,
         PROB_OUT_ACCENT, PROB_OUT_VAR, PROB_OUT_LEG,
-        NUM_OUTPUTS
+        PROB_OUT_START = PROB_OUT_MEL,
+        NUM_OUTPUTS = dotModular::SandsGrid::POLY_LANES
     };
+
+    // The named lanes and the looped count are two spellings of one question. Pin
+    // them to each other: LEG must be the last jack the loop reaches.
+    static_assert(PROB_OUT_LEG == NUM_OUTPUTS - 1,
+                  "the named prob-out lanes no longer span exactly POLY_LANES jacks");
+    static_assert(PROB_OUT_START == 0, "the bind loop starts at 0");
 }
 
 struct StraitsEastSandsVisual : Module {
