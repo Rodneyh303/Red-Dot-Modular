@@ -71,10 +71,26 @@ namespace StraitsIds {
         // (those were never on this module's config) and not the StoreKnobs
         // (which touch no Rack registry). If the base's global jacks ever go too
         // (pure Causeway), these slots die with them.
+        // The count is DERIVED, not spelled. StraitsBase's bind loop walks
+        // `l < LEVELS` x `d < DECS` and writes SG_MOD_0 + l*DECS + d, so the
+        // block must be exactly LEVELS*DECS wide. It used to read `+ 8 - 1`
+        // with "8 = LEVELS(2) x DECS(4)" in a comment: right arithmetic, but
+        // the comment is not checked. Raise DECS for a fifth decision and the
+        // loop would bind past NUM_INPUTS into whatever follows, while this
+        // line went on saying 8. Same shape as the laneDir stride (CA8) and
+        // the depth ceiling (CA12): one question, two places answering it.
         SG_MOD_0,
-        SG_NUM_MOD_INPUTS = SG_MOD_0 + 8 - 1,   // 8 = SubgateKnobs LEVELS(2) x DECS(4)
+        SG_NUM_MOD_INPUTS = SG_MOD_0
+                          + dotModular::SubgateKnobs::LEVELS * dotModular::SubgateKnobs::DECS
+                          - 1,
         NUM_INPUTS = SG_NUM_MOD_INPUTS + 1
     };
+
+    // No width assert here on purpose. An earlier draft asserted
+    // SG_MOD_0 + (LEVELS-1)*DECS + (DECS-1) == SG_NUM_MOD_INPUTS, which expands to
+    // SG_MOD_0 + LEVELS*DECS - 1 on both sides: it can never fail. The derivation
+    // above is what fixes this, and SubgateKnobs pins the index itself
+    // (level-major, bijective onto its cells), which is the part that could drift.
 }
 
 struct MonsoonStraitsExpander : Module {

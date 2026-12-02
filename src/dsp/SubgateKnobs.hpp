@@ -54,6 +54,8 @@
 #include <jansson.h>
 
 #include <algorithm>
+#include <array>     // lvlDecCoversGrid's seen set (P-B form — the array-guard's rule)
+#include <cstddef>   // std::size_t
 #include <cstdint>   // uint32_t — the publishSeq heartbeats
 #include <cstring>
 
@@ -75,12 +77,58 @@ namespace SubgateKnobs {
     static constexpr int VOICES           = 16;   // storage slots (0 = V1 — the mono subgate row: V1's own ratchet/ghost articulation thresholds, authored by the subpanel's mono knob; 1..15 = poly voices 2..16)
     static constexpr float kDefaultThreshold = 0.5f;
 
-    inline int lvlDec(int level, int dec)          { return level * DECS + dec; }
-    inline int voiceCell(int v, int level, int dec) { return (v * LEVELS + level) * DECS + dec; }
+    // THE (level, dec) index. constexpr so switch labels and static_asserts can use
+    // it — before that it was inline int, so every consumer that needed a constant
+    // wrote `level * DECS + dec` out by hand instead, and seven of them did.
+    inline constexpr int lvlDec(int level, int dec)          { return level * DECS + dec; }
+    inline constexpr int voiceCell(int v, int level, int dec) { return (v * LEVELS + level) * DECS + dec; }
+
+    static constexpr int kLvlDecCells = LEVELS * DECS;
+
+    // Sorts after every real cell. Was spelled `99 * SKns::DECS` at two call sites,
+    // which reads as a cell at level 99 rather than as "last".
+    static constexpr int kLvlDecSortsLast = kLvlDecCells;
+
+    // lvlDec is LEVEL-MAJOR: consecutive decisions are consecutive indices. The
+    // StraitsIds::SG_MOD block depends on exactly this — it reserves one contiguous
+    // run of LEVELS*DECS ports and the bind loop walks d innermost. Transpose the
+    // index to `level + dec * LEVELS` and it is still a bijection, so a coverage
+    // check alone would pass it while every jack silently moved.
+    static_assert(lvlDec(0, 1) == lvlDec(0, 0) + 1,
+                  "lvlDec must be level-major: consecutive decisions are consecutive indices");
+    static_assert(lvlDec(0, 0) == 0, "lvlDec must start at 0");
+
+    // Every (level, dec) lands in range, nothing collides, nothing is left over.
+    inline constexpr bool lvlDecCoversGrid() {
+        std::array<bool, (std::size_t)kLvlDecCells> seen{};
+        for (int l = 0; l < LEVELS; ++l)
+            for (int d = 0; d < DECS; ++d) {
+                const int i = lvlDec(l, d);
+                if (i < 0 || i >= kLvlDecCells) return false;   // out of the reserved run
+                if (seen[i]) return false;                      // two cells, one jack
+                seen[i] = true;
+            }
+        for (int i = 0; i < kLvlDecCells; ++i)
+            if (!seen[i]) return false;                         // a jack no cell reaches
+        return true;
+    }
+    static_assert(lvlDecCoversGrid(), "lvlDec does not map the LEVELS x DECS grid onto its cells");
 
     // UI captions (the expander's jack tooltips + strip lettering — one authority).
     inline constexpr const char* LEVEL_CAPTIONS[LEVELS] = { "RATCHET", "GHOST" };
     inline constexpr const char* DEC_CAPTIONS[DECS]     = { "REST", "LEG", "ADV", "ACC" };
+
+    // The decision constants and the captions are two spellings of one ordering.
+    // Reorder one without the other and the subgate panel wheel hands out the wrong
+    // model: DEC_CAPTIONS[ADVANCE] would stop saying ADV.
+    static_assert(DEC_CAPTIONS[REST][0]    == 'R', "DEC_CAPTIONS no longer matches REST");
+    static_assert(DEC_CAPTIONS[LEGATO][0]  == 'L', "DEC_CAPTIONS no longer matches LEGATO");
+    static_assert(DEC_CAPTIONS[ADVANCE][0] == 'A' && DEC_CAPTIONS[ADVANCE][1] == 'D',
+                  "DEC_CAPTIONS no longer matches ADVANCE");
+    static_assert(DEC_CAPTIONS[ACCENT][0]  == 'A' && DEC_CAPTIONS[ACCENT][1] == 'C',
+                  "DEC_CAPTIONS no longer matches ACCENT");
+    static_assert(LEVEL_CAPTIONS[RATCHET][0] == 'R', "LEVEL_CAPTIONS no longer matches RATCHET");
+    static_assert(LEVEL_CAPTIONS[GHOST][0]   == 'G', "LEVEL_CAPTIONS no longer matches GHOST");
 
     // ── the bank (POD, Monsoon::EditorState member — the authored stores) ─────
     // Writer split (the house law): the authored cells (globalTh / followMain /

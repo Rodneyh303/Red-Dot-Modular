@@ -89,7 +89,7 @@ struct StraitsBaseModule : MonsoonStraitsExpander {
     StraitsBaseModule() {
         for (int l = 0; l < SKns::LEVELS; ++l)
             for (int d = 0; d < SKns::DECS; ++d)
-                configInput(StraitsIds::SG_MOD_0 + l * SKns::DECS + d,
+                configInput(StraitsIds::SG_MOD_0 + SKns::lvlDec(l, d),
                     std::string(SKns::LEVEL_CAPTIONS[l]) + " " + SKns::DEC_CAPTIONS[d]
                     + " mod (±10V → ±1 threshold)");
     }
@@ -106,7 +106,7 @@ struct StraitsBaseModule : MonsoonStraitsExpander {
         if (!m) return;   // isolated: heartbeat freezes → the watchdog drops what we last published
         for (int l = 0; l < SKns::LEVELS; ++l)
             for (int d = 0; d < SKns::DECS; ++d) {
-                const int id = SG_MOD_0 + l * SKns::DECS + d;
+                const int id = SG_MOD_0 + SKns::lvlDec(l, d);
                 const float delta = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
                 if (std::fabs(delta - lastGlob_[l][d]) > 1e-6f) {
                     m->setSubgateGlobalDelta(l, d, delta);
@@ -296,7 +296,7 @@ struct StraitsBaseWidget : ModuleWidget,
                         [l, d](Monsoon& m) { return m.getSubgateGlobal(l, d); },
                         [l, d](Monsoon& m, float x) { m.setSubgateGlobal(l, d, x); });
                     bindInput<PJ301MPort>("mod_sbg_" + std::to_string(l) + "_" + std::to_string(d),
-                                          StraitsIds::SG_MOD_0 + l * SKns::DECS + d);
+                                          StraitsIds::SG_MOD_0 + SKns::lvlDec(l, d));
                 }
         }
 
@@ -505,15 +505,15 @@ struct StraitsBaseWidget : ModuleWidget,
     // ── SUBGATE MERGE: the subgate-panel wheel (the retired StraitsSubgateBase's,
     // family-parameterised to the merged base — the StraitsLane law) ────────────
     static Model* subgatePanelModel(int level, int dec) {
-        switch (level * SKns::DECS + dec) {
-            case SKns::RATCHET * SKns::DECS + 0: return modelStraitsSubgatePanelRatchetRest;
-            case SKns::RATCHET * SKns::DECS + 1: return modelStraitsSubgatePanelRatchetLegato;
-            case SKns::RATCHET * SKns::DECS + 2: return modelStraitsSubgatePanelRatchetAdvance;
-            case SKns::RATCHET * SKns::DECS + 3: return modelStraitsSubgatePanelRatchetAccent;
-            case SKns::GHOST   * SKns::DECS + 0: return modelStraitsSubgatePanelGhostRest;
-            case SKns::GHOST   * SKns::DECS + 1: return modelStraitsSubgatePanelGhostLegato;
-            case SKns::GHOST   * SKns::DECS + 2: return modelStraitsSubgatePanelGhostAdvance;
-            case SKns::GHOST   * SKns::DECS + 3: return modelStraitsSubgatePanelGhostAccent;
+        switch (SKns::lvlDec(level, dec)) {
+            case SKns::lvlDec(SKns::RATCHET, SKns::REST): return modelStraitsSubgatePanelRatchetRest;
+            case SKns::lvlDec(SKns::RATCHET, SKns::LEGATO): return modelStraitsSubgatePanelRatchetLegato;
+            case SKns::lvlDec(SKns::RATCHET, SKns::ADVANCE): return modelStraitsSubgatePanelRatchetAdvance;
+            case SKns::lvlDec(SKns::RATCHET, SKns::ACCENT): return modelStraitsSubgatePanelRatchetAccent;
+            case SKns::lvlDec(SKns::GHOST, SKns::REST): return modelStraitsSubgatePanelGhostRest;
+            case SKns::lvlDec(SKns::GHOST, SKns::LEGATO): return modelStraitsSubgatePanelGhostLegato;
+            case SKns::lvlDec(SKns::GHOST, SKns::ADVANCE): return modelStraitsSubgatePanelGhostAdvance;
+            case SKns::lvlDec(SKns::GHOST, SKns::ACCENT): return modelStraitsSubgatePanelGhostAccent;
         }
         return nullptr;
     }
@@ -892,8 +892,8 @@ struct StraitsBaseWidget : ModuleWidget,
             [&](int64_t a, int64_t b) {
                 auto* ma = dynamic_cast<StraitsSubgatePanelModule*>(APP->engine->getModule(a));
                 auto* mb = dynamic_cast<StraitsSubgatePanelModule*>(APP->engine->getModule(b));
-                int oa = ma ? ma->level * SKns::DECS + ma->dec : 99 * SKns::DECS;
-                int ob = mb ? mb->level * SKns::DECS + mb->dec : 99 * SKns::DECS;
+                int oa = ma ? SKns::lvlDec(ma->level, ma->dec) : SKns::kLvlDecSortsLast;
+                int ob = mb ? SKns::lvlDec(mb->level, mb->dec) : SKns::kLvlDecSortsLast;
                 return oa < ob;
             });
         float expectedX = box.getTopRight().x;
@@ -964,7 +964,7 @@ struct StraitsBaseWidget : ModuleWidget,
             });
         std::sort(panels.begin(), panels.end(),
             [](const StraitsSubgatePanelModule* a, const StraitsSubgatePanelModule* b) {
-                return a->level * SKns::DECS + a->dec < b->level * SKns::DECS + b->dec;
+                return SKns::lvlDec(a->level, a->dec) < SKns::lvlDec(b->level, b->dec);
             });
         rack::Module* prev = module;   // lane[0]'s left neighbour must be the base (us)
         for (StraitsLaneExpander* lane : lanes) {
