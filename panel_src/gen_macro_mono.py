@@ -50,7 +50,8 @@ def gen_macro(dark, W_MM=259.08):  # 51HP exactly (51 x 5.08mm = 765px) — the 
     # Stage 3: lanes start below the voice-range strip — every row shifts down by RANGE_MM.
     def rowY(r): return ED_Y+RANGE_MM+(r+0.5)*ED_LANE_H
     ctrlY = rowY   # alias: a few sites below use ctrlY (as gen_mono does); same lane-centre.
-    # 4 CV jacks + 4 attens + spread base — columns match SandsMonoVisual, ED_X=88
+# 4 CV jacks + 4 attens + spread base — columns match SandsMonoVisual, whose grid began
+    # at the OLD ED_X=88 slot (CC_PROMPT_04 moved ED_X to 97; 88 is WLEVEL_X now)
     JACK_X=[6.,15.,24.,33.]            # LEN/OFF/ROT/SPR-cv
     ATTEN_X=[43.,52.,61.,70.]          # LEN/OFF/ROT/SPR depth
     SPREAD_X=80.                       # per-lane spread base trimpot
