@@ -17,7 +17,9 @@
 #include "ui/Controls.hpp"
 #include <algorithm>   // std::sort
 #include <atomic>      // std::atomic — the resnap fast-path flags cross engine → UI threads
-#include <cmath>       // std::fabs — the subgate global-delta publish
+#include <array>       // the per-voice publish change-gate
+#include <cmath>       // std::fabs — the subgate delta publish gates
+#include "dsp/SubgateModRouteCore.hpp"   // mono -> global row, poly -> channel == voice
 #include "StraitsLaneExpander.hpp"
 #include "StraitsSubgatePanel.hpp"  // SUBGATE MERGE: the subgate panel module + ids (the base module is retired)
 #include "StraitsQmixOctPanel.hpp"  // QMIX_OCTAVE Stage 3: the qmix-octave per-voice panel + ids
@@ -73,6 +75,11 @@ struct StraitsBaseModule : MonsoonStraitsExpander {
     std::vector<std::string> pendingQmixOct_;    // panel slugs to spawn on the widget's first step (restore)
     std::vector<int64_t> orderedQmixOctIds_;     // owned qmix-oct panel IDs, in dock order
     float lastGlob_[SKns::LEVELS][SKns::DECS] = {};   // change-gated publishing; audio thread only
+    // The per-voice gate. 128 cells, but they are only COMPARED each block; a write
+    // happens when a channel's voltage actually moves, same as the global row. Without
+    // a gate this would push 128 stores per block to publish nothing.
+    std::array<std::array<std::array<float, SKns::DECS>, SKns::LEVELS>,
+               SKns::VOICES> lastOwn_{};
     // RESNAP FAST PATH (CC_PROMPT_STRAITS_RESNAP_HARDENING): set by onExpanderChange —
     // Rack's own adjacency-change signal (the head-adjacent insertion event no drag-end
     // covers). Only marks DIRTY; the exact chainIntact() evaluation runs UI-side in the
@@ -104,16 +111,47 @@ struct StraitsBaseModule : MonsoonStraitsExpander {
         MonsoonStraitsExpander::process(args);
         Monsoon* m = redDot::lookupMonsoon(this);
         if (!m) return;   // isolated: heartbeat freezes → the watchdog drops what we last published
+        // Each of the 8 jacks is read TWO WAYS (SubgateModRouteCore): a 1-channel
+        // cable drives the GLOBAL row exactly as before, a poly cable drives channel
+        // == voice into the PER-VOICE plane. That plane (ownDelta) was already built,
+        // resolved by subgateDisplayThreshold and watchdogged, but setSubgateOwnDelta
+        // had ZERO callers — the per-voice subgate knobs live on spawned panels, and a
+        // spawned panel owns no ports, so nothing could feed it. These jacks already
+        // existed; only the reading was mono.
+        //
+        // Publishing BOTH planes every block, not just the live one, is deliberate:
+        // subgateDisplayThreshold ADDS globalDelta + ownDelta, so a stale cell in the
+        // plane the cable is no longer driving would latch modulation the player
+        // removed. The core guarantees the two are never both live (pinned by S6 of
+        // test_subgate_mod_route), so this never doubles.
+        namespace SM = dotModular::subgateMod;
         for (int l = 0; l < SKns::LEVELS; ++l)
             for (int d = 0; d < SKns::DECS; ++d) {
                 const int id = SG_MOD_0 + SKns::lvlDec(l, d);
-                const float delta = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
-                if (std::fabs(delta - lastGlob_[l][d]) > 1e-6f) {
-                    m->setSubgateGlobalDelta(l, d, delta);
-                    lastGlob_[l][d] = delta;
+                auto& in = inputs[id];
+                const SM::Route r =
+                    SM::routeSubgateMod(in.isConnected(), in.getChannels(), in.voltages);
+
+                if (std::fabs(r.global - lastGlob_[l][d]) > 1e-6f) {
+                    m->setSubgateGlobalDelta(l, d, r.global);
+                    lastGlob_[l][d] = r.global;
+                }
+                for (int v = 0; v < SKns::VOICES; ++v) {
+                    const float own = r.own[(std::size_t)v];
+                    if (std::fabs(own - lastOwn_[(std::size_t)v][(std::size_t)l][(std::size_t)d]) > 1e-6f) {
+                        m->setSubgateOwnDelta(v, l, d, own);
+                        lastOwn_[(std::size_t)v][(std::size_t)l][(std::size_t)d] = own;
+                    }
                 }
             }
+        // BOTH heartbeats. This module is now the publisher for both subgate planes.
+        // Only [0] was bumped before, and NOTHING anywhere bumped [1] — so the moment
+        // ownDelta carried a value, Monsoon's watchdog would have seen a frozen
+        // per-voice heartbeat with deltas live and cleared the plane within 0.5s.
+        // Found by reading the watchdog rather than by the modulation mysteriously
+        // dying twice a second.
         ++m->editor.subgate.publishSeq[0];
+        ++m->editor.subgate.publishSeq[1];
     }
 
     json_t* dataToJson() override {
