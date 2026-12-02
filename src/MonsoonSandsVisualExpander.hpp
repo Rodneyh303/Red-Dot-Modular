@@ -77,8 +77,10 @@ namespace SandsMonoVisualIds {
         // Per-lane probability CV out (editor lane order MEL/OCT/REST/ACC/QMIX/VAR/LEG):
         // the final post-everything (A/B mix + spread + LOR) probability the playhead
         // goes over at the current step for that lane. S&H or continuous (menu).
-        PROB_OUT_START = 0,                 // 0 .. 6 (7 mono lanes)
-        NUM_OUTPUTS = PROB_OUT_START + 7
+        PROB_OUT_START = 0,                 // 0 .. MONO_LANES-1, one per mono lane
+        // Was `+ 7`. The count the loop walks is MONO_LANES, so spell that: the
+        // literal was right only because MONO_LANES happens to be 7.
+        NUM_OUTPUTS = PROB_OUT_START + dotModular::SandsGrid::MONO_LANES
     };
 
     // ── Helpers ───────────────────────────────────────────────────────────

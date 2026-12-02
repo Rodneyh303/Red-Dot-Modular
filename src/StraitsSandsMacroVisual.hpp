@@ -167,10 +167,18 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // Unified lane order (MEL=0 OCT=1 QMIX=2 REST=3 ACC=4 VAR=5 LEG=6) — matches the
         // panel rows, the resolver writes and the labels. (Was REST-first from the OLD
         // spread order, so every id's NAME was crossed with the data it carries.)
-        PROB_OUT_START = 0, PROB_OUT_MEL, PROB_OUT_OCT, PROB_OUT_QMIX, PROB_OUT_REST,
+        // Same off-by-one as East's (fixed with it): START ahead of MEL made MEL 1
+        // and LEG 7, while every consumer indexes PROB_OUT_START + lane over
+        // lane < POLY_LANES. START is an alias for MEL now.
+        PROB_OUT_MEL = 0, PROB_OUT_OCT, PROB_OUT_QMIX, PROB_OUT_REST,
         PROB_OUT_ACC, PROB_OUT_VAR, PROB_OUT_LEG,   // SANDS CONSOLIDATION Step 1
-        NUM_OUTPUTS
+        PROB_OUT_START = PROB_OUT_MEL,
+        NUM_OUTPUTS = dotModular::SandsGrid::POLY_LANES
     };
+
+    static_assert(PROB_OUT_LEG == NUM_OUTPUTS - 1,
+                  "the named prob-out lanes no longer span exactly POLY_LANES jacks");
+    static_assert(PROB_OUT_START == 0, "the bind loop starts at 0");
 
     // ── Row mapping (same as East/West) ───────────────────────────────────
     // Row r: lane=r/2, sub=r%2
