@@ -44,6 +44,15 @@ struct IFoldBand {
     virtual const char* title()           const = 0;   // the titled band's caption
     virtual float       contentExtentPx() const = 0;   // feeds FoldBandSetCore::widthHpForBands
     virtual bool        isJackPanel()     const { return false; }   // edge-pin + removal guard
+    // Does this band absorb slack when the module is wider than its minimum? Default NO:
+    // a knob or jack band has fixed stations, so stretching it only leaves dead space at
+    // its right edge. A VIEWPORT band says yes — extra width there shows another subpanel.
+    //
+    // Without this, layoutBands' "no flexible band -> the LAST one absorbs" fallback handed
+    // the slack to whichever band sorts last, and in an edge-pinned group that is always a
+    // right-edge jack panel. Measured on a Sands-shaped set: 20 HP of extra width went to a
+    // 6 HP jack panel while the viewport beside it stayed fixed.
+    virtual bool        flexible()        const { return false; }
     virtual BandEdge    edge()            const { return BandEdge::Interior; }
     virtual int         rank()            const { return 0; }       // order within an edge class
 
@@ -104,6 +113,7 @@ struct ContainerModule : rack::engine::Module {
             fb.edge        = b->edge();
             fb.rank        = b->rank();
             fb.isJackPanel = b->isJackPanel();
+            fb.flexible    = b->flexible();
             out.push_back(fb);
         }
         return out;

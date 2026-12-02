@@ -208,6 +208,43 @@ int main() {
         CHECK(!placementsConsistent(off, 20.f, b), "a run that ignores basePx is rejected");
     }
 
+    // ── S9: slack goes to the FLEXIBLE band, not whichever sorts last ────────
+    // A group with edge-pinned jack panels around a viewport: the last band in layout
+    // order is ALWAYS a right-edge jack panel, and layoutBands' "no flexible band -> the
+    // LAST one absorbs" fallback handed it every spare pixel. Measured on a Sands-shaped
+    // set, 20 HP of extra width went to a 6 HP jack panel — its jacks at the left edge
+    // with dead space after them — while the viewport beside it stayed fixed.
+    {
+        FoldBand left  = mk(1, 90.f,   BandEdge::Left,  0, true);
+        FoldBand vp    = mk(2, 600.f,  BandEdge::Interior);
+        FoldBand right = mk(3, 90.f,   BandEdge::Right, 0, true);
+        vp.flexible = true;                       // only the viewport stretches
+        const std::vector<FoldBand> b = { left, vp, right };
+
+        const float base = 30.f, mins = 90.f + 600.f + 90.f;
+        const std::vector<BandPlacement> tight = placeBands(base + mins, base, b);
+        const std::vector<BandPlacement> wide  = placeBands(base + mins + 300.f, base, b);
+        CHECK(tight.size() == 3 && wide.size() == 3, "three bands either way");
+
+        auto widthOf = [](const std::vector<BandPlacement>& p, int id) {
+            for (const BandPlacement& q : p) if (q.id == id) return q.x1Px - q.x0Px;
+            return -1.f;
+        };
+        CHECK(std::fabs(widthOf(wide, 1) - 90.f) < 0.01f, "the left jack panel keeps its width");
+        CHECK(std::fabs(widthOf(wide, 3) - 90.f) < 0.01f, "the right jack panel keeps its width");
+        CHECK(std::fabs(widthOf(wide, 2) - 900.f) < 0.01f,
+              "the VIEWPORT absorbs all 300px of slack");
+        CHECK(placementsConsistent(wide, base, b), "and the stretched run still tiles");
+        CHECK(std::fabs(wide.back().x1Px - (base + mins + 300.f)) < 1.f,
+              "the run still reaches the panel's right edge");
+
+        // With nothing flexible the fallback still applies — documented, not accidental.
+        std::vector<FoldBand> none = { left, mk(2, 600.f, BandEdge::Interior), right };
+        const std::vector<BandPlacement> fb = placeBands(base + mins + 300.f, base, none);
+        CHECK(widthOf(fb, 3) > 90.f,
+              "with NO flexible band the last one absorbs, which is why a viewport must claim it");
+    }
+
     if (g_fail == 0) { std::printf("ALL PASS (%d checks)\n", g_pass); return 0; }
     std::printf("%d FAILURE(S) of %d checks\n", g_fail, g_fail + g_pass);
     return 1;
