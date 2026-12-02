@@ -20,11 +20,22 @@ ARE the durable memory; the chat is just the reasoning that produced them.
   store's width, stride or meaning changes, change it cleanly and let old patches load with
   defaults. Don't write migration paths, legacy index helpers or version branches, and don't
   keep a worse layout because a patch on disk uses it.
-- Branch discipline: `master` is the live branch and the target for all PRs (the old
+- Branch discipline: `master` is the live branch and the DEFAULT target (the old
   `lane-expander-refactor` is fully merged and STALE — do not base work on it). Cut
   feature/fix branches off `master` and open PRs INTO it. Never push straight to master.
   Transport/position work often STACKS (netsteps arc, phase-sync arc): check open PRs'
   base branches before cutting a new one.
+- THE ONE EXCEPTION, Rodney 2026-12-02: the fold/panel arc lands on
+  `feat/fold-panel-arc`, not master. That means the container and band work
+  (`ui/FoldContainer.hpp`, `ui/FoldPortPlanCore.hpp`, `FoldBandSetCore`, the per-group
+  union port enum) and the panel rebuilds that follow — branch off the arc and PR into
+  it, so the whole arc merges to master as one reviewable change rather than arriving
+  panel by panel.
+  Everything else still goes straight to master, INCLUDING work that touches `src/`:
+  engine and id fixes, port-count or jack-layout corrections, test gates and lints, and
+  docs. A fix should not wait behind the arc.
+  Keep the arc current — merge `master` into `feat/fold-panel-arc` as fixes land, rather
+  than letting it drift and resolving it all at the end.
 
 ## HOW TO WRITE (chat, commit messages, PR bodies, code comments)
 Plain, direct language. No AI clichés, buzzwords or pseudo-profound metaphors.
