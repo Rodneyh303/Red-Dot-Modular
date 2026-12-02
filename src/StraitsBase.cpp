@@ -17,7 +17,9 @@
 #include "ui/Controls.hpp"
 #include <algorithm>   // std::sort
 #include <atomic>      // std::atomic — the resnap fast-path flags cross engine → UI threads
-#include <cmath>       // std::fabs — the subgate global-delta publish
+#include <array>       // the per-voice publish change-gate
+#include <cmath>       // std::fabs — the subgate delta publish gates
+#include "dsp/SubgateModRouteCore.hpp"   // mono -> global row, poly -> channel == voice
 #include "StraitsLaneExpander.hpp"
 #include "StraitsSubgatePanel.hpp"  // SUBGATE MERGE: the subgate panel module + ids (the base module is retired)
 #include "StraitsQmixOctPanel.hpp"  // QMIX_OCTAVE Stage 3: the qmix-octave per-voice panel + ids
@@ -73,6 +75,11 @@ struct StraitsBaseModule : MonsoonStraitsExpander {
     std::vector<std::string> pendingQmixOct_;    // panel slugs to spawn on the widget's first step (restore)
     std::vector<int64_t> orderedQmixOctIds_;     // owned qmix-oct panel IDs, in dock order
     float lastGlob_[SKns::LEVELS][SKns::DECS] = {};   // change-gated publishing; audio thread only
+    // The per-voice gate. 128 cells, but they are only COMPARED each block; a write
+    // happens when a channel's voltage actually moves, same as the global row. Without
+    // a gate this would push 128 stores per block to publish nothing.
+    std::array<std::array<std::array<float, SKns::DECS>, SKns::LEVELS>,
+               SKns::VOICES> lastOwn_{};
     // RESNAP FAST PATH (CC_PROMPT_STRAITS_RESNAP_HARDENING): set by onExpanderChange —
     // Rack's own adjacency-change signal (the head-adjacent insertion event no drag-end
     // covers). Only marks DIRTY; the exact chainIntact() evaluation runs UI-side in the
@@ -89,7 +96,7 @@ struct StraitsBaseModule : MonsoonStraitsExpander {
     StraitsBaseModule() {
         for (int l = 0; l < SKns::LEVELS; ++l)
             for (int d = 0; d < SKns::DECS; ++d)
-                configInput(StraitsIds::SG_MOD_0 + l * SKns::DECS + d,
+                configInput(StraitsIds::SG_MOD_0 + SKns::lvlDec(l, d),
                     std::string(SKns::LEVEL_CAPTIONS[l]) + " " + SKns::DEC_CAPTIONS[d]
                     + " mod (±10V → ±1 threshold)");
     }
@@ -104,16 +111,47 @@ struct StraitsBaseModule : MonsoonStraitsExpander {
         MonsoonStraitsExpander::process(args);
         Monsoon* m = redDot::lookupMonsoon(this);
         if (!m) return;   // isolated: heartbeat freezes → the watchdog drops what we last published
+        // Each of the 8 jacks is read TWO WAYS (SubgateModRouteCore): a 1-channel
+        // cable drives the GLOBAL row exactly as before, a poly cable drives channel
+        // == voice into the PER-VOICE plane. That plane (ownDelta) was already built,
+        // resolved by subgateDisplayThreshold and watchdogged, but setSubgateOwnDelta
+        // had ZERO callers — the per-voice subgate knobs live on spawned panels, and a
+        // spawned panel owns no ports, so nothing could feed it. These jacks already
+        // existed; only the reading was mono.
+        //
+        // Publishing BOTH planes every block, not just the live one, is deliberate:
+        // subgateDisplayThreshold ADDS globalDelta + ownDelta, so a stale cell in the
+        // plane the cable is no longer driving would latch modulation the player
+        // removed. The core guarantees the two are never both live (pinned by S6 of
+        // test_subgate_mod_route), so this never doubles.
+        namespace SM = dotModular::subgateMod;
         for (int l = 0; l < SKns::LEVELS; ++l)
             for (int d = 0; d < SKns::DECS; ++d) {
-                const int id = SG_MOD_0 + l * SKns::DECS + d;
-                const float delta = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
-                if (std::fabs(delta - lastGlob_[l][d]) > 1e-6f) {
-                    m->setSubgateGlobalDelta(l, d, delta);
-                    lastGlob_[l][d] = delta;
+                const int id = SG_MOD_0 + SKns::lvlDec(l, d);
+                auto& in = inputs[id];
+                const SM::Route r =
+                    SM::routeSubgateMod(in.isConnected(), in.getChannels(), in.voltages);
+
+                if (std::fabs(r.global - lastGlob_[l][d]) > 1e-6f) {
+                    m->setSubgateGlobalDelta(l, d, r.global);
+                    lastGlob_[l][d] = r.global;
+                }
+                for (int v = 0; v < SKns::VOICES; ++v) {
+                    const float own = r.own[(std::size_t)v];
+                    if (std::fabs(own - lastOwn_[(std::size_t)v][(std::size_t)l][(std::size_t)d]) > 1e-6f) {
+                        m->setSubgateOwnDelta(v, l, d, own);
+                        lastOwn_[(std::size_t)v][(std::size_t)l][(std::size_t)d] = own;
+                    }
                 }
             }
+        // BOTH heartbeats. This module is now the publisher for both subgate planes.
+        // Only [0] was bumped before, and NOTHING anywhere bumped [1] — so the moment
+        // ownDelta carried a value, Monsoon's watchdog would have seen a frozen
+        // per-voice heartbeat with deltas live and cleared the plane within 0.5s.
+        // Found by reading the watchdog rather than by the modulation mysteriously
+        // dying twice a second.
         ++m->editor.subgate.publishSeq[0];
+        ++m->editor.subgate.publishSeq[1];
     }
 
     json_t* dataToJson() override {
@@ -296,7 +334,7 @@ struct StraitsBaseWidget : ModuleWidget,
                         [l, d](Monsoon& m) { return m.getSubgateGlobal(l, d); },
                         [l, d](Monsoon& m, float x) { m.setSubgateGlobal(l, d, x); });
                     bindInput<PJ301MPort>("mod_sbg_" + std::to_string(l) + "_" + std::to_string(d),
-                                          StraitsIds::SG_MOD_0 + l * SKns::DECS + d);
+                                          StraitsIds::SG_MOD_0 + SKns::lvlDec(l, d));
                 }
         }
 
@@ -505,15 +543,15 @@ struct StraitsBaseWidget : ModuleWidget,
     // ── SUBGATE MERGE: the subgate-panel wheel (the retired StraitsSubgateBase's,
     // family-parameterised to the merged base — the StraitsLane law) ────────────
     static Model* subgatePanelModel(int level, int dec) {
-        switch (level * SKns::DECS + dec) {
-            case SKns::RATCHET * SKns::DECS + 0: return modelStraitsSubgatePanelRatchetRest;
-            case SKns::RATCHET * SKns::DECS + 1: return modelStraitsSubgatePanelRatchetLegato;
-            case SKns::RATCHET * SKns::DECS + 2: return modelStraitsSubgatePanelRatchetAdvance;
-            case SKns::RATCHET * SKns::DECS + 3: return modelStraitsSubgatePanelRatchetAccent;
-            case SKns::GHOST   * SKns::DECS + 0: return modelStraitsSubgatePanelGhostRest;
-            case SKns::GHOST   * SKns::DECS + 1: return modelStraitsSubgatePanelGhostLegato;
-            case SKns::GHOST   * SKns::DECS + 2: return modelStraitsSubgatePanelGhostAdvance;
-            case SKns::GHOST   * SKns::DECS + 3: return modelStraitsSubgatePanelGhostAccent;
+        switch (SKns::lvlDec(level, dec)) {
+            case SKns::lvlDec(SKns::RATCHET, SKns::REST): return modelStraitsSubgatePanelRatchetRest;
+            case SKns::lvlDec(SKns::RATCHET, SKns::LEGATO): return modelStraitsSubgatePanelRatchetLegato;
+            case SKns::lvlDec(SKns::RATCHET, SKns::ADVANCE): return modelStraitsSubgatePanelRatchetAdvance;
+            case SKns::lvlDec(SKns::RATCHET, SKns::ACCENT): return modelStraitsSubgatePanelRatchetAccent;
+            case SKns::lvlDec(SKns::GHOST, SKns::REST): return modelStraitsSubgatePanelGhostRest;
+            case SKns::lvlDec(SKns::GHOST, SKns::LEGATO): return modelStraitsSubgatePanelGhostLegato;
+            case SKns::lvlDec(SKns::GHOST, SKns::ADVANCE): return modelStraitsSubgatePanelGhostAdvance;
+            case SKns::lvlDec(SKns::GHOST, SKns::ACCENT): return modelStraitsSubgatePanelGhostAccent;
         }
         return nullptr;
     }
@@ -892,8 +930,8 @@ struct StraitsBaseWidget : ModuleWidget,
             [&](int64_t a, int64_t b) {
                 auto* ma = dynamic_cast<StraitsSubgatePanelModule*>(APP->engine->getModule(a));
                 auto* mb = dynamic_cast<StraitsSubgatePanelModule*>(APP->engine->getModule(b));
-                int oa = ma ? ma->level * SKns::DECS + ma->dec : 99 * SKns::DECS;
-                int ob = mb ? mb->level * SKns::DECS + mb->dec : 99 * SKns::DECS;
+                int oa = ma ? SKns::lvlDec(ma->level, ma->dec) : SKns::kLvlDecSortsLast;
+                int ob = mb ? SKns::lvlDec(mb->level, mb->dec) : SKns::kLvlDecSortsLast;
                 return oa < ob;
             });
         float expectedX = box.getTopRight().x;
@@ -964,7 +1002,7 @@ struct StraitsBaseWidget : ModuleWidget,
             });
         std::sort(panels.begin(), panels.end(),
             [](const StraitsSubgatePanelModule* a, const StraitsSubgatePanelModule* b) {
-                return a->level * SKns::DECS + a->dec < b->level * SKns::DECS + b->dec;
+                return SKns::lvlDec(a->level, a->dec) < SKns::lvlDec(b->level, b->dec);
             });
         rack::Module* prev = module;   // lane[0]'s left neighbour must be the base (us)
         for (StraitsLaneExpander* lane : lanes) {

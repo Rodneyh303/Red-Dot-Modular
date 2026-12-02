@@ -98,7 +98,7 @@ void SandsDistributionExpander::publishMacroSends(Monsoon* m) {
     for (int l = 0; l < ID::LANES; ++l) {
         bool laneDirty = false;
         for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
-            const int   id = ID::modInputId(l, p);   // frozen ids 0..41 + appended 42..55
+            const int   id = ID::modInputId(l, p);   // one stride: lane * PARAMS_PER_LANE + p
             const float d  = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
             if (std::fabs(d - lastGlob_[l][p]) > kPubEps) {
                 m->setDistGlobalDelta(l, p, d);
@@ -137,7 +137,7 @@ void SandsDistributionExpander::publishOwnMods(Monsoon* m) {
     for (int l = 0; l < ID::LANES; ++l) {
         bool laneDirty = false;
         for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
-            const int   id = ID::modInputId(l, p);   // frozen ids 0..41 + appended 42..55
+            const int   id = ID::modInputId(l, p);   // one stride: lane * PARAMS_PER_LANE + p
             const float d  = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
             if (std::fabs(d - lastOwn_[l][p]) > kPubEps) {
                 m->setDistOwnDelta(slot, l, p, d);

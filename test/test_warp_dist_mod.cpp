@@ -320,34 +320,69 @@ int main() {
                   "delegated cell folds ONLY the global gap delta");
         checkBits(del.gapSize, ref.globalWarpGapSize[L] + (0.25f + 0.f),
                   "delegated gapSize takes the global term (own ignored)");
-        // (b) THE STRIDE MIGRATION: serialize a bank, then REWRITE the DistSend key
-        //     into the pre-gap 6-param layout and reload — the group values must land
-        //     on indices 0..5 with the gap sends at the identity default.
-        WarpBank src = ref;
-        src.distSend[V0][L][3] = 0.25f;   // LEVEL send
-        src.distSend[V0][L][5] = 0.f;     // WARP send
-        json_t* root = json_object();
-        WarpBank::serialize(src, root, "editor");
-        json_t* js = json_object_get(root, "editorDistSend");
-        json_t* old = json_array();
-        {   // project the 8-param flat onto the old 6-param flat (drop 6,7 per group)
-            for (int v = 0; v < WarpBank::VOICES; ++v)
-                for (int l = 0; l < WarpBank::LANES; ++l)
-                    for (int p = 0; p < 6; ++p)
-                        json_array_append_new(old,
-                            json_incref(json_array_get(js, ((size_t)v * WarpBank::LANES + l) * WarpBank::DPARS + p)));
+        // (b) NO STRIDE MIGRATION. The house rule is no backward compatibility for
+        //     saved patches, so a pre-gap patch's 6-per-group DistSend array is just
+        //     a SHORT array: parse fills the CURRENT stride in order as far as it
+        //     reaches and leaves the rest at the identity default. It is NOT remapped
+        //     onto indices 0..5. The migration that did that, and the check that
+        //     pinned it, are gone; this pins the behaviour that replaced them.
+        //     Values are multiples of 1/16 so they compare exactly, and none equals
+        //     kDistSendDefault, which would hide a cell that was never written.
+        {
+            json_t* root = json_object();
+            json_t* arr  = json_array();
+            const int kWritten = WarpBank::DPARS + 2;   // group (0,0) in full, then two
+            for (int i = 0; i < kWritten; ++i)
+                json_array_append_new(arr, json_real((double)(i + 1) * 0.0625));
+            json_object_set_new(root, "editorDistSend", arr);
+            WarpBank dst;
+            WarpBank::parse(root, "editor", dst);
+            json_decref(root);
+
+            bool inOrder = true;
+            for (int p = 0; p < WarpBank::DPARS; ++p)
+                inOrder = inOrder && dst.distSend[0][0][p] == (float)((p + 1) * 0.0625);
+            check(inOrder, "a short DistSend array fills the current stride in order");
+            check(dst.distSend[0][1][0] == (float)((WarpBank::DPARS + 1) * 0.0625)
+               && dst.distSend[0][1][1] == (float)((WarpBank::DPARS + 2) * 0.0625),
+                  "it carries on into the next (voice, lane) group");
+            check(dst.distSend[0][1][2] == WarpBank::kDistSendDefault
+               && dst.distSend[WarpBank::VOICES - 1][WarpBank::LANES - 1][WarpBank::DPARS - 1]
+                      == WarpBank::kDistSendDefault,
+                  "every cell past the short array keeps the identity default");
         }
-        json_object_set_new(root, "editorDistSend", old);
-        WarpBank dst;
-        WarpBank::parse(root, "editor", dst);
-        json_decref(root);
-        check(dst.distSend[V0][L][3] == 0.25f && dst.distSend[V0][L][5] == 0.f,
-              "the OLD 6-param DistSend layout migrates onto indices 0..5");
-        check(dst.distSend[V0][L][6] == WarpBank::kDistSendDefault
-           && dst.distSend[V0][L][7] == WarpBank::kDistSendDefault,
-              "the migrated gap sends (6,7) stay at the identity default");
-        check(dst.distSend[V1][L][2] == WarpBank::kDistSendDefault,
-              "a sibling group's untouched sends survive the migration");
+        // (c) THE NEGATIVE PIN, at the length that matters. The deleted migration
+        //     triggered on the EXACT old length (VOICES*LANES groups x 6 = 672), so a
+        //     short array does not exercise it at all - a first attempt at this pin
+        //     used 10 entries and passed with the migration put back, which made it
+        //     worthless. Write 672 entries and read a LATER group: group 0 is
+        //     identical either way (g*6+p == p there), so it cannot tell them apart.
+        //     Values are i/1024, exact in float for every i here and never 1.0, so
+        //     none of them can be confused with kDistSendDefault.
+        {
+            constexpr size_t kGroups = (size_t)WarpBank::VOICES * WarpBank::LANES;
+            const size_t kOldLen = kGroups * 6;
+            json_t* root = json_object();
+            json_t* arr  = json_array();
+            for (size_t i = 0; i < kOldLen; ++i)
+                json_array_append_new(arr, json_real((double)i / 1024.0));
+            json_object_set_new(root, "editorDistSend", arr);
+            WarpBank dst;
+            WarpBank::parse(root, "editor", dst);
+            json_decref(root);
+
+            // Group (0,1) is flat index 1. Current stride: value[1*DPARS + p].
+            // Under the migration it would have been value[1*6 + p], with 6,7 default.
+            check(dst.distSend[0][1][0] == (float)((double)WarpBank::DPARS / 1024.0),
+                  "an old-length array is read in the CURRENT stride, not remapped");
+            check(dst.distSend[0][1][WarpBank::DPARS - 1]
+                      == (float)((double)(WarpBank::DPARS * 2 - 1) / 1024.0),
+                  "the group's last cell takes a real value, not the gap default");
+            // 672 values at 8 per group fill 84 groups; the rest keep the default.
+            check(dst.distSend[WarpBank::VOICES - 1][WarpBank::LANES - 1][0]
+                      == WarpBank::kDistSendDefault,
+                  "groups past the old array's reach keep the identity default");
+        }
     }
 
     if (g_fail == 0) { std::printf("ALL PASS (%d checks)\n", g_pass); return 0; }

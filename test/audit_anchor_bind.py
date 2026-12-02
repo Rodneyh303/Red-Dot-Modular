@@ -264,12 +264,19 @@ MODULES = {
             "light_connect": 1,
         },
     },
-    # NOTE: intertropical is bind-by-name (param_%d / output_%d via rack::string::f, light_connect via
-    # findNamed) and its panel markers exist, but the audit's bind-regex classifies the "%d"-format
-    # binds as PREFIX binds and only matches output_5.., not output_0.. — a pre-existing audit-tooling
-    # gap with the rack::string::f("name_%d") form, not a widget bug. Adding it here would fail
-    # run_all; left out until the audit learns the "%d"-format pattern. The widget is correct
-    # (bindOutput loop covers 0..NUM_OUTPUTS-1); verified by inspection.
+    "intertropical": {
+        # Was excluded while read_binds took "output_%d" as a literal anchor name. Now
+        # that a printf format resolves to its prefix, the module audits normally.
+        # The exclusion was not free: it is why a declared, configured PHASE_IN with no
+        # jack on the panel and no reader in the .cpp went unnoticed.
+        "widget": ["src/Intertropical.cpp"],
+        "panel": "res/panels/Intertropical_panel_dark.svg",
+        "counts": {
+            "output_": 13,          # 5 note outs (GATE/CV/ACCENT/LEGATO/SLEG) + 8 correlated expr outs
+            "param_": 8,            # the 8 per-output TRANSPOSE knobs
+            "light_connect": 1,
+        },
+    },
 }
 
 # Modules known NOT yet migrated — documented, not audited (no false green either).
@@ -330,6 +337,14 @@ _CONSUME_PREFIX_RE  = re.compile(r'\b(?:findNamed|anchorMM)\s*\(\s*"([^"]+)"\s*\
 # Explicit prefix binders: their leading string is ALWAYS a prefix (count/pack forms).
 _PREFIX_FAMILIES = ("bindParams", "bindInputs", "bindOutputs", "bindLights",
                     "bindParamsN", "bindInputsN", "bindOutputsN")
+# Which binders create a PORT, and of which kind. The audit's name checks do not care
+# — a bind is a bind — but the port-count gate does: it has to total inputs and
+# outputs separately, and anchor NAME is no guide (StraitsBase's subgate mod jacks are
+# anchored mod_sbg_{l}_{d} and bound with bindInput, matching no "input_" prefix).
+_PORT_KIND = {
+    "bindInput": "in", "bindInputs": "in", "bindInputsN": "in",
+    "bindOutput": "out", "bindOutputs": "out", "bindOutputsN": "out",
+}
 # Leading-string token of a call's argument text: first "..." possibly followed by +.
 _FIRST_STR_RE = re.compile(r'"([^"]*)"\s*(\+?)')
 
@@ -349,8 +364,10 @@ def _args_after(text, open_paren_idx):
 
 
 def read_binds(widget_paths):
-    """Return (exact_names, prefixes) the widget binds/consumes by name."""
+    """Return (exact, prefixes, ports) — ports maps "in"/"out" to (exact, prefixes)
+    for the PORT binders only, so a caller can total jacks per kind."""
     exact, prefixes = set(), set()
+    ports = {"in": (set(), set()), "out": (set(), set())}
     for wp in widget_paths:
         with open(p(wp), encoding="utf-8") as f:
             text = f.read()
@@ -366,11 +383,29 @@ def read_binds(widget_paths):
             if not fm:
                 continue                         # no string name → nothing to bind
             name, plus = fm.group(1), fm.group(2)
-            if plus == "+" or family_is_prefix:  # concat prefix OR explicit prefix binder
+            # A printf-format name — rack::string::f("output_%d", o) — is a PREFIX up
+            # to the conversion, not a literal. Before this, "output_%d" was taken as
+            # an exact anchor name, matched nothing, and the module had to be left out
+            # of the audit entirely (the old NOTE where intertropical used to sit). It
+            # was that exclusion, not a widget bug, that let intertropical keep a
+            # declared-and-configured PHASE_IN with no jack anywhere on its panel.
+            #
+            # A format with nothing before the conversion ("%d_thing") would truncate
+            # to an empty prefix and match EVERY anchor, turning the audit green by
+            # matching everything, so it stays exact and fails loudly instead.
+            if "%" in name and name.index("%") > 0:
+                name = name[:name.index("%")]
+                is_prefix = True
+            else:
+                is_prefix = (plus == "+" or family_is_prefix)
+            if is_prefix:                        # concat prefix OR explicit prefix binder
                 prefixes.add(name)
             else:
                 exact.add(name)
-    return exact, prefixes
+            kind = _PORT_KIND.get(method)
+            if kind:
+                ports[kind][1 if is_prefix else 0].add(name)
+    return exact, prefixes, ports
 
 
 # ── Audit one module ─────────────────────────────────────────────────────────
@@ -380,7 +415,7 @@ def audit(name, cfg):
     if not os.path.isfile(svg_path):
         return [f"{name}: panel not found: {cfg['panel']} (run the generator first)"]
     anchors = read_anchors(svg_path)
-    exact, prefixes = read_binds(cfg["widget"])
+    exact, prefixes, ports = read_binds(cfg["widget"])
 
     # Resolve each bind (exact or prefix-family) against the anchor set.
     bound_anchors = set()
@@ -430,7 +465,163 @@ def resolve_grid_const(sym):
 
 
 # ── Main ─────────────────────────────────────────────────────────────────────
+# ── The declared-vs-bound port gate ──────────────────────────────────────────
+# audit() above proves the panel's anchors and the widget's binds agree with each
+# other. Nothing proved either agrees with the module's DECLARED port count — the
+# number Rack reserves in config(). That hole is how StraitsEastSandsVisual and
+# StraitsSandsMacroVisual came to declare 8 outputs against 7 anchors: the audit
+# checked 7 against 7 and passed, the enum said 8, and no check spanned the two.
+# One output jack was reserved, never bound, never labelled, for as long as it
+# took someone to count the ports by hand.
+#
+# It cannot be checked here. The counts are enum arithmetic over constants in
+# several headers (StraitsEastVisualIds::NUM_INPUTS = VLOR_DELEG_MOD + 1, and so
+# on up a chain), and a Python re-implementation of that arithmetic would be one
+# more place the same number is spelled. So this emits a C++ TU holding the BOUND
+# totals, and lets the compiler compare them with the declared ones.
+#
+# 'in_base' is why a naive gate fails. StraitsIds' input enum opens at
+# QUANT_CV_INPUT = MonsoonIds::NUM_INPUTS, because Rack's config() may be called
+# only once per module and the expander reuses the host's input namespace. So
+# StraitsIds::NUM_INPUTS is an absolute end-index (95), not a jack count (9).
+PORT_DECLS = {
+    "sands_east": {
+        "headers": ["StraitsEastSandsVisual.hpp"],
+        "in": "StraitsEastVisualIds::NUM_INPUTS",
+        "out": "StraitsEastVisualIds::NUM_OUTPUTS",
+    },
+    "sands_macro": {
+        "headers": ["StraitsSandsMacroVisual.hpp"],
+        "in": "StraitsMacroVisualIds::NUM_INPUTS",
+        "out": "StraitsMacroVisualIds::NUM_OUTPUTS",
+    },
+    "sands_distribution": {
+        "headers": ["SandsDistributionExpander.hpp"],
+        "in": "SandsDistributionIds::NUM_MOD_INPUTS",
+        # config(0, NUM_MOD_INPUTS, 0, 0) — the module declares no outputs at all.
+        "out": "0",
+    },
+    "straits_base": {
+        "headers": ["MonsoonStraitsExpander.hpp"],
+        "in": "StraitsIds::NUM_INPUTS",
+        "in_base": "MonsoonIds::NUM_INPUTS",   # see the note above: 95 - 86 = 9
+        "out": "StraitsIds::NUM_OUTPUTS",
+    },
+    "causeway": {
+        "headers": ["MonsoonCausewayPolyExpander.hpp"],
+        "in": "CausewayIds::NUM_INPUTS",
+        "out": "0",
+    },
+    "intertropical": {
+        "headers": ["Intertropical.hpp"],
+        "in": "IntertropicalIds::NUM_INPUTS",
+        "out": "IntertropicalIds::NUM_OUTPUTS",
+    },
+    "cantonment": {
+        "headers": ["MonsoonCantonment.hpp"],
+        # ids live in the struct, not a namespace
+        "in": "MonsoonCantonment::NUM_INPUTS",
+        "out": "MonsoonCantonment::NUM_OUTPUTS",
+    },
+}
+
+# Audited modules the gate cannot reach, with the reason — same convention as
+# UNMIGRATED above, so the file records the remaining work instead of pretending
+# coverage it does not have.
+PORT_DECLS_UNAVAILABLE = {
+    "keppel": "port ids declared inside src/Keppel.cpp — no header to include",
+    "woodlands": "port ids declared inside src/Woodlands.cpp — no header to include",
+    "phase_distortion": "port ids declared inside src/PhaseDistortion.cpp — no header",
+    "sands_phase_dist": "config(0,0,0,0) and no port binds — nothing to compare",
+    "sands_macro_send": "config(0,0,0,0) and no port binds — nothing to compare",
+    "straits_subgate_panel": "config(0,0,0,0) and no port binds — nothing to compare",
+    "straits_qmix_oct_panel": "config(0,0,0,0) and no port binds — nothing to compare",
+}
+
+
+def bound_port_counts(cfg):
+    """Return {"in": n, "out": n} — the PHYSICAL jacks the widget binds, by kind.
+
+    Prefix binders are expanded against the panel's anchor set, so a bind loop
+    counts once per jack rather than once per call site. Classified by the BIND
+    METHOD (_PORT_KIND), never by anchor name: StraitsBase's subgate mod jacks are
+    anchored mod_sbg_{l}_{d} and bound with bindInput, so an "input_" prefix test
+    would miss all eight.
+    """
+    anchors = read_anchors(p(cfg["panel"]))
+    _, _, ports = read_binds(cfg["widget"])
+    out = {}
+    for kind in ("in", "out"):
+        exact, prefixes = ports[kind]
+        bound = {a for a in exact if a in anchors}
+        for pref in prefixes:
+            bound |= {a for a in anchors if a.startswith(pref)}
+        out[kind] = len(bound)
+    return out
+
+
+def emit_port_gate(dest):
+    """Write a C++ TU that static_asserts declared port counts == bound jacks."""
+    lines = [
+        "// GENERATED by test/audit_anchor_bind.py --emit-port-gate. Do not edit, do",
+        "// not commit: run_all.sh regenerates it into a temp dir on every run, so it",
+        "// cannot drift from the panels it was derived from.",
+        "//",
+        "// Each assert compares the count Rack RESERVES in config() against the number",
+        "// of jacks the widget actually BINDS, counted from the panel's anchors with the",
+        "// bind loops expanded. A mismatch is one of two real faults:",
+        "//   declared > bound : a reserved jack nothing binds — invisible, unlabelled,",
+        "//                      and it silently widens any container union built from",
+        "//                      the declared count.",
+        "//   declared < bound : a bind past the end of the declaration — a Rack port",
+        "//                      index out of range at construction.",
+        "",
+    ]
+    headers = []
+    for name in sorted(PORT_DECLS):
+        for h in PORT_DECLS[name]["headers"]:
+            if h not in headers:
+                headers.append(h)
+    lines += ['#include "%s"' % h for h in headers]
+    lines.append("")
+
+    for name in sorted(PORT_DECLS):
+        cfg = MODULES.get(name)
+        if cfg is None:
+            continue
+        decl = PORT_DECLS[name]
+        got = bound_port_counts(cfg)
+        lines.append("// ---- %s (panel: %s) ----" % (name, cfg["panel"].split("/")[-1]))
+        for kind, word in (("in", "inputs"), ("out", "outputs")):
+            expr = decl.get(kind)
+            if expr is None:
+                continue
+            base = decl.get("%s_base" % kind)
+            # (int) casts, not bare enumerators: subtracting one enum from another
+            # is deprecated in C++20 and the warn sweep treats it as an error.
+            full = ("(int)(%s) - (int)(%s)" % (expr, base)) if base else "(int)(%s)" % expr
+            lines.append(
+                'static_assert(%s == %d,\n'
+                '    "%s: declared %s != the %d jack(s) the widget binds — '
+                'either a reserved jack nothing binds, or a bind past the declaration");'
+                % (full, got[kind], name, word, got[kind]))
+        lines.append("")
+
+    lines.append("// Modules this gate does not cover, and why:")
+    for name, why in sorted(PORT_DECLS_UNAVAILABLE.items()):
+        lines.append("//   %-24s %s" % (name, why))
+    lines.append("")
+
+    with open(dest, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    return len([k for k in PORT_DECLS if k in MODULES])
+
+
 def main(argv):
+    if len(argv) > 2 and argv[1] == "--emit-port-gate":
+        n = emit_port_gate(argv[2])
+        print("port gate: %d module(s) written to %s" % (n, argv[2]))
+        return 0
     flt = argv[1] if len(argv) > 1 else ""
     all_errs = []
     ran = 0
