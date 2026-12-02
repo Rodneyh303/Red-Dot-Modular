@@ -302,6 +302,55 @@ the record of what the change was and why the per-voice tap forced publish-both-
   When a mechanism is replaced, delete the old store in the same change — a plausible-looking array that
   nothing reads is the raw material for the next lying abstraction.
 
+## NEXT MAIN FOCUS — THE FOLD MODEL, STARTING WITH STRAITS (agreed 2026-12-02)
+Rodney, 2026-12-02: *"lets agree engine stable and complete enough fold model can be next main focus
+not tonight, starting with straits."* So the engine arc closes here and panel/container work is the
+next focus. Authority docs: FOLD_CONTAINER_ARCHITECTURE.md (the two reusable bases),
+SEAMLESS_FOLD_PLAN.md (the rulings), GROUP_PANEL_INVENTORY.md (the classification — 1:1 association
+folds, 1:many is an island), EXPANDER_INVENTORY_TESSERA_FOLD.md (mechanics verified against Tessera's
+source, plus where we deliberately diverge).
+
+ALREADY BUILT AND PINNED — do not rebuild these:
+- SandsFold is the working spike (it re-hosts the 98 Sends knobs store-bound).
+- Four Rack-free cores in `redDot::fold`, each with its own suite: FoldPanelWidthCore (clamp/snap),
+  FoldBandSetCore (width from the enabled band set), FoldBandLayoutCore (band rects), FoldViewportCore
+  (the Straits viewport). Plus test_fold_resize_adjacency, test_sands_fold_width, test_fold_undo_restore.
+  Seven fold suites green.
+- The Tessera-verified mechanics: applyWidth(hp) + right-screw reposition, setModulePosForce for row
+  collision (public API), a right-edge resize handle snapping closed below the midpoint, panelHp
+  persisted but CLAMPED on load.
+
+NOT BUILT: `redDot::fold::ContainerModule` and `redDot::fold::ContainerWidget`. The namespace is real
+and the four cores live in it, but the bases that COMPOSE them do not exist — so SandsFold is still
+bespoke and every further container would be too. That is the work.
+
+WHY STRAITS FIRST (checked, not assumed): FoldViewportCore was written FOR the Straits group panel —
+its own header says the Straits subpanels exceed the HP cap, so the player picks an HP showing N
+subpanels (1/2/4/6) — and it already composes with FoldBandSetCore as one interior band. Straits is
+also the only group whose panels are ALL THREE already in the anchor/bind audit (straits_base,
+straits_subgate_panel, straits_qmix_oct_panel), and its spawned panels declare no ports of their own,
+so the declare-on-host rule is already half-true there. Most of the groundwork for one container is
+Straits-shaped.
+
+DAW AUTOMATION — RULED 2026-12-02: a deliberately chosen SUBSET is exposed, not the grid. Rack Pro
+automates up to 1024 params per patch and the lane-axis editor stores alone are 1,925 cells, so the
+per-voice x per-lane grid cannot be params and stays store-backed (CV-modulated via CvTerm, reachable
+from a DAW through MIDI→CV). PERFORMANCE controls get real params on the host or the container — which
+a container CAN declare itself, up front, exactly as it already must for ports. FOLD_CONTAINER_
+ARCHITECTURE's old "no Rack params" claim overstated the constraint and is corrected there. Decide the
+subset per band as each container is built; param IDs freeze once shipped.
+
+THE PRECONDITION TO VERIFY BEFORE WRITING THE BASES — the DE-PARAM STORE LAW. The container only works
+because the panels' controls are store-backed (placeStoreKnob into Monsoon's EditorState), not Rack
+params on each panel's own Module: a control can then be drawn by ANY widget pointing at the same store,
+with no persistence migration and no param-id juggling. FOLD_CONTAINER_ARCHITECTURE is blunt that if
+these were Rack params the whole scheme would be impossible. That makes it a load-bearing invariant with
+no gate on it, which is the exact shape of everything that rotted this session. FIRST TASK: a lint
+asserting every control on a foldable panel is store-bound and no panel Module declares params of its
+own — same family as lint_store_axis_width, and it either de-risks the bases or finds the thing that
+would have broken the first fold. JACKS stay the exception (a port belongs to one Module): frozen union
+port enum declared up front on the host, pop-out reveals already-declared port widgets.
+
 ## OUTSTANDING FEEL-TESTS (waiting on Rodney in Rack, as of 2026-12-02)
 Claude cannot verify any of these headless. Listed so a new chat does not re-litigate them as open design.
 - REVERSE MODE: phrase finishes then plays retrograde (clock mode); gate mode with bipolar Variation — the
