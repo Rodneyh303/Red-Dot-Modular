@@ -511,24 +511,25 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
         smoke_fail=$((smoke_fail+1))
       else
         # DEFINED: every symbol any object provides.  WANTED: every symbol any object needs.
-        nm -C --defined-only "$objdir"/*.o 2>/dev/null | sed 's/^[^ ]* [A-Za-z] //' | sort -u > "$objdir/defined.txt"
-        nm -C -u             "$objdir"/*.o 2>/dev/null | sed 's/^ *U //'            | sort -u > "$objdir/wanted.txt"
-        # Keep only OUR symbols, by EXCLUDING what is known-external rather than by listing
-        # what is ours. The first version of this filter enumerated our prefixes
-        # (redDot::|Monsoon|Sands|...) and passed the mutant that proved it: UIManager is in no
-        # namespace and was on no list, so a declared-never-defined UIManager method sailed
-        # through a gate that reported success. An allow-list of OUR names is open-ended and
-        # silently misses whatever is not on it, the same defect as a lint whose CHECKED list
-        # covered 2 of 16 stores. The deny-list is closed: a plugin object may legitimately
-        # leave rack::, the std lib, libc and the compiler's support symbols undefined (the
-        # host binary supplies them) and nothing else.
         #
-        # A C symbol (no "::") is libc, NanoVG or OpenGL, so requiring "::" drops those too.
-        # Verified both ways: 0 unmatched on a clean tree, and the mutant reported by name.
-        grep '::' "$objdir/wanted.txt" \
-          | grep -vE '^(rack::|std::|__|operator |typeinfo|vtable|VTT|guard variable|non-virtual)' \
-          > "$objdir/ours.txt" 2>/dev/null || true
-        missing="$(comm -23 "$objdir/ours.txt" "$objdir/defined.txt" 2>/dev/null | head -12)"
+        # The want side runs through test/link_shape_filter.sh, which decides what counts as a
+        # symbol of OURS.  That filter lives in its own file with its own fixture test
+        # (test_link_shape_filter) because it has been wrong twice: an allow-list that missed
+        # every global-scope name, then a "U "-only prefix strip that let MinGW's WEAK
+        # undefined refs through while a "vtable" deny dropped undefined virtual overrides.
+        # Read the reasons at the top of that script before changing it.
+        #
+        # A vtable the filter keeps comes out as the bare class name, which is what an
+        # undefined virtual override looks like.  So the defined side gets its decorators
+        # stripped too, or every class with a vtable would read as missing.
+        nm -C --defined-only "$objdir"/*.o 2>/dev/null | sed 's/^[^ ]* [A-Za-z] //' | sort -u > "$objdir/defined.txt"
+        sed -E 's/^(vtable|typeinfo name|typeinfo|VTT|guard variable) for //
+                s/^(non-virtual thunk|virtual thunk|covariant return thunk) to //' \
+            "$objdir/defined.txt" > "$objdir/defined.bare"
+        sort -u "$objdir/defined.txt" "$objdir/defined.bare" > "$objdir/defined.all"
+        nm -C -u "$objdir"/*.o 2>/dev/null \
+          | bash "$here/link_shape_filter.sh" > "$objdir/ours.txt"
+        missing="$(comm -23 "$objdir/ours.txt" "$objdir/defined.all" 2>/dev/null | head -12)"
         if [ -n "$missing" ]; then
           printf "  \033[31m✗\033[0m  declared but never DEFINED (this is what fails the CI link):\n"
           printf '%s\n' "$missing" | sed 's/^/       /'
@@ -555,6 +556,19 @@ fi
 # exempt classes; the 137-entry baseline is the pre-gate residue outside the audit's
 # named P-A/P-B/P-C scope). ARRAY_GUARD_STRICT=0 = local debug hatch (repo precedent).
 # Skipped by the name filter unless it matches "array".
+# The link-shape filter's own fixture test.  No python, no SDK, no object files, so it runs
+# everywhere the suite runs — including the Windows runner, which is where the weak-symbol
+# bug it pins was the only one to show up.
+# Skipped by the name filter unless it matches "link".
+linkfilter_fail=0
+if [ -z "$filter" ] || [[ "link_shape_filter" == *"$filter"* ]]; then
+  echo "link-shape filter:"
+  if ! bash "$here/test_link_shape_filter.sh"; then
+    linkfilter_fail=1
+  fi
+  echo "-----"
+fi
+
 # CA6 chokepoint: only SandsProbView composes a probability in the module layer, so a
 # strip and its OUT jack cannot report different numbers for one cell.
 # Skipped by the name filter unless it matches "prob".
@@ -602,12 +616,13 @@ if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ]; then
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
   [ $probview_fail -ne 0 ] && echo "FAILED: prob-view chokepoint"
   [ $smoke_fail -ne 0 ] && echo "FAILED: plugin-TU syntax smoke"
+  [ $linkfilter_fail -ne 0 ] && echo "FAILED: link-shape filter"
   exit 1
 fi
 echo "all green"
