@@ -28,6 +28,7 @@
 #include "FoldPanelWidthCore.hpp"
 #include "FoldBandSetCore.hpp"
 #include "FoldBandLayoutCore.hpp"
+#include "FoldPlacementCore.hpp"   // placeBands: the composition, now a tested core
 
 namespace redDot {
 namespace fold {
@@ -215,7 +216,10 @@ private:
 struct ContainerWidget : rack::app::ModuleWidget {
     rack::widget::Widget* screwTR = nullptr;   // the right-anchored pair, repositioned on
     rack::widget::Widget* screwBR = nullptr;   // every width change (fold::rightAnchoredX)
-    std::vector<BandRect> rects;               // the current tiling, for draw() and hit tests
+    // The current ABSOLUTE placements (chrome offset already applied), shared by
+    // rebuildLayout, draw and the dividers so the three cannot disagree about where a band
+    // is. Was a BandRect list in band-area coordinates, which draw() then had to re-offset.
+    std::vector<BandPlacement> placements;
 
     // Call from a concrete widget's constructor after setModule().
     void initChrome() {
@@ -246,43 +250,22 @@ struct ContainerWidget : rack::app::ModuleWidget {
     }
 
     // ── THE LAYOUT — the whole reason the bases pay for themselves ──
-    // width <- FoldBandSetCore, order <- FoldBandSetCore (jack panels edge-pinned), rects <-
-    // FoldBandLayoutCore, then each band places itself at its rect's left edge. Four core calls
-    // and a loop; no geometry decided here.
+    // One core call. FoldPlacementCore composes the three it used to compose here — order
+    // from FoldBandSetCore, tiling from FoldBandLayoutCore, the chrome offset — and returns
+    // absolute placements. No geometry is decided in this widget.
     void rebuildLayout() {
         ContainerModule* m = containerModule();
         if (!m) return;
-        // orderedBands, NOT layoutOrder: that returns band IDS and this loop indexed the
-        // spec vector with them. One band whose id is 1 in a one-element vector read
-        // specs[1], one past the end, so titleId came back as garbage, bandById() found
-        // nothing, and place() was never called — a panel with none of its knobs.
-        const std::vector<FoldBand> specs = orderedBands(m->enabledSpecs());
-
-        std::vector<BandSpec> lay;
-        lay.reserve(specs.size());
-        for (const FoldBand& fb : specs) {
-            BandSpec s;
-            s.titleId    = fb.id;
-            s.minWidthPx = fb.extentPx;
-            s.flexible   = false;
-            lay.push_back(s);
-        }
-
-        // The band AREA starts after the container's chrome, so a band's x0 is relative to
-        // that area and basePx is added when placing. Before this, layoutBands tiled from 0
-        // and nothing ever added basePx, so the width basePx reserved was never actually
-        // left empty — it only inflated the minimum. SandsFold hid that by giving its band
-        // an ABSOLUTE right edge as its extent, which cancelled the missing offset in
-        // position while double-counting the left margin in width (40 HP became 42). With a
-        // second band the two would stop cancelling: band 2 would sit at band 1's absolute
-        // right edge and the chrome would be under band 1's first columns.
-        const float base = std::max(0.f, m->basePx());
-        rects = layoutBands(std::max(0.f, box.size.x - base), lay);
+        // ONE call into FoldPlacementCore. This loop used to order, tile and offset inline,
+        // and it was the only fold decision with no core and no test — which is where the
+        // bug landed: it read layoutOrder's band IDS as indices into the spec vector, so a
+        // one-band container indexed specs[1], past the end, and placed nothing at all.
+        placements = placeBands(box.size.x, m->basePx(), m->enabledSpecs());
 
         for (IFoldBand* b : m->allBands()) if (b) b->releasePlaced();
-        for (const BandRect& r : rects) {
-            IFoldBand* b = bandById(r.titleId);
-            if (b) b->place(this, base + r.x0Px);
+        for (const BandPlacement& p : placements) {
+            IFoldBand* b = bandById(p.id);
+            if (b) b->place(this, p.x0Px);     // x0Px is absolute: the chrome is in it
         }
     }
 
@@ -411,20 +394,17 @@ struct ContainerWidget : rack::app::ModuleWidget {
 
         drawChrome(args);
 
-        // Same origin as place(): the rects are relative to the band area, which starts
-        // after the chrome. Drawing at r.x0Px while placing at base + r.x0Px would put a
-        // band's labels one chrome-width left of its own knobs.
-        ContainerModule* bm = containerModule();
-        const float base = bm ? std::max(0.f, bm->basePx()) : 0.f;
-        for (const BandRect& r : rects) {
-            if (IFoldBand* b = bandById(r.titleId)) b->draw(args, base + r.x0Px);
+        // The same absolute placements place() used, so a band's labels cannot end up a
+        // chrome-width from its own knobs.
+        for (const BandPlacement& p : placements) {
+            if (IFoldBand* b = bandById(p.id)) b->draw(args, p.x0Px);
         }
         // the band dividers, on integer x so they land on a pixel
         nvgStrokeColor(vg, nvgRGB(0x2a, 0x2d, 0x33));
         nvgBeginPath(vg);
-        for (int x : dividerX(rects)) {
-            nvgMoveTo(vg, base + (float)x, headerPx());
-            nvgLineTo(vg, base + (float)x, box.size.y - footerPx());
+        for (int x : placementDividerX(placements)) {
+            nvgMoveTo(vg, (float)x, headerPx());
+            nvgLineTo(vg, (float)x, box.size.y - footerPx());
         }
         nvgStroke(vg);
 
