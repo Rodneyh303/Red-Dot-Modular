@@ -584,6 +584,17 @@ if [ -z "$filter" ] || [[ "prob" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+deparam_fail=0
+if [ -z "$filter" ] || [[ "deparam" == *"$filter"* ]]; then
+  echo "de-param store law:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  de-param store law SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_deparam_store_law.py"; then
+    deparam_fail=1
+  fi
+  echo "-----"
+fi
+
 probmod_fail=0
 if [ -z "$filter" ] || [[ "probmod" == *"$filter"* ]]; then
   echo "probmod vocabulary:"
@@ -617,13 +628,18 @@ if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ]; then
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
   [ $probview_fail -ne 0 ] && echo "FAILED: prob-view chokepoint"
   [ $smoke_fail -ne 0 ] && echo "FAILED: plugin-TU syntax smoke"
   [ $linkfilter_fail -ne 0 ] && echo "FAILED: link-shape filter"
+  # These three were in the exit condition above with no line here, so a failing
+  # store-axis, probmod or de-param lint failed the suite WITHOUT NAMING ITSELF.
+  [ $storeaxis_fail -ne 0 ] && echo "FAILED: store-axis width lint"
+  [ $probmod_fail -ne 0 ] && echo "FAILED: probmod vocabulary lint"
+  [ $deparam_fail -ne 0 ] && echo "FAILED: de-param store law"
   exit 1
 fi
 echo "all green"
