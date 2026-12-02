@@ -302,10 +302,37 @@ the record of what the change was and why the per-voice tap forced publish-both-
   When a mechanism is replaced, delete the old store in the same change — a plausible-looking array that
   nothing reads is the raw material for the next lying abstraction.
 
-## NEXT MAIN FOCUS — THE FOLD MODEL, STARTING WITH STRAITS (agreed 2026-12-02)
+## NEXT MAIN FOCUS — THE FOLD MODEL: SANDS FIRST, THEN STRAITS (revised 2026-12-02 evening)
 Rodney, 2026-12-02: *"lets agree engine stable and complete enough fold model can be next main focus
 not tonight, starting with straits."* So the engine arc closes here and panel/container work is the
-next focus. Authority docs: FOLD_CONTAINER_ARCHITECTURE.md (the two reusable bases),
+next focus.
+
+STRAITS IS THE DESTINATION BUT NOT THE FIRST GROUP TO FOLD. The "starting with Straits" call was made
+before the port census and the de-param lint existed, so it was decided without the two numbers that
+settle the order. With both now measured:
+
+| group       | bands | blocked by de-param | the port union to freeze                                |
+|-------------|-------|---------------------|---------------------------------------------------------|
+| Sands Macro | 2     | 0 — all re-hostable | host 39 in / 7 out, Sends 0 (98 store knobs), Dist 56 in |
+| Sands East  | 2     | 0 — all re-hostable | host 47 in / 7 out, Dist 56 in                            |
+| Straits     | 6     | 4                   | host 9 in / 5 out, every knob panel 0                     |
+
+The four blocked Straits bands are MonsoonStraitsExpander (11 param sites), StraitsLaneExpander (2),
+Intertropical (1) and MonsoonCausewayPolyExpander (9) — each needs the container-owned-param vs
+store-backed call from the DAW-automation ruling before it can be re-hosted. Straits' real difficulty
+is its 224 per-voice knobs, not its ports: every Straits knob panel binds zero ports, so its union
+freeze is nearly trivial and proves little.
+
+Sands gives both challenges at once — a real port union AND a store-backed knob band already working
+— with nothing blocked. So FOLD_CONTAINER_ARCHITECTURE.md's build order (step 3 Distribution + Macro,
+step 4 Straits) stands as written; this section was the stale one.
+
+Order: Sands Macro first (shortest real path — the Sends band already works as the spike, so the group
+needs the Macro visual as host plus Distribution), then Sands East (reuses that same Distribution band,
+which is what the "two groups for now" ruling actually needs tested), then Straits once the DAW subset
+is settled.
+
+Authority docs: FOLD_CONTAINER_ARCHITECTURE.md (the two reusable bases),
 SEAMLESS_FOLD_PLAN.md (the rulings), GROUP_PANEL_INVENTORY.md (the classification — 1:1 association
 folds, 1:many is an island), EXPANDER_INVENTORY_TESSERA_FOLD.md (mechanics verified against Tessera's
 source, plus where we deliberately diverge).
