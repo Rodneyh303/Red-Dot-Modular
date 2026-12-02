@@ -33,6 +33,9 @@ struct FoldBand {
     BandEdge edge       = BandEdge::Interior;
     int      rank       = 0;
     bool     isJackPanel = false;
+    // Absorbs slack when the module is wider than its minimum (a viewport band). Only one
+    // band should claim it; layoutBands honours the FIRST and gives the rest their min.
+    bool     flexible    = false;
 };
 
 // ── WIDTH ─────────────────────────────────────────────────────────────────────
