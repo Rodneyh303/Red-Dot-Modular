@@ -1,0 +1,488 @@
+#pragma once
+// FoldContainer — the two reusable bases from FOLD_CONTAINER_ARCHITECTURE.md, plus the band
+// adapter they compose. A new fold container (Monsoon group, Sands Macro, Sands East, Straits)
+// is then: a concrete Module listing its bands, a concrete Widget, and one IFoldBand per panel.
+//
+// GENERALISED FROM SandsFold (2026-12-02), not written fresh. Every number still comes from the
+// four Rack-free cores, each with its own suite:
+//   FoldPanelWidthCore  clamp/snap, min-content, neighbour shift+order, exact-restore gate
+//   FoldBandSetCore     width from the ENABLED band set, edge-pinned order, removal guard
+//   FoldBandLayoutCore  band tiling across the width, dividers, title fit
+//   FoldViewportCore    the Straits show-N-and-scroll viewport (a ContainerWidget subclass)
+// This header adds NO new arithmetic. Anything it decides that is not a Rack call belongs in a
+// core where a test can reach it - that is why the resize plan, the width law and the band
+// tiling are all calls out, not logic here.
+//
+// POLYMORPHISM (Rodney 2026-11-22): a VIRTUAL IFoldBand, not a CRTP/type-list container.
+// Pop-in/out makes the band collection runtime-mutable and heterogeneous - the container iterates
+// a vector<IFoldBand*> that changes as the user toggles bands - and different template
+// instantiations cannot share a vector without type erasure, which is virtual dispatch anyway.
+// Rack already forces runtime dispatch (draw/step/onButton are virtual overrides, children live
+// in vector<Widget*>), none of this is a hot path, and the band OPERATIONS are settled while
+// implementations multiply. Templates stay at the LEAF helpers, where the concrete type is known
+// at the call site: each band's place() calls the variadic SvgPanelKit/StoreBound helpers.
+
+#include <rack.hpp>
+#include <vector>
+#include <string>
+#include "FoldPanelWidthCore.hpp"
+#include "FoldBandSetCore.hpp"
+#include "FoldBandLayoutCore.hpp"
+
+namespace redDot {
+namespace fold {
+
+// ── The band adapter — the one small per-panel surface ─────────────────────────────────
+// One existing panel, re-hostable at an x-origin. The container never knows what a band
+// contains; it knows how wide it is, where it may sit, and how to ask it to place and draw.
+struct IFoldBand {
+    virtual ~IFoldBand() = default;
+
+    // IDENTITY + LAYOUT INPUTS (pure data; the container passes these straight to the cores)
+    virtual int         bandId()          const = 0;   // stable; the FoldState set stores these
+    virtual const char* title()           const = 0;   // the titled band's caption
+    virtual float       contentExtentPx() const = 0;   // feeds FoldBandSetCore::widthHpForBands
+    virtual bool        isJackPanel()     const { return false; }   // edge-pin + removal guard
+    virtual BandEdge    edge()            const { return BandEdge::Interior; }
+    virtual int         rank()            const { return 0; }       // order within an edge class
+
+    // PORTS. A port is owned by exactly ONE Module, so unlike knobs it cannot be re-hosted by
+    // drawing it elsewhere - the container declares EVERY band's ports up front (Rack runs
+    // config() once) and popping a band out merely reveals already-declared port widgets. That
+    // keeps cables valid across open and close by construction, which is where we deliberately
+    // diverge from Tessera's fixed breakout modules (EXPANDER_INVENTORY_TESSERA_FOLD §3).
+    // A band with no ports leaves these at zero and does nothing in declarePorts.
+    virtual int  inCount()  const { return 0; }
+    virtual int  outCount() const { return 0; }
+    virtual void declarePorts(rack::engine::Module* /*m*/, int /*inBase*/, int /*outBase*/) const {}
+
+    // THE TWO POSITIONED CALLS. x0Px is the band's left edge in the container's own pixel space.
+    //
+    // place() takes NO store pointer, unlike the sketch in FOLD_CONTAINER_ARCHITECTURE. The
+    // store-bound helpers take a RESOLVER (a callable run at each knob access) rather than a
+    // pointer, because the topology-epoch lookup must re-resolve when modules move - so a band
+    // builds its own resolver from `host->module` and a pointer resolved once at layout time
+    // would be the stale thing the resolver exists to avoid. It also keeps this header free of
+    // Monsoon.hpp, so the bases stay as Monsoon-agnostic as the cores they sit on.
+    virtual void place(rack::app::ModuleWidget* host, float x0Px) = 0;
+    virtual void draw(const rack::widget::Widget::DrawArgs& args, float x0Px) const = 0;
+
+    // Bands own their placed children's lifetime only through the host widget (addChild), so
+    // re-layout must be able to drop them. The container calls this before re-placing.
+    virtual void releasePlaced() {}
+};
+
+// ── Plugin side — the container's Module ───────────────────────────────────────────────
+// Holds CONTAINER state only. No band data (that stays in Monsoon's EditorState, the de-param
+// store law) and no params of its own by default - though per Rodney's 2026-12-02 ruling a
+// concrete container MAY declare its own params for the performance surface it chooses to expose
+// to DAW automation. What it must never do is migrate a band's existing params: patch restore
+// keys params by module and index.
+struct ContainerModule : rack::engine::Module {
+    // The ORDERED enabled-band set. Serialized as the SET; the width is RECOMPUTED from it on
+    // load rather than trusted, the same law FoldPanelWidthCore::decodeSavedHp applies to the
+    // width itself. A saved width that disagrees with the saved set is the set's problem to win.
+    std::vector<int> enabledBands;
+    int panelHp = 0;                 // ALWAYS an allowed width: every write goes through the clamp
+
+    // A concrete container returns its band list here, in declaration order. Called by config()
+    // time for the port union and by the widget for layout, so it must be stable and cheap.
+    virtual const std::vector<IFoldBand*>& allBands() const = 0;
+
+    // ── width, derived from the enabled set ──
+    std::vector<FoldBand> enabledSpecs() const {
+        std::vector<FoldBand> out;
+        for (IFoldBand* b : allBands()) {
+            if (!b) continue;
+            bool on = false;
+            for (int id : enabledBands) if (id == b->bandId()) { on = true; break; }
+            if (!on) continue;
+            FoldBand fb;
+            fb.id          = b->bandId();
+            fb.extentPx    = b->contentExtentPx();
+            fb.edge        = b->edge();
+            fb.rank        = b->rank();
+            fb.isJackPanel = b->isJackPanel();
+            out.push_back(fb);
+        }
+        return out;
+    }
+    // basePx is the container's own chrome (title, footer, lane labels) - the width that remains
+    // when every band is popped in. A concrete container overrides it; the default is one screw
+    // pair's worth each side, which is what SandsFold's own margin came to.
+    virtual float basePx() const { return hpToPx(kMinHp); }
+
+    int minContentHp() const { return widthHpForBands(basePx(), enabledSpecs()); }
+    virtual int defaultHp() const { return clampHp(minContentHp(), minContentHp()); }
+    void setPanelHp(int hp) { panelHp = clampHp(hp, minContentHp()); }
+
+    bool bandEnabled(int id) const {
+        for (int e : enabledBands) if (e == id) return true;
+        return false;
+    }
+    // Returns false and changes nothing when the band is unknown, already in that state, or the
+    // pop-out would exceed the HP cap (FoldBandSetCore::bandWouldExceedCap - the Straits group's
+    // answer to that is a viewport, not an unbounded width).
+    bool setBandEnabled(int id, bool on) {
+        IFoldBand* band = nullptr;
+        for (IFoldBand* b : allBands()) if (b && b->bandId() == id) { band = b; break; }
+        if (!band || bandEnabled(id) == on) return false;
+        if (on) {
+            if (bandWouldExceedCap(basePx(), enabledSpecs(), band->contentExtentPx())) return false;
+            enabledBands.push_back(id);
+        } else {
+            for (std::size_t i = 0; i < enabledBands.size(); ++i)
+                if (enabledBands[i] == id) { enabledBands.erase(enabledBands.begin() + i); break; }
+        }
+        setPanelHp(panelHp);   // re-clamp: the min-content floor moved with the set
+        return true;
+    }
+
+    // ── the frozen union port enum ──
+    // Call from a concrete container's constructor AFTER config(): walks the bands in declaration
+    // order and hands each its slice. Every band's ports for every band, declared up front,
+    // whether or not the band is currently popped out.
+    void declareAllPorts() {
+        int inBase = 0, outBase = 0;
+        for (IFoldBand* b : allBands()) {
+            if (!b) continue;
+            b->declarePorts(this, inBase, outBase);
+            inBase  += b->inCount();
+            outBase += b->outCount();
+        }
+    }
+    int unionInCount() const {
+        int n = 0; for (IFoldBand* b : allBands()) if (b) n += b->inCount(); return n;
+    }
+    int unionOutCount() const {
+        int n = 0; for (IFoldBand* b : allBands()) if (b) n += b->outCount(); return n;
+    }
+
+    // ── the patch JSON ──
+    // The band SET plus the width. Width saved as a real (the patch's number type) and decoded
+    // through the core: MISSING -> the default, garbage (NaN/inf/huge/off-grid) -> snapped, never
+    // trusted and never a crash. Band ids that no longer exist are dropped on load rather than
+    // kept - a stale id would size a band that cannot be drawn.
+    json_t* foldStateToJson() const {
+        json_t* rootJ = json_object();
+        json_object_set_new(rootJ, "panelHp", json_real((double)panelHp));
+        json_t* arr = json_array();
+        for (int id : enabledBands) json_array_append_new(arr, json_integer(id));
+        json_object_set_new(rootJ, "enabledBands", arr);
+        return rootJ;
+    }
+    void foldStateFromJson(json_t* rootJ) {
+        if (!rootJ) return;
+        enabledBands.clear();
+        if (json_t* arr = json_object_get(rootJ, "enabledBands")) {
+            if (json_is_array(arr)) {
+                for (std::size_t i = 0; i < json_array_size(arr); ++i) {
+                    const int id = (int)json_integer_value(json_array_get(arr, i));
+                    bool known = false;
+                    for (IFoldBand* b : allBands()) if (b && b->bandId() == id) { known = true; break; }
+                    if (known && !bandEnabled(id)) enabledBands.push_back(id);
+                }
+            }
+        }
+        json_t* j = json_object_get(rootJ, "panelHp");
+        const bool present = (j != nullptr && json_is_number(j));
+        const double value = present ? json_number_value(j) : 0.0;
+        panelHp = decodeSavedHp(present, value, defaultHp(), minContentHp());
+    }
+};
+
+// ── Widget side — the generic composition engine ───────────────────────────────────────
+struct ContainerWidget;
+
+// The resize history action, generic over any ContainerWidget. STATE restore, never a re-run of
+// the resize (CC_FIX_FOLD_UNDO_EXACT): the width and every recorded neighbour position, each
+// neighbour gated on still being where the action left it.
+struct FoldWidthAction : rack::history::Action {
+    int64_t moduleId = -1;
+    int oldHp = 0, newHp = 0;
+    std::vector<NeighbourRecord> moves;   // newX READ BACK after each setModulePosForce
+
+    FoldWidthAction() { name = "fold width"; }
+    void undo() override;
+    void redo() override;
+
+private:
+    ContainerWidget* container() const;
+    void applyRestore(bool toOld);
+    void restoreMoves(bool toOld, float netShiftPx);
+};
+
+struct ContainerWidget : rack::app::ModuleWidget {
+    rack::widget::Widget* screwTR = nullptr;   // the right-anchored pair, repositioned on
+    rack::widget::Widget* screwBR = nullptr;   // every width change (fold::rightAnchoredX)
+    std::vector<BandRect> rects;               // the current tiling, for draw() and hit tests
+
+    // Call from a concrete widget's constructor after setModule().
+    void initChrome() {
+        using rack::componentlibrary::ScrewSilver;
+        box.size.y = rack::app::RACK_GRID_HEIGHT;
+        box.size.x = hpToPx(containerModule() ? containerModule()->panelHp
+                                              : (int)kMinHp);
+        addChild(rack::createWidget<ScrewSilver>(rack::math::Vec(rack::app::RACK_GRID_WIDTH, 0)));
+        addChild(rack::createWidget<ScrewSilver>(
+            rack::math::Vec(rack::app::RACK_GRID_WIDTH, rack::app::RACK_GRID_HEIGHT - rack::app::RACK_GRID_WIDTH)));
+        screwTR = rack::createWidget<ScrewSilver>(rack::math::Vec(0, 0));
+        screwBR = rack::createWidget<ScrewSilver>(
+            rack::math::Vec(0, rack::app::RACK_GRID_HEIGHT - rack::app::RACK_GRID_WIDTH));
+        addChild(screwTR);
+        addChild(screwBR);
+        repositionRightAnchored();
+    }
+
+    ContainerModule* containerModule() const {
+        return dynamic_cast<ContainerModule*>(module);
+    }
+
+    void repositionRightAnchored() {
+        const float inset = 2.f * rack::app::RACK_GRID_WIDTH;
+        const float x = rightAnchoredX(box.size.x, inset);
+        if (screwTR) screwTR->box.pos.x = x;
+        if (screwBR) screwBR->box.pos.x = x;
+    }
+
+    // ── THE LAYOUT — the whole reason the bases pay for themselves ──
+    // width <- FoldBandSetCore, order <- FoldBandSetCore (jack panels edge-pinned), rects <-
+    // FoldBandLayoutCore, then each band places itself at its rect's left edge. Four core calls
+    // and a loop; no geometry decided here.
+    void rebuildLayout() {
+        ContainerModule* m = containerModule();
+        if (!m) return;
+        const std::vector<FoldBand> specs = m->enabledSpecs();
+        const std::vector<int> order = layoutOrder(specs);
+
+        std::vector<BandSpec> lay;
+        lay.reserve(order.size());
+        for (int k : order) {
+            BandSpec s;
+            s.titleId    = specs[k].id;
+            s.minWidthPx = specs[k].extentPx;
+            s.flexible   = false;
+            lay.push_back(s);
+        }
+        rects = layoutBands(box.size.x, lay);
+
+        for (IFoldBand* b : m->allBands()) if (b) b->releasePlaced();
+        for (const BandRect& r : rects) {
+            IFoldBand* b = bandById(r.titleId);
+            if (b) b->place(this, r.x0Px);
+        }
+    }
+
+    IFoldBand* bandById(int id) const {
+        ContainerModule* m = containerModule();
+        if (!m) return nullptr;
+        for (IFoldBand* b : m->allBands()) if (b && b->bandId() == id) return b;
+        return nullptr;
+    }
+
+    // our own size ONLY — model + box + right-anchored children, then re-place the bands at the
+    // new tiling. No rack walk and no records: the history action's STATE restore path.
+    void setOwnWidth(int hp) {
+        ContainerModule* m = containerModule();
+        if (!m) return;
+        m->setPanelHp(hp);
+        box.size.x = hpToPx(m->panelHp);
+        repositionRightAnchored();
+        rebuildLayout();
+    }
+
+    // Commit our footprint AND refresh Rack's leftExpander/rightExpander pointers. setOwnWidth
+    // writes box.size.x raw, which Rack never sees, so the adjacency the engine walks stays stale
+    // until the next module move. setModulePosForce runs updateExpanders() internally (private,
+    // not callable directly) and forcing ourself to our OWN position is a no-op move - widths and
+    // positions are exact HP multiples, so flush, never an overlap to shove - which triggers the
+    // global refresh. This is why the first spike reconnected on SHRINK (its last op was a
+    // neighbour force) but hung on GROW (its last op was setOwnWidth). CANNOT be unit-tested.
+    void commitFootprint() {
+        if (APP && APP->scene && APP->scene->rack)
+            APP->scene->rack->setModulePosForce(this, box.pos);
+    }
+
+    // ── THE RESIZE ──
+    // Returns one record per moved neighbour, newX READ BACK after the force (Rack rounds and
+    // snaps; a push it refuses records newX == oldX).
+    //
+    // setModulePosForce places a module AT the target and SHOVES whatever it overlaps, so a clean
+    // rigid translation needs every push to land on EMPTY space (CC_FIX_FOLD_RESIZE_ADJACENCY -
+    // grow broke the expander chain, shrink left a gap). The plan, proved flush in
+    // test_fold_resize_adjacency: GROW pushes farthest-first and resizes self LAST; SHRINK
+    // resizes self FIRST and pulls nearest-first. Both come from the core, not from here.
+    std::vector<NeighbourRecord> applyWidth(int newHp) {
+        std::vector<NeighbourRecord> moves;
+        ContainerModule* m = containerModule();
+        if (!m) return moves;
+        newHp = clampHp(newHp, m->minContentHp());
+        const int oldHp = m->panelHp;
+        if (newHp == oldHp) return moves;
+
+        const float oldRight = box.pos.x + box.size.x;
+        const float shift = neighbourShiftPx(oldHp, newHp);
+
+        std::vector<rack::app::ModuleWidget*> block;
+        std::vector<float> xs;
+        for (int64_t id : APP->engine->getModuleIds()) {
+            rack::app::ModuleWidget* nw = APP->scene->rack->getModule(id);
+            if (!nw || nw == this) continue;
+            if (nw->box.pos.x < oldRight - 1.f) continue;                               // left of us
+            if (std::fabs(nw->box.pos.y - box.pos.y) >= rack::app::RACK_GRID_HEIGHT) continue;     // not our row
+            block.push_back(nw);
+            xs.push_back(nw->box.pos.x);
+        }
+        const std::vector<int> order = resizeNeighbourOrder(xs, shift);
+        const bool selfFirst = resizeSelfFirst(shift);
+
+        if (selfFirst) setOwnWidth(newHp);
+        moves.reserve(order.size());
+        for (int k : order) {
+            rack::app::ModuleWidget* nw = block[k];
+            const int64_t id = nw->module ? nw->module->id : -1;
+            const float oldX = nw->box.pos.x;
+            APP->scene->rack->setModulePosForce(nw, nw->box.pos + rack::math::Vec(shift, 0.f));
+            moves.push_back({ id, oldX, nw->box.pos.x });
+        }
+        if (!selfFirst) setOwnWidth(newHp);
+        commitFootprint();
+        return moves;
+    }
+
+    // A width change the user can undo. Returns false when nothing moved.
+    bool resizeWithHistory(int hp) {
+        ContainerModule* m = containerModule();
+        if (!m) return false;
+        const int before = m->panelHp;
+        std::vector<NeighbourRecord> moves = applyWidth(hp);
+        if (m->panelHp == before) return false;   // a no-op choice gets no history entry
+        FoldWidthAction* a = new FoldWidthAction;
+        a->moduleId = m->id;
+        a->oldHp = before;
+        a->newHp = m->panelHp;
+        a->moves = std::move(moves);
+        APP->history->push(a);
+        return true;
+    }
+
+    // Pop a band in or out: toggle the set, then resize to the new min-content floor so the
+    // container is exactly as wide as the bands it now shows. The cabled-jack guard is the
+    // caller's (FoldBandSetCore::removalNeedsGuard) - a jack panel with a patched cable should
+    // ask before vanishing, and that is a UI decision, not this function's.
+    bool toggleBand(int id, bool on) {
+        ContainerModule* m = containerModule();
+        if (!m || !m->setBandEnabled(id, on)) return false;
+        resizeWithHistory(m->minContentHp());
+        rebuildLayout();
+        return true;
+    }
+
+    // ── the procedural background (no setPanel, no per-width asset) ──
+    // One fill plus the header/footer rules, then each band draws its own caption and art at its
+    // rect, then the dividers between them. Everything scales with box.size.x.
+    void draw(const DrawArgs& args) override {
+        NVGcontext* vg = args.vg;
+        nvgBeginPath(vg);
+        nvgRect(vg, 0.f, 0.f, box.size.x, box.size.y);
+        nvgFillColor(vg, nvgRGB(0x16, 0x18, 0x1c));          // the family dark
+        nvgFill(vg);
+
+        nvgStrokeColor(vg, nvgRGB(0x2a, 0x2d, 0x33));
+        nvgStrokeWidth(vg, 1.f);
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, 0.f, headerPx());        nvgLineTo(vg, box.size.x, headerPx());
+        nvgMoveTo(vg, 0.f, box.size.y - footerPx());
+        nvgLineTo(vg, box.size.x, box.size.y - footerPx());
+        nvgStroke(vg);
+
+        drawChrome(args);
+
+        for (const BandRect& r : rects) {
+            if (IFoldBand* b = bandById(r.titleId)) b->draw(args, r.x0Px);
+        }
+        // the band dividers, on integer x so they land on a pixel
+        nvgStrokeColor(vg, nvgRGB(0x2a, 0x2d, 0x33));
+        nvgBeginPath(vg);
+        for (int x : dividerX(rects)) {
+            nvgMoveTo(vg, (float)x, headerPx());
+            nvgLineTo(vg, (float)x, box.size.y - footerPx());
+        }
+        nvgStroke(vg);
+
+        ModuleWidget::draw(args);
+    }
+
+    // The container's own title/footer text. A concrete container overrides it; the base draws
+    // nothing so a subclass that forgets is blank rather than mislabelled.
+    virtual void drawChrome(const DrawArgs& /*args*/) {}
+
+    // The width menu, from the core's allowed set. A concrete container may add band toggles.
+    void appendContextMenu(rack::ui::Menu* menu) override {
+        ContainerModule* m = containerModule();
+        if (!m) return;
+        ModuleWidget::appendContextMenu(menu);
+        menu->addChild(new rack::ui::MenuSeparator);
+        menu->addChild(rack::createMenuLabel("Panel width"));
+        const int minC = m->minContentHp();
+        const int choices[5] = { minC, m->defaultHp(), 60, 90, (int)kMaxHp };
+        for (int raw : choices) {
+            const int hp = clampHp(raw, minC);
+            menu->addChild(rack::createCheckMenuItem(std::to_string(hp) + " HP", "",
+                [m, hp]() { return m->panelHp == hp; },
+                [this, hp]() { resizeWithHistory(hp); }));
+        }
+    }
+};
+
+// ── the history action's bodies (ContainerWidget is complete now) ──────────────────────
+// Restore STATE, never re-run the resize, using the SAME adjacency plan as the forward resize:
+// the net self-change direction in THIS restore sets the self-resize timing and the neighbour
+// order, so every restore push lands on empty space - on grow and shrink, undo and redo.
+inline void FoldWidthAction::undo() { applyRestore(/*toOld=*/true); }
+inline void FoldWidthAction::redo() { applyRestore(/*toOld=*/false); }
+
+inline ContainerWidget* FoldWidthAction::container() const {
+    if (auto* mw = APP->scene->rack->getModule(moduleId))
+        return dynamic_cast<ContainerWidget*>(mw);
+    return nullptr;
+}
+
+inline void FoldWidthAction::applyRestore(bool toOld) {
+    ContainerWidget* cw = container();
+    if (!cw) return;
+    const int targetHp = toOld ? oldHp : newHp;
+    const float recorded = neighbourShiftPx(oldHp, newHp);
+    const float netShift = toOld ? -recorded : recorded;
+    const bool selfFirst = resizeSelfFirst(netShift);
+
+    if (selfFirst) cw->setOwnWidth(targetHp);
+    restoreMoves(toOld, netShift);
+    if (!selfFirst) cw->setOwnWidth(targetHp);
+    cw->commitFootprint();
+}
+
+// Restore each recorded neighbour ONLY if it is still where the action left it (the 1 px gate: a
+// user-moved module stays put, a deleted one is skipped). Ordered by netShift so each restore
+// lands on empty space.
+inline void FoldWidthAction::restoreMoves(bool toOld, float netShiftPx) {
+    std::vector<float> xs;
+    std::vector<int> present;
+    for (int i = 0; i < (int)moves.size(); ++i) {
+        rack::app::ModuleWidget* nw = APP->scene->rack->getModule(moves[i].id);
+        if (!nw) continue;
+        xs.push_back(nw->box.pos.x);
+        present.push_back(i);
+    }
+    for (int k : resizeNeighbourOrder(xs, netShiftPx)) {
+        const NeighbourRecord& r = moves[present[k]];
+        rack::app::ModuleWidget* nw = APP->scene->rack->getModule(r.id);
+        if (!nw) continue;
+        const float fromX = toOld ? r.newX : r.oldX;
+        const float toX   = toOld ? r.oldX : r.newX;
+        if (!shouldRestoreNeighbour(nw->box.pos.x, fromX)) continue;
+        APP->scene->rack->setModulePosForce(nw, rack::math::Vec(toX, nw->box.pos.y));
+    }
+}
+
+}} // namespace redDot::fold
