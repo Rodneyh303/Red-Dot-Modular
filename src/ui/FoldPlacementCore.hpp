@@ -64,7 +64,7 @@ inline std::vector<BandPlacement> placeBands(float totalPx, float basePx,
         BandSpec s;
         s.titleId    = fb.id;
         s.minWidthPx = fb.extentPx;
-        s.flexible   = false;
+        s.flexible   = fb.flexible;   // a viewport band absorbs slack; a knob band must not   // a viewport band absorbs slack; a knob band must not
         lay.push_back(s);
     }
 
