@@ -570,6 +570,52 @@ if [ -z "$filter" ] || [[ "link_shape_filter" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# ── declared-vs-bound port gate ──────────────────────────────────────────────
+# The anchor/bind audit above proves the panel's anchors and the widget's binds agree
+# with EACH OTHER. Nothing proved either agrees with the count Rack RESERVES in
+# config(). That hole let two faults live: StraitsEast/Macro declared 8 outputs
+# against 7 anchors (one jack reserved and never bound), and MonsoonCantonment
+# reserved the HOST's 8 outputs while binding none, because its config() call passes
+# an unqualified NUM_OUTPUTS and four headers do `using namespace MonsoonIds;` at
+# file scope.
+#
+# The comparison has to happen in C++ — these counts are enum arithmetic over
+# constants in several headers, and a Python re-implementation would be one more
+# place the same number is spelled. So the audit EMITS a TU of static_asserts into a
+# temp dir (never committed, so it cannot drift from the panels it came from) and we
+# -fsyntax-only it against the real SDK.
+#
+# Deliberately its own block, not folded into the smoke above: it has its own SDK
+# guard and its own skip, so neither one's wiring depends on the other's.
+# Skipped by the name filter unless it matches "port".
+portgate_fail=0
+if [ -z "$filter" ] || [[ "port_counts" == *"$filter"* ]]; then
+  echo "declared-vs-bound ports:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  port gate SKIPPED (no python found)\n"
+  elif [ -z "${RACK_DIR:-}" ] || [ ! -f "${RACK_DIR}/include/rack.hpp" ]; then
+    printf "  \033[33m?\033[0m  port gate SKIPPED (needs a real SDK at RACK_DIR — it includes plugin headers)\n"
+  else
+    pg_dir="$(mktemp -d)"
+    pg_src="$pg_dir/port_gate.cpp"
+    if ! "$PYBIN" "$here/audit_anchor_bind.py" --emit-port-gate "$pg_src" >/dev/null; then
+      printf "  \033[31m✗\033[0m  port gate: could not emit the TU\n"
+      portgate_fail=1
+    elif g++ -std=c++20 -march=nehalem -I"$here/../src" -I"$here/../dep/include" \
+             -isystem "${RACK_DIR}/include" -isystem "${RACK_DIR}/dep/include" \
+             -fsyntax-only "$pg_src" 2>"$pg_dir/err"; then
+      printf "  \033[32m✓\033[0m  port gate: %d module(s) reserve exactly the jacks they bind\n" \
+             "$(grep -c '^static_assert' "$pg_src")"
+    else
+      printf "  \033[31m✗\033[0m  declared port count != jacks bound:\n"
+      grep -oE 'static assertion failed: [^\n]+' "$pg_dir/err" | sed 's/static assertion failed: /       /' | head -8
+      portgate_fail=1
+    fi
+    rm -rf "$pg_dir"
+  fi
+  echo "-----"
+fi
+
 # CA6 chokepoint: only SandsProbView composes a probability in the module layer, so a
 # strip and its OUT jack cannot report different numbers for one cell.
 # Skipped by the name filter unless it matches "prob".
@@ -628,13 +674,14 @@ if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ]; then
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
   [ $probview_fail -ne 0 ] && echo "FAILED: prob-view chokepoint"
   [ $smoke_fail -ne 0 ] && echo "FAILED: plugin-TU syntax smoke"
   [ $linkfilter_fail -ne 0 ] && echo "FAILED: link-shape filter"
+  [ $portgate_fail -ne 0 ] && echo "FAILED: declared-vs-bound ports"
   # These three were in the exit condition above with no line here, so a failing
   # store-axis, probmod or de-param lint failed the suite WITHOUT NAMING ITSELF.
   [ $storeaxis_fail -ne 0 ] && echo "FAILED: store-axis width lint"
