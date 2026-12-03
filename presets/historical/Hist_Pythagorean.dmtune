@@ -1,0 +1,35 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 12,
+  "cents": [
+    0.0,
+    113.685,
+    203.91,
+    294.135,
+    407.82,
+    498.045,
+    611.73,
+    701.955,
+    815.64,
+    905.865,
+    996.09,
+    1109.775
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Pythagorean (11 pure fifths)",
+  "notes": "Eleven pure 3/2 fifths from Eb to G#; the twelfth (G#-Eb) takes the whole Pythagorean comma and is 678.49 cents -- the wolf. Thirds are wide (408 cents), fifths are perfect. Computed from the fifth chain."
+}

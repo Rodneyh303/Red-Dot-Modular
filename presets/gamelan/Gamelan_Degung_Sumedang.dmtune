@@ -1,0 +1,21 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 5,
+  "cents": [
+    0.0,
+    134.97,
+    351.656,
+    705.665,
+    847.882
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Degung, Kabupaten Sumedang (Sunda)",
+  "notes": "Cents via the Scala scale archive (Manuel Op de Coul, Huygens-Fokker Foundation), from that archive's file degung3.scl. These are MEASUREMENTS OF ONE INSTRUMENT, not a theory of the laras: no two gamelans are tuned alike, and the spread between these files is the point, not noise. Degrees are given relative to the file's own 1/1."
+}

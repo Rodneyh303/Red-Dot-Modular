@@ -1,0 +1,25 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 7,
+  "cents": [
+    0.0,
+    171.4286,
+    342.8571,
+    514.2857,
+    685.7143,
+    857.1429,
+    1028.5714
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "7-EDO (equiheptatonic)",
+  "notes": "7 equal divisions of the octave: every step 171.4286 cents. Computed, not measured -- degree i is exactly i*1200/7."
+}

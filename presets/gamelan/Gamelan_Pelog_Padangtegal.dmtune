@@ -1,0 +1,21 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 5,
+  "cents": [
+    0.0,
+    152.0,
+    326.0,
+    692.0,
+    825.0
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Pelog, gamelan gong, Padangtegal distr. Ubud (south Bali)",
+  "notes": "Cents via the Scala scale archive (Manuel Op de Coul, Huygens-Fokker Foundation), from that archive's file pelog3.scl. These are MEASUREMENTS OF ONE INSTRUMENT, not a theory of the laras: no two gamelans are tuned alike, and the spread between these files is the point, not noise. Degrees are given relative to the file's own 1/1."
+}

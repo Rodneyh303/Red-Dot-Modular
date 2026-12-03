@@ -1,0 +1,27 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 8,
+  "cents": [
+    0.0,
+    111.7313,
+    231.1741,
+    359.4723,
+    498.045,
+    648.6821,
+    813.6863,
+    996.09
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Subharmonic series 16:8 (8 tones)",
+  "notes": "The harmonic series read downward: 16/i for i = 16..9, which is the mirror of JI_Harmonic_8_16 and leans minor where that one leans major. Harry Partch's utonality against its otonality. Computed, not measured."
+}

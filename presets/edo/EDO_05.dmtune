@@ -1,0 +1,21 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 5,
+  "cents": [
+    0.0,
+    240.0,
+    480.0,
+    720.0,
+    960.0
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "5-EDO (equipentatonic; slendro-adjacent but not slendro)",
+  "notes": "5 equal divisions of the octave: every step 240.0000 cents. Computed, not measured -- degree i is exactly i*1200/5."
+}

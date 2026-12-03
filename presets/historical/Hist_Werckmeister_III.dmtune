@@ -1,0 +1,35 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 12,
+  "cents": [
+    0.0,
+    90.225,
+    192.18,
+    294.135,
+    390.225,
+    498.045,
+    588.27,
+    696.09,
+    792.18,
+    888.27,
+    996.09,
+    1092.18
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Werckmeister III",
+  "notes": "Werckmeister's temperament III, 1681: the Pythagorean comma split four ways across the fifths C-G, G-D, D-A and B-F#; the other eight fifths pure. No wolf -- every key is usable, the common ones sweeter. Computed from the fifth chain."
+}
