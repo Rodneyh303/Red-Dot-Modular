@@ -79,14 +79,29 @@ int main() {
         // formula over that same edge is the number to match.
         const int oracle = contentMinHp(kRightMm);
         CHECK(minNow == oracle, "origin + own width gives the same minimum as the absolute right edge");
-        CHECK(minNow == 38, "the minimum is 38 HP, as it was before the bases");
+        // This used to read `minNow == 38`. 38 was the figure the SHIPPED build produced, and
+        // it was wrong for a reason that had nothing to do with band origins: fold's mm->px
+        // factor was 96 dpi where Rack is 75 (window/Svg.hpp, SVG_DPI = 75.f), so every
+        // mm->px in the core was 28% too large. With the factor corrected the same content
+        // needs 30 HP. The literal is kept as a canary, labelled with the factor it assumes,
+        // but the check that CARRIES the meaning is the oracle above -- which held across the
+        // DPI change precisely because both sides of it go through mmToPx.
+        CHECK(minNow == 30, "the minimum is 30 HP at Rack's 75dpi (it read 38 under the 96dpi factor)");
         CHECK(clampHp(40, minNow) == 40, "the default is 40 HP again");
 
         // The defect exactly as it shipped, pinned so it cannot come back: basePx was
         // 16mm and the extent was the absolute 147mm right edge, which is the 42 HP in
         // Rodney's screenshot.
         const int shipped = widthHpForBands(mmToPx(16.f), { mk(1, mmToPx(kRightMm)) });
-        CHECK(shipped == 42, "the shipped combination (16mm chrome + absolute edge) gives 42 HP");
+        // What the defect IS, stated without a dpi assumption: feeding the absolute edge as
+        // an extent is arithmetically the same as counting the origin twice. That identity is
+        // the pin worth having, because it holds at any factor -- the literal below does not.
+        const int originTwice = widthHpForBands(mmToPx(16.f + kOriginMm), { mk(1, mmToPx(kBandWMm)) });
+        CHECK(shipped == originTwice,
+              "the absolute edge overstates by exactly the origin, counted twice");
+        // The canary. Rodney's screenshot showed 42 HP, which is this combination under the
+        // old 96dpi factor; at Rack's real 75dpi the same mistake lands on 34.
+        CHECK(shipped == 34, "16mm chrome + absolute edge gives 34 HP at 75dpi (42 under 96dpi)");
         // And the general property, independent of which chrome width is chosen: feeding an
         // absolute right edge as an extent always overstates, because the edge already
         // contains the origin.

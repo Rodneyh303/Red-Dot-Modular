@@ -16,8 +16,10 @@ namespace StraitsEastVisualIds {
     // ── Panel geometry (48HP + 9mm w-level column + 9mm warp-edit column — CC_PROMPT_04) ──
     static constexpr float W_MM        = 264.16f;  // 52HP exactly (was 261.84 = "48HP + 9mm (w-level) + 9mm (warp-edit)"; re-widened so the drawn art fills the whole-HP box Rack's setPanel rounds to — the Distribution expander seats against this edge)
     static constexpr float WLEVEL_X    = 88.f;     // w-level knob column (the OLD ED_X slot)
-    static constexpr float ED_X        = 97.f;     // +9mm: w-level column sits left of the grid
-    static constexpr float ED_W        = 111.f;
+    // ED_X/ED_W ALIAS dotModular::SandsGrid, the authority -- see the note in
+    // StraitsSandsMacroVisual.hpp. Five copies of one number, nothing checking them.
+    static constexpr float ED_X        = dotModular::SandsGrid::ED_X;   // +9mm: w-level col left of grid
+    static constexpr float ED_W        = dotModular::SandsGrid::ED_W;
     static constexpr float OWNER_X     = 214.f;
     static constexpr float DIR_X       = 221.f;
     static constexpr float WARPEDIT_X  = 229.f;    // CC_PROMPT_04 STEP 2: "CRV" button column

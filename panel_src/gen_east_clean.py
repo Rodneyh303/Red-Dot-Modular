@@ -54,7 +54,8 @@ def ctrlY(k): return rowY(k)   # control/marker row for editor lane k (identity)
 # REST's spread on the MEL row (the reported East mixup).
 EDITOR_TO_ENGINE=[1,2,4,0,3,5,6]   # MEL->1 OCT->2 QMIX->4 REST->0 ACC->3 VAR->5 LEG->6
 assert len(EDITOR_TO_ENGINE) == POLY_LANES, "EDITOR_TO_ENGINE has one entry per poly lane"
-# 4 CV jacks + 4 attens + spread base — columns match SandsMonoVisual, ED_X=88
+# 4 CV jacks + 4 attens + spread base — columns match SandsMonoVisual, whose grid began
+# at the OLD ED_X=88 slot (CC_PROMPT_04 moved ED_X to 97; 88 is WLEVEL_X now)
 JACK_X  = [6.0, 15.0, 24.0, 33.0]   # LEN/OFF/ROT/SPR-cv
 ATTEN_X = [43.0, 52.0, 61.0, 70.0]  # LEN/OFF/ROT/SPR depth
 SPREAD_X = 80.0                      # spread base trimpot

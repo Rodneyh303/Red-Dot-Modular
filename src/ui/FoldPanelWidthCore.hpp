@@ -43,9 +43,35 @@ inline int decodeSavedHp(bool present, double value, int defaultHp, int minConte
     return clampHp((int)std::lround(value), minContentHp);
 }
 
-// Rack's mm→px factor (96 dpi) — kept literal like kGridPx so the header stays Rack-free.
-constexpr float kMmPx = 96.f / 25.4f;
-inline float mmToPx(float mm) { return mm * kMmPx; }
+// ── Rack's mm→px factor ──
+// DERIVED from kGridPx so it cannot disagree with it. It used to read
+//
+//     constexpr float kMmPx = 96.f / 25.4f;   // "Rack's mm→px factor (96 dpi)"
+//
+// and Rack is 75 dpi, not 96: Rack-SDK/include/window/Svg.hpp:16 defines SVG_DPI = 75.f
+// and mm2px(mm) = mm * (SVG_DPI / MM_PER_IN). So every mm→px conversion in this core came
+// out 28% too large, and the contradiction was sitting in this same file: one HP is both
+// 5.08 mm and kGridPx = 15 px, so mmToPx(5.08f) has to equal 15. At 96 dpi it gave 19.2.
+//
+// What it cost: SandsFold::minContentHp() is contentMinHp(BAND_RIGHT_MM = 147mm), which
+// reported 38 HP where the content actually needs 30 HP -- the width menu refused every
+// width from 30 to 36 HP. On the arc, FoldContainer draws its header and footer rules from
+// headerPx()/footerPx(), so a kHeaderMm of 24 mm was being drawn at 90.7 px = 30.7 mm.
+//
+// Deriving it from kGridPx means the HP identity holds by construction, not by assertion;
+// the static_assert below is the cross-check against Rack's own numbers.
+constexpr float kMmPerHp = 5.08f;             // one HP, by definition
+constexpr float kMmPx    = kGridPx / kMmPerHp;
+inline constexpr float mmToPx(float mm) { return mm * kMmPx; }
+
+// One HP must convert to one HP. This is the check that the old 96 dpi factor fails (19.2
+// vs 15), and it needs nothing outside this header -- which is why it is worth having:
+// test_sands_fold_width's "independent oracle" asserted mmToPx(25.4f) == 96.f, restating
+// the implementation's own constant, so it passed for any value both happened to share.
+static_assert(mmToPx(kMmPerHp) > kGridPx - 1e-3f && mmToPx(kMmPerHp) < kGridPx + 1e-3f,
+              "mm->px must map one HP (5.08mm) onto kGridPx (15px)");
+static_assert(kMmPx > 75.f / 25.4f - 1e-5f && kMmPx < 75.f / 25.4f + 1e-5f,
+              "mm->px must match Rack's SVG_DPI/MM_PER_IN (window/Svg.hpp: 75/25.4)");
 
 // The min-content rule (the widget-half spike): the smallest ALLOWED width whose
 // px still fit the content's right edge in mm. Rounds UP (ceil) then clamps/snaps
