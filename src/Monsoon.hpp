@@ -128,6 +128,116 @@ namespace MonsoonIds {
         RESET_BUTTON_PARAM,
         RUN_GATE_PARAM,
 
+
+        // Playable dice slew (0..1): live morph between locked (A) and candidate
+        // (B) draws, latched at the bar boundary. Appended at END (IDs stable).
+        DICE_SLEW_R_PARAM,
+        DICE_SLEW_M_PARAM,
+
+        // Live A<->B blend ("MIX", Model 1): continuously interpolates committed
+        // pattern A with candidate B, like spread but global. SLEW (above) is
+        // consumed at roll (Model 2, limits the step); MIX is the live morph.
+        // Rhythm/melody independent so one can morph while the other holds.
+        RHYTHM_MIX_PARAM,
+        MELODY_MIX_PARAM,
+
+        // ── Task 4 repurpose (Trial → QMIX) ──────────────────────────────────
+        // The former Trial params (DICE_TRIAL_R/M_PARAM, LAST_TRIAL_R/M_PARAM)
+        // are no longer used. Their 4 enum slots are repurposed IN PLACE (enum
+        // positions/order unchanged so no later param IDs shift) to give the
+        // QMIX stream its own playable dice/mix/slew, mirroring the R/M pattern
+        // (DICE_R/M_PARAM, LAST_DICE_R/M_PARAM, RHYTHM/MELODY_MIX_PARAM,
+        // DICE_SLEW_R/M_PARAM). QMIX draws from its OWN Philox stream.
+        DICE_Q_PARAM,        // was DICE_TRIAL_R_PARAM
+        LAST_DICE_Q_PARAM,   // was DICE_TRIAL_M_PARAM
+        // QMIX A<->B blend (mirror RHYTHM_MIX_PARAM/MELODY_MIX_PARAM).
+        QMIX_MIX_PARAM,      // was LAST_TRIAL_R_PARAM
+        // QMIX dice slew (mirror DICE_SLEW_R/M_PARAM).
+        DICE_SLEW_Q_PARAM,   // was LAST_TRIAL_M_PARAM
+        // LastDice: step the draw index opposite to dice (Philox addressability).
+        // Normal-mode only — blocked on reversible streams. Grouped with dice.
+        LAST_DICE_R_PARAM,
+        LAST_DICE_M_PARAM,
+
+        // Q-mix LEVEL (the "6th big knob"): the level the q-mix probability compares
+        // against on the mono voice. Appended (stable id). No room in the top big-5 row
+        // yet — panel places it bottom-right (under ACCENT out, on the RESET jack row) as
+        // a small Straits-style knob; proper placement comes with the wider Monsoon redo.
+        QMIX_LEVEL_PARAM,
+
+        // ── MACRO ranges (OWN 64, SEND 256, ATTEN 256, TAP 8 = 584) MIGRATED OUT of params[]
+        //    to Monsoon::editor.macroOwn/macroSend/macroAtten (accessors getMacroOwn/…); tap re-homed to a Macro param;
+        //    the DISP proxies (OWN_DISP 4 -> StraitsEastVisualIds, SEND_DISP 16 ->
+        //    StraitsMacroVisualIds) re-homed to expander namespaces since they drive visible
+        //    cells. NUM_PARAMS_MIGRATION.md. No shared-pool slots consumed here now. ──
+
+        // Mode E manual phase knob. Full range = one upward ramp cycle (phase 0->1 = one bar).
+        // Only used when CV1 (the phase input) is UNPATCHED -- the DAW-automatable fallback.
+        PHASE_PARAM,
+
+        // PHASE TIER Stage 2: the SUBPHASE CALIBRATION knob — regionSize, quarter .. bar,
+        // CONTINUOUS (the design doc: "anything between (quarter-note → bar)"). Knob 0..1
+        // maps to regionSixteenths = 4 + 12·v (4 = one quarter, 16 = one bar). Default 1.0
+        // = one bar (the showcase value: 2 regions at a 32-step pattern; "no jumps between
+        // bars" preserved by construction). Only read in the phase origin while CV3 (the
+        // subphase input) is PATCHED — unpatched CV3 is Stage 1 exactly.
+        // (PHASE-DISTORTION NOTE — the decided snap fix RODES HERE: the knob is now a
+        // DETENT picker over the straight 24-PPQN pulse list {bar, half, quarter, eighth,
+        // 16th} = {96,48,24,12,6} pulses = {16,8,4,2,1} sixteenths — see the
+        // Monsoon.cpp read site. Rodney: "The calibration snap-to-pulses fix above is
+        // small and can ride with it".)
+        SUBPHASE_CAL_PARAM,
+
+        // ── THE PHASE-DISTORTION EXPANDER MODEL (PHASE_DISTRIBUTION_SPEC §14,
+        // CC_PROMPT_PHASE_DISTORTION_EXPANDER Task 3) — the TWO INDICES ────────────
+        // Each Monsoon holds TWO INDICES into the distribution expander's EIGHT
+        // PARAMETER SETS: which set distorts its phase tier, which its subphase tier.
+        // These are the only routing choices (no matrix, no software channel routing
+        // beyond the two indices). 1..8; DEFAULT 2N−1 / 2N for Monsoon N (the pairId —
+        // the lowest-free 1..8 identity the host-identity block self-assigns), applied
+        // ONCE on a fresh module at the pairId latch; a loaded patch keeps its authored
+        // values (the picks "persist with that Monsoon", §14). A single Monsoon (N=1)
+        // defaults to sets 1 and 2 with no setup — the static config defaults below.
+        // The index values are read at the CONTROL block (the snapshot's cadence), so
+        // an index change lands at a block boundary like every set change.
+        PHASE_SET_PARAM,
+        SUBPHASE_SET_PARAM,
+
+        // ── Part B (CC_PROMPT_SCRUB32): per-stream MA DEPTH K (R/M/Q). IDs are FROZEN
+        //    here deliberately (saved patches carry param ids; geometry is provisional,
+        //    ids are not — the prompt's ruling). Integer K in [kMinCopulaK, COPULA_K],
+        //    default 64; ParameterManager::get*Depth snaps the read to the detent set
+        //    {1, 16, 32, 64, 96} (snapKToDetent) — the knob itself is a plain continuous
+        //    trimpot, and the snap lives at the one read everything shares. Latched every
+        //    control cycle, consumed at the DRAW boundary with slew (one window-param
+        //    consume), and the scrub budget re-clamps when a K commit shrinks the range
+        //    (the accepted jump — the readout shows it). ──
+        DEPTH_R_PARAM,
+        DEPTH_M_PARAM,
+        DEPTH_Q_PARAM,
+
+        // ── REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE) ──────────────────────────────
+        // The momentary that ARMS a direction flip. The flip itself lands at the next
+        // phrase boundary (Rodney's cadence ruling), so this param only stages — the
+        // engine's reverseLatch_ owns the commit. Idempotent while pending, like Change
+        // Alley's TRUE-REV arm. Id appended and FROZEN: saved patches carry param ids.
+        REVERSE_PARAM,
+
+
+        // ── MONSOON'S OWN PARAMS END HERE ───────────────────────────────────────────
+        // Monsoon calls config(MONSOON_OWN_PARAMS, ...), NOT config(NUM_PARAMS, ...).
+        // Everything below is SHARED ID SPACE: ids that live here so an expander can
+        // address them over the bus, configured by that expander on ITS OWN module
+        // (MonsoonStraitsExpander.hpp). Monsoon never gives them a ParamQuantity.
+        //
+        // Why the split: config() sizes params[] AND paramQuantities[] together, and
+        // Rack Pro exports a host automation slot per SLOT, not per quantity. Sized to
+        // NUM_PARAMS, Monsoon exported 90 nameless slots -- a blank block in the middle
+        // of the DAW's parameter list, burning 90 of the host's 1024. Measured in Bitwig
+        // 2026-12-03. StraitsIds::ParamIds starts at MonsoonIds::NUM_PARAMS, so the
+        // expanders still reserve the whole namespace and these ids stay addressable.
+        MONSOON_OWN_PARAMS,
+
         // Poly Voice Expander Params (7 Knobs)
         POLY_REST_PARAM_1,
         POLY_REST_PARAM_2,
@@ -251,101 +361,6 @@ namespace MonsoonIds {
         GLOBAL_ACCENT_DNA_OFF,
         GLOBAL_ACCENT_DNA_ROT,
         GLOBAL_OCTAVE_INTERP,
-
-        // Playable dice slew (0..1): live morph between locked (A) and candidate
-        // (B) draws, latched at the bar boundary. Appended at END (IDs stable).
-        DICE_SLEW_R_PARAM,
-        DICE_SLEW_M_PARAM,
-
-        // Live A<->B blend ("MIX", Model 1): continuously interpolates committed
-        // pattern A with candidate B, like spread but global. SLEW (above) is
-        // consumed at roll (Model 2, limits the step); MIX is the live morph.
-        // Rhythm/melody independent so one can morph while the other holds.
-        RHYTHM_MIX_PARAM,
-        MELODY_MIX_PARAM,
-
-        // ── Task 4 repurpose (Trial → QMIX) ──────────────────────────────────
-        // The former Trial params (DICE_TRIAL_R/M_PARAM, LAST_TRIAL_R/M_PARAM)
-        // are no longer used. Their 4 enum slots are repurposed IN PLACE (enum
-        // positions/order unchanged so no later param IDs shift) to give the
-        // QMIX stream its own playable dice/mix/slew, mirroring the R/M pattern
-        // (DICE_R/M_PARAM, LAST_DICE_R/M_PARAM, RHYTHM/MELODY_MIX_PARAM,
-        // DICE_SLEW_R/M_PARAM). QMIX draws from its OWN Philox stream.
-        DICE_Q_PARAM,        // was DICE_TRIAL_R_PARAM
-        LAST_DICE_Q_PARAM,   // was DICE_TRIAL_M_PARAM
-        // QMIX A<->B blend (mirror RHYTHM_MIX_PARAM/MELODY_MIX_PARAM).
-        QMIX_MIX_PARAM,      // was LAST_TRIAL_R_PARAM
-        // QMIX dice slew (mirror DICE_SLEW_R/M_PARAM).
-        DICE_SLEW_Q_PARAM,   // was LAST_TRIAL_M_PARAM
-        // LastDice: step the draw index opposite to dice (Philox addressability).
-        // Normal-mode only — blocked on reversible streams. Grouped with dice.
-        LAST_DICE_R_PARAM,
-        LAST_DICE_M_PARAM,
-
-        // Q-mix LEVEL (the "6th big knob"): the level the q-mix probability compares
-        // against on the mono voice. Appended (stable id). No room in the top big-5 row
-        // yet — panel places it bottom-right (under ACCENT out, on the RESET jack row) as
-        // a small Straits-style knob; proper placement comes with the wider Monsoon redo.
-        QMIX_LEVEL_PARAM,
-
-        // ── MACRO ranges (OWN 64, SEND 256, ATTEN 256, TAP 8 = 584) MIGRATED OUT of params[]
-        //    to Monsoon::editor.macroOwn/macroSend/macroAtten (accessors getMacroOwn/…); tap re-homed to a Macro param;
-        //    the DISP proxies (OWN_DISP 4 -> StraitsEastVisualIds, SEND_DISP 16 ->
-        //    StraitsMacroVisualIds) re-homed to expander namespaces since they drive visible
-        //    cells. NUM_PARAMS_MIGRATION.md. No shared-pool slots consumed here now. ──
-
-        // Mode E manual phase knob. Full range = one upward ramp cycle (phase 0->1 = one bar).
-        // Only used when CV1 (the phase input) is UNPATCHED -- the DAW-automatable fallback.
-        PHASE_PARAM,
-
-        // PHASE TIER Stage 2: the SUBPHASE CALIBRATION knob — regionSize, quarter .. bar,
-        // CONTINUOUS (the design doc: "anything between (quarter-note → bar)"). Knob 0..1
-        // maps to regionSixteenths = 4 + 12·v (4 = one quarter, 16 = one bar). Default 1.0
-        // = one bar (the showcase value: 2 regions at a 32-step pattern; "no jumps between
-        // bars" preserved by construction). Only read in the phase origin while CV3 (the
-        // subphase input) is PATCHED — unpatched CV3 is Stage 1 exactly.
-        // (PHASE-DISTORTION NOTE — the decided snap fix RODES HERE: the knob is now a
-        // DETENT picker over the straight 24-PPQN pulse list {bar, half, quarter, eighth,
-        // 16th} = {96,48,24,12,6} pulses = {16,8,4,2,1} sixteenths — see the
-        // Monsoon.cpp read site. Rodney: "The calibration snap-to-pulses fix above is
-        // small and can ride with it".)
-        SUBPHASE_CAL_PARAM,
-
-        // ── THE PHASE-DISTORTION EXPANDER MODEL (PHASE_DISTRIBUTION_SPEC §14,
-        // CC_PROMPT_PHASE_DISTORTION_EXPANDER Task 3) — the TWO INDICES ────────────
-        // Each Monsoon holds TWO INDICES into the distribution expander's EIGHT
-        // PARAMETER SETS: which set distorts its phase tier, which its subphase tier.
-        // These are the only routing choices (no matrix, no software channel routing
-        // beyond the two indices). 1..8; DEFAULT 2N−1 / 2N for Monsoon N (the pairId —
-        // the lowest-free 1..8 identity the host-identity block self-assigns), applied
-        // ONCE on a fresh module at the pairId latch; a loaded patch keeps its authored
-        // values (the picks "persist with that Monsoon", §14). A single Monsoon (N=1)
-        // defaults to sets 1 and 2 with no setup — the static config defaults below.
-        // The index values are read at the CONTROL block (the snapshot's cadence), so
-        // an index change lands at a block boundary like every set change.
-        PHASE_SET_PARAM,
-        SUBPHASE_SET_PARAM,
-
-        // ── Part B (CC_PROMPT_SCRUB32): per-stream MA DEPTH K (R/M/Q). IDs are FROZEN
-        //    here deliberately (saved patches carry param ids; geometry is provisional,
-        //    ids are not — the prompt's ruling). Integer K in [kMinCopulaK, COPULA_K],
-        //    default 64; ParameterManager::get*Depth snaps the read to the detent set
-        //    {1, 16, 32, 64, 96} (snapKToDetent) — the knob itself is a plain continuous
-        //    trimpot, and the snap lives at the one read everything shares. Latched every
-        //    control cycle, consumed at the DRAW boundary with slew (one window-param
-        //    consume), and the scrub budget re-clamps when a K commit shrinks the range
-        //    (the accepted jump — the readout shows it). ──
-        DEPTH_R_PARAM,
-        DEPTH_M_PARAM,
-        DEPTH_Q_PARAM,
-
-        // ── REVERSE MODE (CC_PROMPT_CLOCK_GATE_REVERSE) ──────────────────────────────
-        // The momentary that ARMS a direction flip. The flip itself lands at the next
-        // phrase boundary (Rodney's cadence ruling), so this param only stages — the
-        // engine's reverseLatch_ owns the commit. Idempotent while pending, like Change
-        // Alley's TRUE-REV arm. Id appended and FROZEN: saved patches carry param ids.
-        REVERSE_PARAM,
-
         NUM_PARAMS
     };
 
