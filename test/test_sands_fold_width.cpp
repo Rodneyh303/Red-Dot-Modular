@@ -22,20 +22,40 @@ int main() {
     std::printf("test_sands_fold_width: the fold core extensions (mmToPx, contentMinHp) + the saved-width round trip — independent oracles\n");
     char msg[256];
 
-    // ── 1. mmToPx — Rack's mm→px factor (96 dpi): 25.4mm == 96px, independently ──
+    // ── 1. mmToPx — Rack's mm→px factor ──
+    // THIS CHECK USED TO ASSERT 96 DPI (mmToPx(25.4) == 96) and passed, because the
+    // implementation said 96 too. An oracle that restates the constant it is checking
+    // cannot fail; Rack is 75 dpi (Rack-SDK/include/window/Svg.hpp:16, SVG_DPI = 75.f),
+    // so every mm→px conversion in the fold core was 28% too large and no test minded.
+    //
+    // The oracle now comes from the HP identity instead, which is independent of the
+    // factor: one HP is 5.08 mm and 15 px by Rack's own definitions, so mm→px must carry
+    // 5.08 onto 15. That is true whatever the dpi happens to be, and it is exactly what
+    // 96 dpi violates (5.08 * 96/25.4 = 19.2 px).
     {
-        const float got = redDot::fold::mmToPx(25.4f);
-        std::snprintf(msg, sizeof msg, "mmToPx(25.4) = %f, want 96 (96 dpi)", (double)got);
-        CHECK(std::fabs(got - 96.f) < 1e-3f, msg);
-        std::snprintf(msg, sizeof msg, "mmToPx(1) = %f, want 96/25.4 = %f", (double)redDot::fold::mmToPx(1.f), 96.0 / 25.4);
-        CHECK(std::fabs(redDot::fold::mmToPx(1.f) - 96.f / 25.4f) < 1e-4f, msg);
+        const float oneHpMm = 5.08f;          // one HP, by definition
+        const float oneHpPx = 15.f;           // == rack::RACK_GRID_WIDTH
+        const float got = redDot::fold::mmToPx(oneHpMm);
+        std::snprintf(msg, sizeof msg,
+                      "mmToPx(5.08mm, one HP) = %f, want %f (one HP in px)", (double)got, (double)oneHpPx);
+        CHECK(std::fabs(got - oneHpPx) < 1e-3f, msg);
+
+        // and the same identity the other way: a whole inch.
+        const float wantPerIn = 75.f;         // SVG_DPI
+        std::snprintf(msg, sizeof msg, "mmToPx(25.4) = %f, want %f (75 dpi)",
+                      (double)redDot::fold::mmToPx(25.4f), (double)wantPerIn);
+        CHECK(std::fabs(redDot::fold::mmToPx(25.4f) - wantPerIn) < 1e-3f, msg);
     }
 
     // ── 2. contentMinHp — the smallest width that FITS the content, independently:
-    //    hp * 15px >= rightMm * (96/25.4) px, and taking 2HP less would NOT fit ──
-    for (const float rightMm : { 10.f, 50.f, 100.f, 141.f, 300.f, 600.f }) {
+    //    hp * 15px >= the content's px, and taking 2HP less would NOT fit ──
+    // The content's px is derived from the HP identity (15 px per 5.08 mm) rather than
+    // from a dpi literal, so this oracle does not restate kMmPx the way the 96/25.4
+    // version did. 147mm (SandsFold's BAND_RIGHT_MM) is in the set because that is the
+    // case the old factor got wrong: it reported 38 HP where 30 fits.
+    for (const float rightMm : { 10.f, 50.f, 100.f, 141.f, 147.f, 300.f, 600.f }) {
         const int hp = redDot::fold::contentMinHp(rightMm);
-        const float contentPx = rightMm * (96.f / 25.4f);
+        const float contentPx = rightMm * (15.f / 5.08f);
         std::snprintf(msg, sizeof msg, "contentMinHp(%fmm) = %d: %fpx < the content %fpx", (double)rightMm, hp, (double)(hp * 15.f), (double)contentPx);
         CHECK((float)hp * 15.f >= contentPx - 1e-3f || hp == 120, msg);   // 120 = the cap: oversized content clamps (the never-trusted law)
         std::snprintf(msg, sizeof msg, "contentMinHp(%fmm) = %d is not spec-allowed", (double)rightMm, hp);
