@@ -6,7 +6,15 @@ using namespace rack;
 using namespace MonsoonIds;
 
 void MonsoonConfigurator::setup(Monsoon* m) {
-    m->config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
+    // MONSOON_OWN_PARAMS, not NUM_PARAMS. config() sizes params[] AND paramQuantities[]
+    // together, and Rack Pro exports one host automation slot per SLOT, not per quantity --
+    // so every id Monsoon reserves but never configParam's still reaches the DAW, nameless.
+    // Sized to NUM_PARAMS this exported 90 blank slots (a gap in the middle of the parameter
+    // list, 90 of the host's 1024), because ids 50..139 are SHARED ID SPACE that
+    // MonsoonStraitsExpander configures on its own module. Measured in Bitwig 2026-12-03.
+    // The expanders are unaffected: StraitsIds::ParamIds starts at MonsoonIds::NUM_PARAMS,
+    // so they still reserve the whole namespace and the shared ids stay addressable.
+    m->config(MONSOON_OWN_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
 
     // Main controls — labels come from the single source of truth in NoteValues.hpp
     // The NOTE_VALUE PARAM stores the DIAL SLOT: the switch's labels (and the knob's

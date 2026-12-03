@@ -713,6 +713,17 @@ if [ -z "$filter" ] || [[ "folddpi" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+monparam_fail=0
+if [ -z "$filter" ] || [[ "monparam" == *"$filter"* ]]; then
+  echo "monsoon param export:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  monsoon param export SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_monsoon_param_export.py"; then
+    monparam_fail=1
+  fi
+  echo "-----"
+fi
+
 portcfg_fail=0
 if [ -z "$filter" ] || [[ "portcfg" == *"$filter"* ]]; then
   echo "container port config:"
@@ -735,7 +746,7 @@ if [ -z "$filter" ] || [[ "distgeom" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ] || [ $portcfg_fail -ne 0 ] || [ $distgeom_fail -ne 0 ]; then
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ] || [ $monparam_fail -ne 0 ] || [ $portcfg_fail -ne 0 ] || [ $distgeom_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
@@ -750,6 +761,7 @@ if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke
   [ $deparam_fail -ne 0 ] && echo "FAILED: de-param store law"
   [ $bandcontent_fail -ne 0 ] && echo "FAILED: band-content measure"
   [ $folddpi_fail -ne 0 ] && echo "FAILED: fold dpi vs SDK"
+  [ $monparam_fail -ne 0 ] && echo "FAILED: monsoon param export"
   [ $portcfg_fail -ne 0 ] && echo "FAILED: container port config"
   [ $distgeom_fail -ne 0 ] && echo "FAILED: dist band geometry"
   [ $edwidth_fail -ne 0 ] && echo "FAILED: editor width authority"
