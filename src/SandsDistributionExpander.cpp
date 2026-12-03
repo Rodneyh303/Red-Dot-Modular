@@ -8,6 +8,7 @@
 #include "ui/StoreBound.hpp"         // bindStoreKnob (the de-param law)
 #include "ui/Controls.hpp"           // Tag_Grey_Trim_Bar (the popup's knob face)
 #include "ui/StraitsSeamFiller.hpp"  // the family seam (spec: StraitsSeamFiller-style continuity)
+#include "ui/DexpFocusButton.hpp"  // the lane-focus dot (moved out so the band can re-host it)
 #include "ui/ConnectMark.hpp"        // the connect mark (its own next-hop)
 #include "ui/WarpCurvePopup.hpp"     // paramValue/withParam/warpParamSpec/distFromWarp/WarpStagesView
 #include "ui/DistributionCurveWidget.hpp"  // the permanent editor (the enlarged popup editor)
@@ -160,52 +161,6 @@ namespace ws = dotModular::warpStages;   // the gap/dual display helpers (WarpSt
 // FOCUS BUTTONS"). UI-only state, deliberately NOT a store/param: a VIEW choice,
 // not musical state (the graphView precedent). Voice focus lives on the Sands
 // main panel (the shared selection — this widget only READS it).
-struct DexpFocusButton : rack::widget::Widget {
-    int lane = 0;
-    int* selected = nullptr;
-    std::function<bool()> isLight;
-    bool hovered = false;
-
-    void onButton(const rack::event::Button& e) override {
-        if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT) {
-            if (selected) *selected = lane;
-            e.consume(this);
-        }
-    }
-    void onHover(const rack::event::Hover& e) override {
-        hovered = true;
-        e.consume(this);
-    }
-    void onLeave(const rack::event::Leave& e) override {
-        hovered = false;
-        Widget::onLeave(e);
-    }
-    void draw(const DrawArgs& args) override {
-        const bool lit = isLight && isLight();
-        NVGcontext* vg = args.vg;
-        const float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f;
-        const float r  = std::min(box.size.x, box.size.y) * 0.42f;
-        const bool sel = selected && (*selected == lane);
-        nvgBeginPath(vg);
-        nvgCircle(vg, cx, cy, r);
-        nvgFillColor(vg, sel ? nvgRGB(0xd4, 0x00, 0x1a)
-                             : (lit ? nvgRGB(0x9a, 0x9a, 0x9a) : nvgRGB(0x5a, 0x64, 0x70)));
-        nvgFill(vg);
-        if (sel) {
-            nvgBeginPath(vg);
-            nvgCircle(vg, cx, cy, r * 0.45f);
-            nvgFillColor(vg, lit ? nvgRGB(0xff, 0xff, 0xff) : nvgRGB(0xff, 0xf2, 0xe0));
-            nvgFill(vg);
-        } else if (hovered) {
-            nvgBeginPath(vg);
-            nvgCircle(vg, cx, cy, r);
-            nvgStrokeColor(vg, lit ? nvgRGB(0x60, 0x60, 0x60) : nvgRGB(0x9a, 0xa4, 0xb0));
-            nvgStrokeWidth(vg, 1.0f);
-            nvgStroke(vg);
-        }
-        Widget::draw(args);
-    }
-};
 
 struct SandsDistributionExpanderWidget : ModuleWidget,
     dotModular::Compose<SandsDistributionExpanderWidget,

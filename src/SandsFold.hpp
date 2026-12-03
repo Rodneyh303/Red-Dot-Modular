@@ -21,6 +21,9 @@
 #include <rack.hpp>
 #include <vector>
 #include "ui/FoldContainer.hpp"
+#include "SandsDistributionBand.hpp"
+#include "SandsMacroHostBand.hpp"
+#include "SandsMacroIds.hpp"
 #include "SandsSendsBand.hpp"
 
 // THE NAME — ONE constant (Rodney renames; Singapore-geography naming is brand identity, so the
@@ -28,9 +31,16 @@
 constexpr const char* kSandsFoldSlug = "SandsFold";
 
 struct SandsFold : redDot::fold::ContainerModule {
-    // The one band. Held by value and exposed as a pointer list, so the band's lifetime is the
-    // module's and the container needs no ownership rules.
-    redDot::SandsSendsBand sends;
+    // The group's bands. Held by value and exposed as a pointer list, so each band's lifetime
+    // is the module's and the container needs no ownership rules.
+    //
+    // THE LIST ORDER IS THE FROZEN DECLARED ORDER (SandsMacroIds::BandId): host, sends,
+    // distribution. planPorts slices in list order, so this order IS the port map -- host
+    // takes inputs 0..38, sends takes none, distribution starts at 39. Reordering this list
+    // renumbers jacks and moves the cables in saved patches.
+    redDot::SandsMacroHostBand   host;      // a PORT RESERVATION for now; its controls come later
+    redDot::SandsSendsBand       sends;
+    redDot::SandsDistributionBand distribution{ /*macroRole=*/true };   // this is the MACRO group
     std::vector<redDot::fold::IFoldBand*> bandList;
 
     // ── the geometry constants, kept as aliases ──
@@ -45,6 +55,16 @@ struct SandsFold : redDot::fold::ContainerModule {
 
     const std::vector<redDot::fold::IFoldBand*>& allBands() const override { return bandList; }
 
+    // SandsSendsBand predates the frozen enum and declares kBandId = 1 as its own literal,
+    // so this is a real tie-back rather than a restatement: if either moves, the build stops.
+    static_assert(redDot::SandsSendsBand::kBandId == redDot::sandsMacro::kSends,
+                  "the Sends band id and the frozen union disagree");
+    // bandList is pushed in this order and planPorts slices in list order, so the ids must
+    // ascend or a band would be handed another band's base.
+    static_assert(redDot::SandsMacroHostBand::kBandId < redDot::SandsSendsBand::kBandId
+                  && redDot::SandsSendsBand::kBandId < redDot::SandsDistributionBand::kBandId,
+                  "the declared band order must ascend by band id");
+
     // the container's own chrome: the lane labels sit left of the band, the title above it
     // The band area starts where the first knob column sits, so the band's relative
     // stations land back on the subpanel's absolute mm. Was 16 mm, which neither matched
@@ -57,6 +77,9 @@ struct SandsFold : redDot::fold::ContainerModule {
     void onReset() override {
         enabledBands.clear();
         enabledBands.push_back(redDot::SandsSendsBand::kBandId);
+        enabledBands.push_back(redDot::SandsDistributionBand::kBandId);
+        // The host band is DECLARED but not ENABLED: it reserves its 39 inputs and 7 outputs
+        // so the port map is frozen now, and contributes no width until its controls exist.
         panelHp = defaultHp();
     }
 
@@ -73,9 +96,11 @@ struct SandsFold : redDot::fold::ContainerModule {
         //
         // Still no params and no lights of its own: the de-param law. Those stay literal
         // because they are the container's own business, not a band's.
+        bandList.push_back(&host);           // frozen order: host, sends, distribution
         bandList.push_back(&sends);
-        config(0, unionInCount(), unionOutCount(), 0);
-        declareAllPorts();    // the Sends band has none; the call is the contract, not a no-op
+        bandList.push_back(&distribution);
+        config(0, unionInCount(), unionOutCount(), 0);   // 95 in / 7 out, the frozen union
+        declareAllPorts();    // host reserves silently, sends has none, distribution configures its 56
         onReset();
     }
 };
