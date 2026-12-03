@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 #include "FoldPanelWidthCore.hpp"
 
 namespace redDot { namespace fold {
@@ -82,6 +83,37 @@ inline int widthHpForViewport(float basePx, int visible, float panelWidthPx, flo
 // is but re-clamp so the window never runs past the end.
 inline int reclampScrollOnVisibleChange(int oldScroll, int newVisible, int totalPanels) {
     return clampScroll(oldScroll, totalPanels, newVisible);
+}
+
+// ── THE COMPOSITION: which panel sits in which slot, and where the slot is ──────────
+// The viewport's SLOTS are fixed: slot k always sits at k * (panelWidthPx + gapPx) from the
+// band's left edge, for k in [0, count). Scrolling changes WHICH PANEL occupies a slot, never
+// where the slot is.
+//
+// That distinction is the whole bug surface here. The obvious implementation offsets each
+// panel's x by scroll * pitch, which slides the content off the right edge instead of
+// bringing the next panel into view -- a viewport that scrolls its window rather than its
+// contents. viewportPlacements exists so the arithmetic is written once and pinned by
+// test_fold_viewport rather than re-derived in a widget's place() loop.
+struct ViewportSlot {
+    int   panel = -1;    // index into the FULL ordered panel run
+    float x0Px  = 0.f;   // the slot's left edge, relative to the viewport band's own x0
+};
+
+inline std::vector<ViewportSlot> viewportPlacements(int scroll, int visible, int totalPanels,
+                                                    float panelWidthPx, float gapPx) {
+    std::vector<ViewportSlot> out;
+    const VisibleRange r = visibleRange(scroll, visible, totalPanels);
+    if (r.count <= 0) return out;
+    const float pitch = (panelWidthPx > 0.f ? panelWidthPx : 0.f) + (gapPx > 0.f ? gapPx : 0.f);
+    out.reserve((std::size_t)r.count);
+    for (int k = 0; k < r.count; ++k) {
+        ViewportSlot sl;
+        sl.panel = r.first + k;      // the panel scrolled into slot k
+        sl.x0Px  = (float)k * pitch; // the slot, which does NOT move with scroll
+        out.push_back(sl);
+    }
+    return out;
 }
 
 }} // namespace redDot::fold
