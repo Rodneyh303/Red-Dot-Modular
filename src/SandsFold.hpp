@@ -25,6 +25,8 @@
 #include "SandsMacroHostBand.hpp"
 #include "SandsMacroIds.hpp"
 #include "SandsSendsBand.hpp"
+#include "ui/ModuleLookup.hpp"        // lookupMonsoon (the probe's store reach)
+#include "ui/StoreParamQuantity.hpp"  // the automation probe (Rodney 2026-12-03)
 
 // THE NAME — ONE constant (Rodney renames; Singapore-geography naming is brand identity, so the
 // slug lives here and nowhere else).
@@ -45,6 +47,7 @@ struct SandsFold : redDot::fold::ContainerModule {
                                                 redDot::sandsMacro::kDistribution,
                                                 redDot::sandsMacro::kDistInBase };
     std::vector<redDot::fold::IFoldBand*> bandList;
+    redDot::StoreParamQuantity<Monsoon>* probe_ = nullptr;   // the probe, for drawChrome
 
     // ── the geometry constants, kept as aliases ──
     // These were SandsFold's own and are now the BAND's. Aliased rather than deleted because
@@ -57,6 +60,23 @@ struct SandsFold : redDot::fold::ContainerModule {
     static constexpr float BAND_RIGHT_MM = redDot::SandsSendsBand::BAND_RIGHT_MM;
 
     const std::vector<redDot::fold::IFoldBand*>& allBands() const override { return bandList; }
+
+    // ── THE AUTOMATION PROBE (Rodney 2026-12-03) ────────────────────────────────────────────
+    // ONE param, to answer one question a test here cannot: does Rack Pro's DAW automation go
+    // through ParamQuantity::setValue (virtual, so StoreParamQuantity catches it and writes the
+    // store) or through setImmediateValue (NOT virtual, so it writes params[] and the store
+    // never sees it)? That is in Rack's closed Pro code.
+    //
+    // It is bound to a REAL control -- the Sends band's lane-0 mix-in send -- so the answer is
+    // visible rather than inferred: automate this param in a DAW and the top-left Sends knob
+    // either follows or does not. If it does not, drawChrome says BYPASS and shows the value the
+    // DAW sent, which distinguishes "automation never arrived" from "arrived and was dropped".
+    //
+    // If the answer is setValue, ~140 Straits knobs can become store-backed AND automatable this
+    // way. If it is setImmediateValue, the fallback is the pattern StraitsBase already runs for
+    // the lane expanders: read params[] and reconcile into the store, which is bypass-proof
+    // because it never relies on being called.
+    enum ParamIds { PROBE_SEND_L0_I0, NUM_PARAMS };
 
     // SandsSendsBand predates the frozen enum and declares kBandId = 1 as its own literal,
     // so this is a real tie-back rather than a restatement: if either moves, the build stops.
@@ -102,7 +122,20 @@ struct SandsFold : redDot::fold::ContainerModule {
         bandList.push_back(&host);           // frozen order: host, sends, distribution
         bandList.push_back(&sends);
         bandList.push_back(&distribution);
-        config(0, unionInCount(), unionOutCount(), 0);   // 95 in / 7 out, the frozen union
+        config(NUM_PARAMS, unionInCount(), unionOutCount(), 0);   // 95 in / 7 out, the frozen union
+
+        // The probe. Its VALUE lives in Monsoon's store; this paramId exists only so a DAW has
+        // something to bind to. Bounds and default match the Sends band's mix-in knob.
+        if (auto* q = configParam<redDot::StoreParamQuantity<Monsoon>>(
+                PROBE_SEND_L0_I0, -1.f, 1.f, 0.f,
+                "AUTOMATION PROBE \xe2\x80\x94 Sends lane 0 mix-in (store-backed)")) {
+            Module* self = this;
+            q->resolve = [self]() { return redDot::lookupMonsoon(self); };
+            // The send-voice slot resolves at CALL time, exactly as the Sends band's knobs do.
+            q->get = [](Monsoon& m) { return m.getMacroSend(m.engine.pe.sendVoice().v, 0, 0); };
+            q->set = [](Monsoon& m, float v) { m.setMacroSend(m.engine.pe.sendVoice().v, 0, 0, v); };
+            probe_ = q;
+        }
         declareAllPorts();    // host reserves silently, sends has none, distribution configures its 56
         onReset();
     }
