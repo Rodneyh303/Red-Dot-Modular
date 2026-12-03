@@ -11,6 +11,7 @@
 // in the plugin build.
 
 #include "SandsMacroIds.hpp"
+#include "SandsDistributionBandGeometry.hpp"   // its static_asserts, compiled
 #include "StraitsSandsMacroVisual.hpp"
 #include "SandsDistributionExpander.hpp"
 
