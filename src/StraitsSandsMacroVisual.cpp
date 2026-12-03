@@ -17,8 +17,6 @@
 #include "ui/VisualExpanderHelpers.hpp"
 #include "ui/ModArcOverlay.hpp"
 #include "ui/OwnerCell.hpp"       // DirCell
-#include "ui/WarpCurveButton.hpp" // CC_PROMPT_04: the CRV-column popup trigger
-#include "ui/WarpCurvePopup.hpp"  // CC_PROMPT_04 STEP 3: the curve editor popup
 #include "dsp/engines/SequencerEngine.hpp"  // LaneDir
 #include "dsp/managers/SandsParameterManager.hpp"
 #include "dsp/SandsProbView.hpp"   // the ONE view of the GENERATED probability — Macro's bars and prob-OUT read the same number through it
@@ -394,8 +392,8 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                 "param_dir_" + std::to_string(el),
                 std::function<void(DirCell*)>([this, el](DirCell* w) {
                     w->laneCol = editorDirCol[el];
-                    const float stepW = dotModular::SandsGrid::stepWidthMm(SandsVisualEditorV4::STEP_COUNT);   // the ONE authority (SandsGrid::stepWidthMm); 64 steps is then a change to ED_W alone
-                    w->box.size = mm2px(Vec(stepW, ED_LANE_H * 0.9f));
+                    const float cellW = dotModular::SandsGrid::DIR_CELL_W_MM;   // the DirCell's OWN width, not the step pitch
+                    w->box.size = mm2px(Vec(cellW, ED_LANE_H * 0.9f));
                     w->getStateFn = [this, el]() -> int {
                         auto* mm = getMonsoon();
                         return mm ? (int)std::lround(mm->getGlobalDir(el)) & 3 : 0;
@@ -410,24 +408,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                             (float)(oldV & 3), (float)(newV & 3));
                     };
                     w->lockWhen = [this]() { return !getMonsoon(); };
-                })
-            );
-        }
-
-        // ── CC_PROMPT_04 STEP 2: warp curve-editor trigger buttons (param_warpedit_<el>).
-        //    Macro's button is ALWAYS available — it edits Macro's own delegated-default
-        //    curve for the lane (the curve every ceded voice tracks) — locked only with no
-        //    Monsoon attached (the store lives on Monsoon; the DirCell lock precedent).
-        for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
-            bindWidget<dotModular::WarpCurveButton>(
-                "param_warpedit_" + std::to_string(el),
-                std::function<void(dotModular::WarpCurveButton*)>([this, el](dotModular::WarpCurveButton* w) {
-                    w->laneCol = editorDirCol[el];
-                    Vec ctr = w->box.pos.plus(w->box.size.div(2.f));
-                    w->box.size = mm2px(Vec(6.5f, ED_LANE_H * 0.9f));   // the cell-column rhythm
-                    w->box.pos  = ctr.minus(w->box.size.div(2.f));
-                    w->lockWhen = [this]() { return !getMonsoon(); };
-                    w->onOpen   = [this, el]() { openWarpPopup(el); };
                 })
             );
         }
@@ -466,8 +446,8 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                 std::function<void(DirCell*)>([this, vlorCol](DirCell* w) {
                     w->laneCol = vlorCol;
                     Vec ctr = w->box.pos.plus(w->box.size.div(2.f));
-                    const float stepW = dotModular::SandsGrid::stepWidthMm(SandsVisualEditorV4::STEP_COUNT);   // the ONE authority (SandsGrid::stepWidthMm); 64 steps is then a change to ED_W alone
-                    w->box.size = mm2px(Vec(stepW, dotModular::SandsGrid::RANGE_LANE_H * 0.9f));
+                    const float cellW = dotModular::SandsGrid::DIR_CELL_W_MM;   // the DirCell's OWN width, not the step pitch
+                    w->box.size = mm2px(Vec(cellW, dotModular::SandsGrid::RANGE_LANE_H * 0.9f));
                     w->box.pos  = ctr.minus(w->box.size.div(2.f));
                     w->getStateFn = [this]() -> int {
                         auto* mm = getMonsoon();
@@ -500,10 +480,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
     }
 
     ~StraitsSandsMacroVisualWidget() override {
-        // The scrim + popup are SCENE children while open, and their lambdas
-        // capture this widget — detach + delete them now (immediate, not the
-        // deferred requestDelete path) so they can never outlive the host.
-        closeWarpPopup(/*immediate=*/true);
         delete paramMgr;
     }
 
@@ -729,63 +705,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
     // drag). As the scene's LAST children they float above everything and own their
     // events; geometry is SCENE-space, converted from module-local via
     // getAbsoluteOffset (the box.pos chain through rack scroll + zoom).
-    dotModular::WarpCurvePopup* warpPopup_ = nullptr;
-    rack::widget::Widget*       warpScrim_  = nullptr;
-    int warpPopupTab_ = -1;
-
-    void openWarpPopup(int lane) {
-        closeWarpPopup();
-        Monsoon* m = getMonsoon();
-        if (!m || lane < 0 || lane >= dotModular::SandsGrid::POLY_LANES) return;
-        const rack::math::Vec sceneOrigin = getAbsoluteOffset(rack::math::Vec(0.f, 0.f));
-        auto* scrim = new dotModular::WarpPopupScrim();
-        scrim->box.pos  = sceneOrigin;       // this module's rect, in SCENE coordinates
-        scrim->box.size = box.size;
-        scrim->onClick  = [this]() { closeWarpPopup(); };
-        APP->scene->addChild(scrim);         // BEFORE the popup → popup on top (draw + events)
-        auto* pop = new dotModular::WarpCurvePopup();
-        pop->resolveMon  = [this]() { return getMonsoon(); };
-        pop->slot        = dotModular::VoiceResolver::voiceSlot(viewVoice + 1);  // informational
-        pop->lane        = lane;
-        pop->macroGlobal = true;             // Macro authors the delegated default
-        pop->laneName    = dotModular::SandsLaneNames::EDITOR[lane];
-        pop->voiceName   = "MACRO";
-        pop->isLight     = [this]() { auto* mm = getMonsoon(); return mm && mm->lightTheme; };
-        pop->box.pos     = getAbsoluteOffset(mm2px(Vec(3.f, 16.f)));   // module-local → scene-space
-        APP->scene->addChild(pop);
-        pop->refresh();
-        warpScrim_  = scrim;
-        warpPopup_  = pop;
-        warpPopupTab_ = tabGroup ? tabGroup->getSelectedTab() : -1;
-    }
-    // Detach from the SCENE — the owner while open, NOT this module widget. The
-    // default path uses requestDelete (deferred to the scene's next step) because
-    // closeWarpPopup runs inside event dispatch (the scrim's own onButton) and
-    // inside step(): deleting a widget mid-dispatch invalidates the parent's child
-    // iteration. immediate=true (host destruction) detaches + deletes NOW via the
-    // widget's current parent.
-    void closeWarpPopup(bool immediate = false) {
-        if (warpScrim_) {
-            if (immediate) {
-                if (warpScrim_->parent) warpScrim_->parent->removeChild(warpScrim_);
-                delete warpScrim_;
-            } else {
-                warpScrim_->requestDelete();
-            }
-            warpScrim_ = nullptr;
-        }
-        if (warpPopup_) {
-            if (immediate) {
-                if (warpPopup_->parent) warpPopup_->parent->removeChild(warpPopup_);
-                delete warpPopup_;
-            } else {
-                warpPopup_->requestDelete();
-            }
-            warpPopup_ = nullptr;
-        }
-        warpPopupTab_ = -1;
-    }
-
     // STEP 4b: ownership authority for the Macro widget's V1 view. Macro is present
     // (this widget IS Macro). SANDS CONSOLIDATION Step 7: monoV1Owner removed — V1
     // ownership now via eastV1Owner[] only. lockedOn(MACRO,0,l) == owner(0,l)!=MACRO,
@@ -884,11 +803,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         }
         if (!module || !paramMgr || !visualEditor) return;
         Monsoon* monsoon = getMonsoon();
-        // CC_PROMPT_04: close the curve popup when its bound target goes away — tab
-        // switch or Monsoon detach.
-        if (warpPopup_ && (!monsoon || warpPopupTab_ < 0 ||
-                           (tabGroup && tabGroup->getSelectedTab() != warpPopupTab_)))
-            closeWarpPopup();
         if (!monsoon) { if (visualEditor) visualEditor->clearPlaySteps(); return; }
 
         // MVC step 1: the dual-write GLOBAL mirror is fully RETIRED. Every global-slice
@@ -1203,13 +1117,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             ok = false; return Vec(0, 0);
         };
 
-        // CC_PROMPT_04: the warp curve-editor ("CRV") column header, at the button column's X.
-        nvgFontSize(vg, 6.0f);
-        nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nvgFillColor(vg, head);
-        const float headerY = mm2px(ED_Y - 3.0f);   // 11mm — above lane 0 (14), below the tab band
-        { bool ok = false; Vec cw = anchorMM("param_warpedit_0", ok);
-          if (ok) nvgText(vg, cw.x, headerY, "CRV", nullptr); }
     }
 };
 
