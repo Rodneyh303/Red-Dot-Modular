@@ -16,11 +16,15 @@ because below that there is not much of a scale left.
 Colonnades holds 12 degrees, Colonnades Duo holds 24.
 
 - **5 to 12 degrees** load into either.
-- **13 to 24 degrees** need Duo. Loading one into a 12-degree Colonnades does not fail — the
-  load path clamps the degree count (`MicroTuning.cpp`: `f.n > nDegrees ? nDegrees : f.n`),
-  so you get the first 12 steps of 19-EDO, which is not 19-EDO. Flagged to Rodney as a
-  question: silently truncating a tuning is arguably worth a warning dialog, the way a
-  degree count over MAXN already gets one.
+- **13 to 24 degrees** need Duo. Loading one into a 12-degree Colonnades is refused, not
+  truncated: the load passes a capacity predicate (`MicroTuning.cpp:656`,
+  `[n](int cnt){ return cnt >= 1 && cnt <= n; }`) and you get the dialog "This .dmtune has
+  more degrees than this expander's capacity." So picking the wrong module tells you, rather
+  than handing you the first 12 steps of 19-EDO.
+
+Monsoon and Shophouse take the **mask only** and accept 12-degree files only — both are
+12-TET, so the cents are ignored. A 7-degree gamelan or just scale therefore loads its tuning
+into a Micro but not into Monsoon.
 
 ## A few of these are worth knowing
 
