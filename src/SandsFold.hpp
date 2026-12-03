@@ -21,17 +21,33 @@
 #include <rack.hpp>
 #include <vector>
 #include "ui/FoldContainer.hpp"
+#include "SandsDistributionBand.hpp"
+#include "SandsMacroHostBand.hpp"
+#include "SandsMacroIds.hpp"
 #include "SandsSendsBand.hpp"
+#include "ui/ModuleLookup.hpp"        // lookupMonsoon (the probe's store reach)
+#include "ui/StoreParamQuantity.hpp"  // the automation probe (Rodney 2026-12-03)
 
 // THE NAME — ONE constant (Rodney renames; Singapore-geography naming is brand identity, so the
 // slug lives here and nowhere else).
 constexpr const char* kSandsFoldSlug = "SandsFold";
 
 struct SandsFold : redDot::fold::ContainerModule {
-    // The one band. Held by value and exposed as a pointer list, so the band's lifetime is the
-    // module's and the container needs no ownership rules.
-    redDot::SandsSendsBand sends;
+    // The group's bands. Held by value and exposed as a pointer list, so each band's lifetime
+    // is the module's and the container needs no ownership rules.
+    //
+    // THE LIST ORDER IS THE FROZEN DECLARED ORDER (SandsMacroIds::BandId): host, sends,
+    // distribution. planPorts slices in list order, so this order IS the port map -- host
+    // takes inputs 0..38, sends takes none, distribution starts at 39. Reordering this list
+    // renumbers jacks and moves the cables in saved patches.
+    redDot::SandsMacroHostBand   host;      // a PORT RESERVATION for now; its controls come later
+    redDot::SandsSendsBand       sends;
+    // Macro role, this group's band id, this group's port base -- all from the frozen enum.
+    redDot::SandsDistributionBand distribution{ /*macroRole=*/true,
+                                                redDot::sandsMacro::kDistribution,
+                                                redDot::sandsMacro::kDistInBase };
     std::vector<redDot::fold::IFoldBand*> bandList;
+    redDot::StoreParamQuantity<Monsoon>* probe_ = nullptr;   // the probe, for drawChrome
 
     // ── the geometry constants, kept as aliases ──
     // These were SandsFold's own and are now the BAND's. Aliased rather than deleted because
@@ -45,6 +61,33 @@ struct SandsFold : redDot::fold::ContainerModule {
 
     const std::vector<redDot::fold::IFoldBand*>& allBands() const override { return bandList; }
 
+    // ── THE AUTOMATION PROBE (Rodney 2026-12-03) ────────────────────────────────────────────
+    // ONE param, to answer one question a test here cannot: does Rack Pro's DAW automation go
+    // through ParamQuantity::setValue (virtual, so StoreParamQuantity catches it and writes the
+    // store) or through setImmediateValue (NOT virtual, so it writes params[] and the store
+    // never sees it)? That is in Rack's closed Pro code.
+    //
+    // It is bound to a REAL control -- the Sends band's lane-0 mix-in send -- so the answer is
+    // visible rather than inferred: automate this param in a DAW and the top-left Sends knob
+    // either follows or does not. If it does not, drawChrome says BYPASS and shows the value the
+    // DAW sent, which distinguishes "automation never arrived" from "arrived and was dropped".
+    //
+    // If the answer is setValue, ~140 Straits knobs can become store-backed AND automatable this
+    // way. If it is setImmediateValue, the fallback is the pattern StraitsBase already runs for
+    // the lane expanders: read params[] and reconcile into the store, which is bypass-proof
+    // because it never relies on being called.
+    enum ParamIds { PROBE_SEND_L0_I0, NUM_PARAMS };
+
+    // SandsSendsBand predates the frozen enum and declares kBandId = 1 as its own literal,
+    // so this is a real tie-back rather than a restatement: if either moves, the build stops.
+    static_assert(redDot::SandsSendsBand::kBandId == redDot::sandsMacro::kSends,
+                  "the Sends band id and the frozen union disagree");
+    // bandList is pushed in this order and planPorts slices in list order, so the ids must
+    // ascend or a band would be handed another band's base.
+    static_assert(redDot::SandsMacroHostBand::kBandId < redDot::SandsSendsBand::kBandId
+                  && redDot::SandsSendsBand::kBandId < redDot::sandsMacro::kDistribution,
+                  "the declared band order must ascend by band id");
+
     // the container's own chrome: the lane labels sit left of the band, the title above it
     // The band area starts where the first knob column sits, so the band's relative
     // stations land back on the subpanel's absolute mm. Was 16 mm, which neither matched
@@ -57,6 +100,9 @@ struct SandsFold : redDot::fold::ContainerModule {
     void onReset() override {
         enabledBands.clear();
         enabledBands.push_back(redDot::SandsSendsBand::kBandId);
+        enabledBands.push_back(redDot::sandsMacro::kDistribution);
+        // The host band is DECLARED but not ENABLED: it reserves its 39 inputs and 7 outputs
+        // so the port map is frozen now, and contributes no width until its controls exist.
         panelHp = defaultHp();
     }
 
@@ -73,9 +119,24 @@ struct SandsFold : redDot::fold::ContainerModule {
         //
         // Still no params and no lights of its own: the de-param law. Those stay literal
         // because they are the container's own business, not a band's.
+        bandList.push_back(&host);           // frozen order: host, sends, distribution
         bandList.push_back(&sends);
-        config(0, unionInCount(), unionOutCount(), 0);
-        declareAllPorts();    // the Sends band has none; the call is the contract, not a no-op
+        bandList.push_back(&distribution);
+        config(NUM_PARAMS, unionInCount(), unionOutCount(), 0);   // 95 in / 7 out, the frozen union
+
+        // The probe. Its VALUE lives in Monsoon's store; this paramId exists only so a DAW has
+        // something to bind to. Bounds and default match the Sends band's mix-in knob.
+        if (auto* q = configParam<redDot::StoreParamQuantity<Monsoon>>(
+                PROBE_SEND_L0_I0, -1.f, 1.f, 0.f,
+                "AUTOMATION PROBE \xe2\x80\x94 Sends lane 0 mix-in (store-backed)")) {
+            Module* self = this;
+            q->resolve = [self]() { return redDot::lookupMonsoon(self); };
+            // The send-voice slot resolves at CALL time, exactly as the Sends band's knobs do.
+            q->get = [](Monsoon& m) { return m.getMacroSend(m.engine.pe.sendVoice().v, 0, 0); };
+            q->set = [](Monsoon& m, float v) { m.setMacroSend(m.engine.pe.sendVoice().v, 0, 0, v); };
+            probe_ = q;
+        }
+        declareAllPorts();    // host reserves silently, sends has none, distribution configures its 56
         onReset();
     }
 };

@@ -21,6 +21,7 @@
 // background at every allowed width (no seams or flicker); the knobs reading and writing the
 // same store as the old subpanel.
 #include <rack.hpp>
+#include <cstdio>
 #include "SandsFold.hpp"
 #include "Monsoon.hpp"
 #include "SandsMacroSendSubpanel.hpp"   // SandsMacroSendIds (the counts the band static_asserts)
@@ -45,6 +46,29 @@ struct SandsFoldWidget : redDot::fold::ContainerWidget {
         nvgFillColor(vg, nvgRGB(0x9a, 0x9a, 0xa2));
         nvgFontSize(vg, mm2px(1.8f));
         nvgText(vg, mm2px(4.f), box.size.y - mm2px(4.f), "dot modular — fold spike", NULL);
+
+        // ── THE AUTOMATION PROBE'S VERDICT (Rodney 2026-12-03) ──────────────────────────────
+        // Readable without the DAW's automation lane, and it distinguishes the two failures
+        // that look alike from inside Rack: automation that never arrived (nothing changes,
+        // line stays OK with the store's value) from automation that arrived and was dropped
+        // by the non-virtual setImmediateValue path (BYPASS, with the value the DAW sent).
+        if (auto* m = dynamic_cast<SandsFold*>(module)) {
+            if (m->probe_) {
+                char line[96];
+                const bool bypass = m->probe_->bypassed();
+                if (bypass) {
+                    std::snprintf(line, sizeof line, "AUTOMATION: BYPASS — DAW sent %.3f, store unchanged",
+                                  (double)m->probe_->bypassedValue());
+                    nvgFillColor(vg, nvgRGB(0xd4, 0x00, 0x1a));
+                } else {
+                    std::snprintf(line, sizeof line, "AUTOMATION: setValue path — probe reads %.3f",
+                                  (double)m->probe_->getValue());
+                    nvgFillColor(vg, nvgRGB(0x6a, 0x9a, 0x6a));
+                }
+                nvgFontSize(vg, mm2px(1.8f));
+                nvgText(vg, mm2px(4.f), box.size.y - mm2px(7.2f), line, NULL);
+            }
+        }
     }
 };
 

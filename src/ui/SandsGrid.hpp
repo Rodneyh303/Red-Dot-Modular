@@ -67,6 +67,23 @@ namespace SandsGrid {
     // So: use this to SIZE something to a cell in panel mm. Do NOT tile from the grid's
     // origin with it -- the origin is Layout's, 6 px in, and you would be 11.7 px out.
     // Layout::stepWidthF() is the authority for anything inside the editor widget.
+    // ── the control-column cell widths ──
+    // NOT the step pitch. Four DirCells and two OwnerCells used to size themselves with
+    // stepWidthMm(STEP_COUNT), which made them 3.09 mm -- about 9 px -- and tied them to the
+    // grid's column count, so a 64-step grid would have halved them again to 1.5 mm. Neither
+    // cell has anything to do with how many steps the pattern has.
+    //
+    // The owner cell is PAINTED by dotmod_design.owner_block at cell_w_mm = 6.0, so its widget
+    // was covering half its own drawn cell. That one is a mismatch with the art, and
+    // test/lint_editor_width_authority.py now checks it against the generator.
+    //
+    // The direction cell is painted by nothing -- the widget IS the visual -- so its width is
+    // a free choice. 6.5 mm is Rodney's "about doubled" and is also exactly the width of the
+    // CRV popup-trigger button that used to sit beside it, so the column keeps the rhythm it
+    // already had after that button is retired.
+    static constexpr float DIR_CELL_W_MM   = 6.5f;
+    static constexpr float OWNER_CELL_W_MM = 6.0f;
+
     static constexpr float EDGE_MM = 6.f;
     static constexpr float stepWidthMm(int stepCount) {
         return (stepCount > 0) ? (ED_W - 2.f * EDGE_MM) / (float)stepCount : 0.f;

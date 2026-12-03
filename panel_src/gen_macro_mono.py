@@ -37,13 +37,12 @@ def gen_macro(dark, W_MM=259.08):  # 51HP exactly (51 x 5.08mm = 765px) — the 
     # UNCHANGED from the 5-lane layout; the send strip's 10HP is GONE (moved to the
     # SandsMacroSendSubpanel — the spec's "Macro is already big").
     WLEVEL_X=88.   # w-level knob column (CC_PROMPT_04 STEP 1) — the OLD ED_X slot (9mm left-cluster rhythm)
-    WARPEDIT_X=229.   # CC_PROMPT_04 STEP 2: warp curve-editor trigger button column, right of the dir cell
     # UNIFIED ADDRESSING Stage 3: +5mm — the voice-range strip (RANGE_MM, the thin constant-block
     # lane at the TOP of the grid, the Macro tier's authoring surface). The editor BOX grows
     # DOWN; the 7 probability lanes keep their full 13mm and start one strip lower. Mirrors
     # src/ui/SandsGrid.hpp RANGE_LANE_H/polyBoxHeight().
     RANGE_MM=5.0
-    ED_X=97.; ED_W=111.; OWNER_X=214.; DIR_X=221.; DIR_MOD_X=238.; PROB_OUT_X=248.; ED_Y=14.; ED_H=96.   # +9mm (w-level col) +9mm (CRV col); 7 lanes x 13mm + 5mm range strip, editor 14->110
+    ED_X=97.; ED_W=111.; OWNER_X=214.; DIR_X=221.; DIR_MOD_X=238.; PROB_OUT_X=248.; ED_Y=14.; ED_H=96.   # +9mm (w-level col); the CRV col is RETIRED and its 9mm went to the DIR cell; 7 lanes x 13mm + 5mm range strip, editor 14->110
     VR_Y=ED_Y+RANGE_MM*0.5   # (B) VOICE-LOR PARITY: the voice-row CONTROL line — MUST equal SandsGrid::RANGE_ROW_Y (16.5)
     ED_LANE_H=(ED_H-RANGE_MM)/N   # 13mm — the LANE area below the range strip
     # Left-control rows align with the EDITOR lane centres (must match the hpp's rowY).
@@ -73,9 +72,6 @@ def gen_macro(dark, W_MM=259.08):  # 51HP exactly (51 x 5.08mm = 765px) — the 
     A(D.input_group(gx,gy,gw,gh,t,sep_mm=0.5*(JACK_X[-1]+ATTEN_X[0])))
     A(D.editor_recess(ED_X,ED_Y,ED_W,ED_H,t,lanes=7,range_h=RANGE_MM))
     A(D.owner_block(OWNER_X, [ctrlY(r) for r in range(N)], ED_X+ED_W, t, cell_w_mm=6.0))
-    # CC_PROMPT_04 STEP 2: faint backing for the warp curve-editor ("CRV") button column,
-    # right of the dir cell (header text is widget-drawn on Macro, matching its other headers).
-    A(f'<rect x="{px(WARPEDIT_X-4.85):.1f}" y="{px(ED_Y):.1f}" width="{px(9.7):.1f}" height="{px(ED_H):.1f}" rx="{px(1.0):.1f}" fill="#ffffff" fill-opacity="0.05"/>')
     A('</g>')
     A('<g inkscape:label="branding" inkscape:groupmode="layer">')
     A(D.logo_embed(dark, x_mm=W_MM-44.0, y_mm=122.0, target_w_mm=40.0))   # bottom-RIGHT (opposite the helix), tracks the wider panel
@@ -91,7 +87,7 @@ def gen_macro(dark, W_MM=259.08):  # 51HP exactly (51 x 5.08mm = 765px) — the 
         A(D.trim(WLEVEL_X,y,t,t["wellring"]))   # CC_PROMPT_04: w-level (warp depth) — Macro authors the DELEGATED DEFAULT (globalWarpW)
     # (B) VOICE-LOR PARITY: the voice row's control graphics — 3 MONO L/O/R CV jacks + 3
     # global attenuverters at VR_Y (silver trims, the strip's hue-neutral law). NO
-    # spread/wlevel/CRV/prob-out, and NO owner/deleg (the Macro tier IS the global).
+    # spread/wlevel/prob-out, and NO owner/deleg (the Macro tier IS the global).
     for x in JACK_X[:3]:  A(D.jack(x,VR_Y,t))
     for x in ATTEN_X[:3]: A(D.trim(x,VR_Y,t,t["ink"]))
     # (the RHS mix-in send row MOVED to the SandsMacroSendSubpanel — the spec's "Macro is
@@ -116,9 +112,7 @@ def gen_macro(dark, W_MM=259.08):  # 51HP exactly (51 x 5.08mm = 765px) — the 
         # DEFAULT depth per lane (globalWarpW[lane]), same delegation pattern as the spread
         # base above. EVERY lane gets one (booleans too — inert until their consumer warps).
         named(f"param_wlevel_{el}", WLEVEL_X, y)
-        # warp curve-editor trigger buttons (param_warpedit_<editorLane>) — CC_PROMPT_04 STEP 2:
         # Macro's button is ALWAYS available (edits Macro's own delegated-default curve).
-        named(f"param_warpedit_{el}", WARPEDIT_X, y)
         named(f"output_prob_{el}", PROB_OUT_X, y)
     # Direction cells (param_dir_<editorLane>) + gate-mod jacks (input_dir_mod_<editorLane>) —
     # these ARE editor-lane indexed in the C++ (getGlobalDir(editorLane)), so keep `el`.
