@@ -40,7 +40,10 @@ struct SandsFold : redDot::fold::ContainerModule {
     // renumbers jacks and moves the cables in saved patches.
     redDot::SandsMacroHostBand   host;      // a PORT RESERVATION for now; its controls come later
     redDot::SandsSendsBand       sends;
-    redDot::SandsDistributionBand distribution{ /*macroRole=*/true };   // this is the MACRO group
+    // Macro role, this group's band id, this group's port base -- all from the frozen enum.
+    redDot::SandsDistributionBand distribution{ /*macroRole=*/true,
+                                                redDot::sandsMacro::kDistribution,
+                                                redDot::sandsMacro::kDistInBase };
     std::vector<redDot::fold::IFoldBand*> bandList;
 
     // ── the geometry constants, kept as aliases ──
@@ -62,7 +65,7 @@ struct SandsFold : redDot::fold::ContainerModule {
     // bandList is pushed in this order and planPorts slices in list order, so the ids must
     // ascend or a band would be handed another band's base.
     static_assert(redDot::SandsMacroHostBand::kBandId < redDot::SandsSendsBand::kBandId
-                  && redDot::SandsSendsBand::kBandId < redDot::SandsDistributionBand::kBandId,
+                  && redDot::SandsSendsBand::kBandId < redDot::sandsMacro::kDistribution,
                   "the declared band order must ascend by band id");
 
     // the container's own chrome: the lane labels sit left of the band, the title above it
@@ -77,7 +80,7 @@ struct SandsFold : redDot::fold::ContainerModule {
     void onReset() override {
         enabledBands.clear();
         enabledBands.push_back(redDot::SandsSendsBand::kBandId);
-        enabledBands.push_back(redDot::SandsDistributionBand::kBandId);
+        enabledBands.push_back(redDot::sandsMacro::kDistribution);
         // The host band is DECLARED but not ENABLED: it reserves its 39 inputs and 7 outputs
         // so the port map is frozen now, and contributes no width until its controls exist.
         panelHp = defaultHp();

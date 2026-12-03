@@ -32,7 +32,6 @@
 #include "Monsoon.hpp"
 #include "SandsDistributionBandGeometry.hpp"
 #include "SandsDistributionExpander.hpp"   // SandsDistributionIds: modInputId, PARAM_CAPTIONS
-#include "SandsMacroIds.hpp"
 #include "ui/Controls.hpp"                 // Tag_Grey_Trim_Bar
 #include "ui/DexpFocusButton.hpp"          // the lane-focus dot
 #include "ui/FoldContainer.hpp"
@@ -46,13 +45,24 @@ namespace redDot {
 struct SandsDistributionBand : fold::IFoldBand {
     static constexpr int LANES = sandsDist::LANES;
     static constexpr int NPAR  = sandsDist::NPAR;
-    static constexpr int kBandId = sandsMacro::kDistribution;
 
-    // Macro role reads and writes the GLOBAL warp row; East role reads the displayed voice's.
-    explicit SandsDistributionBand(bool macroRole) : macroRole_(macroRole) {}
+    // THE BAND IS GROUP-AGNOSTIC. It used to hardcode sandsMacro::kDistribution as its id and
+    // sandsMacro::inputBase() for its port base, which made it reusable in name only: the East
+    // group gives Distribution band id 1 and port base 47, where Macro gives it 2 and 39.
+    // Building the East container is what exposed that -- the role argument was there for reuse
+    // while the ids silently were not.
+    //
+    // So the container supplies all three from its OWN frozen enum:
+    //   macroRole - Macro writes the GLOBAL warp row, East the displayed voice's
+    //   bandId    - this group's id for this band (persisted in FoldState)
+    //   inBase    - this band's slice of this group's union
+    // declarePorts cross-checks inBase against the base the container's port plan computes, so
+    // the constructor value and the plan have to agree.
+    SandsDistributionBand(bool macroRole, int bandId, int inBase)
+        : macroRole_(macroRole), bandId_(bandId), inBase_(inBase) {}
 
     // ── IFoldBand ──
-    int         bandId()          const override { return kBandId; }
+    int         bandId()          const override { return bandId_; }
     const char* title()           const override { return "DISTRIBUTION"; }
     float       contentExtentPx() const override { return fold::mmToPx(sandsDist::BAND_WIDTH_MM); }
     // NOT a jack panel despite its 56 jacks. isJackPanel() drives EDGE-PINNING, and this is a
@@ -62,13 +72,19 @@ struct SandsDistributionBand : fold::IFoldBand {
     bool        isJackPanel()     const override { return false; }
     fold::BandEdge edge()         const override { return fold::BandEdge::Interior; }
 
-    int inCount()  const override { return sandsMacro::kDistIn;  }
-    int outCount() const override { return sandsMacro::kDistOut; }
+    // The panel's own jack count, not a group constant: both groups host the same 56.
+    int inCount()  const override { return LANES * NPAR; }
+    int outCount() const override { return 0; }
 
     // The container passes this band's slice of the frozen union. Local id is the expander's
     // own modInputId(l, p), so the tooltips and the ordering match the standalone panel.
     void declarePorts(rack::engine::Module* m, int inBase, int /*outBase*/) const override {
         if (!m) return;
+        // The container's port plan and the base this band was constructed with must agree.
+        // They come from the same frozen enum by two routes (planPorts walks the declared band
+        // list; the constructor is handed inputBase(id)), so a disagreement means the band list
+        // and the enum have drifted apart -- which is how cables move in saved patches.
+        if (inBase != inBase_) return;
         static const char* const* laneNames = dotModular::SandsLaneNames::EDITOR;
         for (int l = 0; l < LANES; ++l)
             for (int p = 0; p < NPAR; ++p)
@@ -184,7 +200,7 @@ struct SandsDistributionBand : fold::IFoldBand {
         // The port widget is just a child (Rack's addInput "just calls addChild() with
         // additional checking", and getInput scans children), so releasePlaced's
         // removeChild + delete is the right teardown for these too.
-        const int inBase = sandsMacro::inputBase(kBandId);
+        const int inBase = inBase_;   // this group's slice, handed in at construction
         for (int l = 0; l < LANES; ++l)
             for (int p = 0; p < NPAR; ++p) {
                 const rack::math::Vec c = at(sandsDist::jackXRel(visualCol(p)), sandsDist::rowY(l));
@@ -227,6 +243,8 @@ private:
     }
 
     bool macroRole_ = true;
+    int  bandId_ = -1;
+    int  inBase_ = 0;
     int  editorLane_ = 0;      // which lane the (not yet placed) editor would show
     std::vector<rack::widget::Widget*> placed;
 };

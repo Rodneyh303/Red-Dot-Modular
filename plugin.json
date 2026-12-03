@@ -261,6 +261,16 @@
       ]
     },
     {
+      "slug": "SandsEastFold",
+      "name": "Sands East Fold",
+      "description": "The Sands EAST fold container: a runtime-resizable panel hosting the East visual host and, optionally, the Distribution band in its per-voice EAST role. The same Distribution band class the Macro group hosts, constructed for the other role.",
+      "tags": [
+        "Expander",
+        "Digital",
+        "Utility"
+      ]
+    },
+    {
       "slug": "PhaseDistortion",
       "name": "Phase Distortion",
       "description": "Standalone phase distortion: 8 phase channels, per-channel warp/tilt/gap/atom sets, the shared transform. EVERY Monsoon's phase and subphase patch from its outputs (one-sample hop by design; a direct source path desyncs by one sample).",
