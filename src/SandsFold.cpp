@@ -54,16 +54,37 @@ struct SandsFoldWidget : redDot::fold::ContainerWidget {
         // by the non-virtual setImmediateValue path (BYPASS, with the value the DAW sent).
         if (auto* m = dynamic_cast<SandsFold*>(module)) {
             if (m->probe_) {
-                char line[96];
-                const bool bypass = m->probe_->bypassed();
-                if (bypass) {
-                    std::snprintf(line, sizeof line, "AUTOMATION: BYPASS — DAW sent %.3f, store unchanged",
-                                  (double)m->probe_->bypassedValue());
-                    nvgFillColor(vg, nvgRGB(0xd4, 0x00, 0x1a));
-                } else {
-                    std::snprintf(line, sizeof line, "AUTOMATION: setValue path — probe reads %.3f",
-                                  (double)m->probe_->getValue());
-                    nvgFillColor(vg, nvgRGB(0x6a, 0x9a, 0x6a));
+                // FOUR states, not two. The first readout inferred the verdict from bypassed(),
+                // which is false whenever setValue has never run -- so "the host wrote params[]
+                // behind us", "there is no store", and "nothing arrived" all rendered as the
+                // green success line. Report the facts instead and let the reader see which.
+                char line[128];
+                const redDot::probe::Facts f = m->probe_->facts();
+                switch (redDot::probe::classify(f)) {
+                    case redDot::probe::State::NoStore:
+                        std::snprintf(line, sizeof line,
+                                      "AUTOMATION: NO MONSOON — param %.3f, nothing to write to",
+                                      (double)f.paramValue);
+                        nvgFillColor(vg, nvgRGB(0xd4, 0x00, 0x1a));
+                        break;
+                    case redDot::probe::State::Bypassed:
+                        std::snprintf(line, sizeof line,
+                                      "AUTOMATION: BYPASS — host sent %.3f, store %.3f (setImmediateValue)",
+                                      (double)f.paramValue, (double)f.storeValue);
+                        nvgFillColor(vg, nvgRGB(0xd4, 0x00, 0x1a));
+                        break;
+                    case redDot::probe::State::SetValuePath:
+                        std::snprintf(line, sizeof line,
+                                      "AUTOMATION: setValue path — store %.3f, param %.3f",
+                                      (double)f.storeValue, (double)f.paramValue);
+                        nvgFillColor(vg, nvgRGB(0x6a, 0x9a, 0x6a));
+                        break;
+                    case redDot::probe::State::Idle:
+                        std::snprintf(line, sizeof line,
+                                      "AUTOMATION: idle — param %.3f, store %.3f, no write seen yet",
+                                      (double)f.paramValue, (double)f.storeValue);
+                        nvgFillColor(vg, nvgRGB(0x9a, 0x9a, 0xa2));
+                        break;
                 }
                 nvgFontSize(vg, mm2px(1.8f));
                 nvgText(vg, mm2px(4.f), box.size.y - mm2px(7.2f), line, NULL);

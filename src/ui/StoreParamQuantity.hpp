@@ -41,6 +41,8 @@
 #include <cmath>
 #include <functional>
 
+#include "StoreParamProbeCore.hpp"   // the verdict, Rack-free so it can be tested
+
 namespace redDot {
 
 template <class TModule>
@@ -87,6 +89,39 @@ struct StoreParamQuantity : rack::engine::ParamQuantity {
         rack::engine::Param* p = getParam();
         return p ? p->getValue() : 0.f;
     }
+
+    // ── WHY bypassed() ALONE IS NOT ENOUGH (Rodney's Bitwig run, 2026-12-03) ────────────────
+    // bypassed() returns false when wrote_ is false, and wrote_ is only set by writeThrough(),
+    // which only setValue() calls. So if the host writes through the NON-VIRTUAL
+    // setImmediateValue -- the exact case this class exists to detect -- setValue never runs,
+    // wrote_ stays false, and bypassed() reports false forever. Rodney saw the symptom: a
+    // Monsoon attached, Bitwig sending -0.59, and the readout green at 0.000. A check that
+    // cannot fail for the reason it claims.
+    //
+    // The fix is to stop inferring and report the three facts separately. The caller can then
+    // tell apart: no store to write to / the host moved params[] and we never did / we wrote
+    // and it stuck / nothing has happened yet.
+    bool storeReachable() { return (resolve ? resolve() : nullptr) != nullptr; }
+    bool everWroteThrough() const { return wrote_; }
+    float paramValue() {                    // params[] -- what the host actually moved
+        rack::engine::Param* p = getParam();
+        return p ? p->getValue() : 0.f;
+    }
+    float storeValue() { return getValue(); }   // the store -- what the instrument reads
+
+    // The facts, for probe::classify(). Gathered here because only this class can reach
+    // params[] and the store; the VERDICT is in StoreParamProbeCore.hpp so it can be tested
+    // without Rack.
+    probe::Facts facts() {
+        probe::Facts f;
+        f.storeReachable = storeReachable();
+        f.everWrote      = wrote_;
+        f.paramValue     = paramValue();
+        f.storeValue     = storeValue();
+        f.lastWrote      = lastWrote_;
+        return f;
+    }
+    probe::State state(float eps = 1e-4f) { return probe::classify(facts(), eps); }
 
 private:
     void writeThrough(float v) {
