@@ -262,7 +262,13 @@ float ParameterManager::getPolyAccent(int voiceIdx) const {
         auto& params = (*cachedPolyVoiceExpander)->params;
         auto& inputs = (*cachedPolyVoiceExpander)->inputs;
 
-        int paramId = POLY_ACCENT_PARAM_1 + voiceIdx;
+        // STRAITS' id, not Monsoon's. These five getters read the EXPANDER's params[] by
+        // id, which is the one cross-module contract on Straits' param space: the family
+        // bases and the 15-wide stride. Straits used to host these at Monsoon's
+        // POLY_*_PARAM_1, which forced its array to span Monsoon's whole namespace and
+        // exported 59 nameless slots to the DAW. cachedPolyVoiceExpander is typed
+        // MonsoonStraitsExpander*, so Straits is the only host these can come from.
+        int paramId = StraitsIds::POLY_ACCENT_PARAM_1 + voiceIdx;
         if (paramId < (int)params.size()) {
             v = params[paramId].getValue();
         }
@@ -290,7 +296,7 @@ float ParameterManager::getPolyQmixLevel(int voiceIdx) const {
     if (cachedPolyVoiceExpander && *cachedPolyVoiceExpander) {
         auto& params = (*cachedPolyVoiceExpander)->params;
 
-        int paramId = POLY_QMIX_PARAM_1 + voiceIdx;
+        int paramId = StraitsIds::POLY_QMIX_PARAM_1 + voiceIdx;
         if (paramId < (int)params.size()) {
             v = params[paramId].getValue();
         }
@@ -308,7 +314,7 @@ float ParameterManager::getPolyVariation(int voiceIdx) const {
     float v = (mainModule ? mainModule->params[VARIATION_PARAM].getValue() : 0.5f);
     if (cachedPolyVoiceExpander && *cachedPolyVoiceExpander) {
         auto& params = (*cachedPolyVoiceExpander)->params;
-        int paramId = POLY_VARIATION_PARAM_1 + voiceIdx;
+        int paramId = StraitsIds::POLY_VARIATION_PARAM_1 + voiceIdx;
         if (paramId < (int)params.size()) {
             v = params[paramId].getValue();
         }
@@ -323,7 +329,7 @@ float ParameterManager::getPolyLegato(int voiceIdx) const {
     float v = (mainModule ? mainModule->params[LEGATO_PARAM].getValue() : 0.0f);
     if (cachedPolyVoiceExpander && *cachedPolyVoiceExpander) {
         auto& params = (*cachedPolyVoiceExpander)->params;
-        int paramId = POLY_LEGATO_PARAM_1 + voiceIdx;
+        int paramId = StraitsIds::POLY_LEGATO_PARAM_1 + voiceIdx;
         if (paramId < (int)params.size()) {
             v = params[paramId].getValue();
         }
@@ -342,7 +348,7 @@ float ParameterManager::getPolyRest(int voiceIdx) const {
         auto& inputs = (*cachedPolyVoiceExpander)->inputs;
         
         // Get rest probability for this voice
-        int paramId = POLY_REST_PARAM_1 + voiceIdx;
+        int paramId = StraitsIds::POLY_REST_PARAM_1 + voiceIdx;
         if (paramId < (int)params.size()) {
             v = params[paramId].getValue();
         }

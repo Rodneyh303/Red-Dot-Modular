@@ -20,10 +20,11 @@ using namespace MonsoonIds;
 // gate-low / 0V. Voice count is set by the context menu on the parent Monsoon
 // (engine.numPolyVoices); Straits just reads it.
 //
-// REST/ACCENT base-level PARAMS reuse the existing MonsoonIds::POLY_REST_PARAM_*
-// / POLY_ACCENT_PARAM_* enums (voices 2..16 = 15 poly voices; voice 1/mono's
-// rest/accent lives on the parent Monsoon). No new engine plumbing — this is a
-// panel + I/O simplification of what already exists.
+// REST/ACCENT base-level PARAMS used to reuse MonsoonIds::POLY_REST_PARAM_* /
+// POLY_ACCENT_PARAM_*. They are StraitsIds' own now (see ParamIds below for why:
+// borrowing Monsoon's numbering made Straits size params[] to 140 and export 59
+// nameless slots). Voices 2..16 = 15 poly voices; voice 1/mono's rest/accent
+// lives on the parent Monsoon and is MIRRORED here, not owned.
 //
 // CV MODULATION of these levels moves OUT to the separate Causeway expander;
 // per-voice mono OUT jacks move to the separate Changi expander. Straits itself
@@ -43,13 +44,66 @@ namespace StraitsIds {
         POLY_ACCENT_OUT,   // 16ch accent gate
         NUM_OUTPUTS
     };
-    // Straits reuses MonsoonIds for the rest/accent params, but the VOICE-COUNT knob is
-    // Straits' OWN control (poly is gated on Straits being present, so Straits owns "how
-    // many"). It lives ABOVE Monsoon's param namespace so it can't collide.
+    // ── STRAITS' OWN PARAM SPACE, contiguous ───────────────────────────────────────────────
+    // This enum used to open with VOICE_COUNT_PARAM = MonsoonIds::NUM_PARAMS and otherwise
+    // borrow Monsoon's ids: the mono mirrors at Monsoon's own REST_PARAM/ACCENT_KNOB/etc., the
+    // poly knobs at Monsoon's POLY_*_PARAM_1 + i. Straits therefore sized params[] to 140 and
+    // configured 81 of them, so 59 slots reached the DAW nameless -- the same bug Monsoon had,
+    // and the same cause: two modules sharing one id enum, each configuring a different subset
+    // and each sizing its array to the whole thing.
+    //
+    // The ids are Straits' own now and run 0..80 with no holes. Nothing outside this module
+    // needs Monsoon's numbering for them:
+    //   - the MONO MIRRORS were never the same slots as Monsoon's. Straits configParam'd them
+    //     at Monsoon's ids ON ITS OWN ARRAY, which is a different array; the parent's values
+    //     are read separately off the parent (MonsoonStraitsExpander.cpp reads
+    //     m->params[MonsoonIds::REST_PARAM], and still does -- that is the parent's slot and
+    //     it has not moved).
+    //   - the POLY KNOBS are read by Monsoon's engine off THIS module's array
+    //     (MonsoonParameterManager's five getters), which now index these ids. Straits is the
+    //     only model that can be cachedPolyVoiceExpander -- the field is typed
+    //     MonsoonStraitsExpander* -- so there is no second host to keep in step.
+    //
+    // Param ids renumber, which moves them in saved patches. CLAUDE.md: no backward
+    // compatibility for saved patches, and never shape a design around one.
     enum ParamIds {
-        VOICE_COUNT_PARAM = MonsoonIds::NUM_PARAMS,  // stepped 1..16; Monsoon READS this
+        // Voice 1 (mono) mirrors of the parent's knobs. The PARENT stays authoritative; these
+        // exist so the panel has knobs with ranges, driven each frame from the parent.
+        MONO_REST_PARAM,
+        MONO_ACCENT_PARAM,
+        MONO_QMIX_PARAM,
+        MONO_VARIATION_PARAM,
+        MONO_LEGATO_PARAM,
+
+        // Voices 2..16, 15 each. Monsoon's engine reads these off this module by id, so the
+        // five bases and the 15-wide stride are a cross-module contract: keep each family
+        // contiguous and keep POLY_VOICES at 15.
+        POLY_REST_PARAM_1,
+        POLY_REST_PARAM_LAST = POLY_REST_PARAM_1 + 14,
+        POLY_ACCENT_PARAM_1,
+        POLY_ACCENT_PARAM_LAST = POLY_ACCENT_PARAM_1 + 14,
+        POLY_QMIX_PARAM_1,
+        POLY_QMIX_PARAM_LAST = POLY_QMIX_PARAM_1 + 14,
+        POLY_VARIATION_PARAM_1,
+        POLY_VARIATION_PARAM_LAST = POLY_VARIATION_PARAM_1 + 14,
+        POLY_LEGATO_PARAM_1,
+        POLY_LEGATO_PARAM_LAST = POLY_LEGATO_PARAM_1 + 14,
+
+        VOICE_COUNT_PARAM,      // stepped 1..16; Monsoon READS this
         NUM_PARAMS
     };
+    static constexpr int POLY_VOICES = 15;
+    static_assert(POLY_REST_PARAM_LAST + 1 == POLY_ACCENT_PARAM_1
+                  && POLY_ACCENT_PARAM_LAST + 1 == POLY_QMIX_PARAM_1
+                  && POLY_QMIX_PARAM_LAST + 1 == POLY_VARIATION_PARAM_1
+                  && POLY_VARIATION_PARAM_LAST + 1 == POLY_LEGATO_PARAM_1,
+                  "each poly family must be 15 contiguous ids with the next starting right "
+                  "after -- MonsoonParameterManager reads base + voiceIdx, so a gap would "
+                  "read the neighbouring family's knob");
+    static_assert(NUM_PARAMS == 81,
+                  "Straits configures exactly 81 params: 5 mono mirrors, 5 poly families of "
+                  "15, and the voice count. If this changes, the count is wrong somewhere -- "
+                  "every declared slot is exported to the DAW whether configured or not");
     // Straits' OWN inputs (poly is gated on Straits being present, so the poly quantiser CV
     // in lives here). QUANTISER UNIFICATION Q2: the external note-CV source for the quantiser
     // modes — a 16-channel poly cable, ch0 = mono/voice 1, ch1..15 = poly voices 2..16 (the
@@ -110,29 +164,29 @@ struct MonsoonStraitsExpander : Module {
         // Voice 1 (mono) rest/accent: these knobs MIRROR the parent Monsoon's mono rest/accent
         // (driven each frame in process()). Configured here so the params exist with range; the
         // parent stays authoritative (see getRest/getAccent in the parameter manager).
-        configParam(MonsoonIds::REST_PARAM,  0.f, 1.f, 0.1f, "Voice 1 (mono) Rest Probability - follows Monsoon");
-        configParam(MonsoonIds::ACCENT_KNOB, 0.f, 1.f, 0.f,  "Voice 1 (mono) Accent Probability - follows Monsoon");
+        configParam(StraitsIds::MONO_REST_PARAM,  0.f, 1.f, 0.1f, "Voice 1 (mono) Rest Probability - follows Monsoon");
+        configParam(StraitsIds::MONO_ACCENT_PARAM, 0.f, 1.f, 0.f,  "Voice 1 (mono) Accent Probability - follows Monsoon");
         // Voice 1 (mono) q-mix LEVEL mirror — like rest/accent above, this knob MIRRORS the parent
         // Monsoon's QMIX_LEVEL_PARAM (driven from the widget each frame). Configured here so the param
         // exists with range; the parent stays authoritative (the engine reads Monsoon's own knob).
-        configParam(MonsoonIds::QMIX_LEVEL_PARAM, 0.f, 1.f, 0.f, "Voice 1 (mono) Q-mix Level - follows Monsoon");
+        configParam(StraitsIds::MONO_QMIX_PARAM, 0.f, 1.f, 0.f, "Voice 1 (mono) Q-mix Level - follows Monsoon");
         // Voice 1 (mono) VARIATION + LEGATO mirrors — like rest/accent/q-mix above, these knobs
         // MIRROR the parent Monsoon's mono VARIATION_PARAM / LEGATO_PARAM (driven each frame).
-        configParam(MonsoonIds::VARIATION_PARAM, 0.f, 1.f, 0.5f, "Voice 1 (mono) Variation - follows Monsoon");
-        configParam(MonsoonIds::LEGATO_PARAM,    0.f, 1.f, 0.0f, "Voice 1 (mono) Legato - follows Monsoon");
+        configParam(StraitsIds::MONO_VARIATION_PARAM, 0.f, 1.f, 0.5f, "Voice 1 (mono) Variation - follows Monsoon");
+        configParam(StraitsIds::MONO_LEGATO_PARAM,    0.f, 1.f, 0.0f, "Voice 1 (mono) Legato - follows Monsoon");
 
         // Per-poly-voice REST + ACCENT + Q-MIX + VARIATION + LEGATO knobs (voices 2..16 = 15 each).
         // Voice 1 (mono) params live on the parent Monsoon (mirrored above).
-        for (int i = 0; i < 15; i++) {
-            configParam(MonsoonIds::POLY_REST_PARAM_1 + i, 0.f, 1.f, 0.1f,
+        for (int i = 0; i < StraitsIds::POLY_VOICES; i++) {
+            configParam(StraitsIds::POLY_REST_PARAM_1 + i, 0.f, 1.f, 0.1f,
                         "Voice " + std::to_string(i + 2) + " Rest Probability");
-            configParam(MonsoonIds::POLY_ACCENT_PARAM_1 + i, 0.f, 1.f, 0.f,
+            configParam(StraitsIds::POLY_ACCENT_PARAM_1 + i, 0.f, 1.f, 0.f,
                         "Voice " + std::to_string(i + 2) + " Accent Probability");
-            configParam(MonsoonIds::POLY_QMIX_PARAM_1 + i, 0.f, 1.f, 0.f,
+            configParam(StraitsIds::POLY_QMIX_PARAM_1 + i, 0.f, 1.f, 0.f,
                         "Voice " + std::to_string(i + 2) + " Q-mix Level");
-            configParam(MonsoonIds::POLY_VARIATION_PARAM_1 + i, 0.f, 1.f, 0.5f,
+            configParam(StraitsIds::POLY_VARIATION_PARAM_1 + i, 0.f, 1.f, 0.5f,
                         "Voice " + std::to_string(i + 2) + " Variation Probability");
-            configParam(MonsoonIds::POLY_LEGATO_PARAM_1 + i, 0.f, 1.f, 0.0f,
+            configParam(StraitsIds::POLY_LEGATO_PARAM_1 + i, 0.f, 1.f, 0.0f,
                         "Voice " + std::to_string(i + 2) + " Legato Probability");
         }
 

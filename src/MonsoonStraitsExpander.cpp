@@ -155,7 +155,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
         //    Monsoon stays authoritative (the engine reads its knob); these just display it.
         //    Arc queued with voice -1 = the MONO lane, so it shows the same Causeway/mono mod arc
         //    that Monsoon's own rest/accent knobs show. ──
-        bindParam<redDot::Themed_Compact_Cog_Dim>("param_rest_0", MonsoonIds::REST_PARAM,
+        bindParam<redDot::Themed_Compact_Cog_Dim>("param_rest_0", StraitsIds::MONO_REST_PARAM,
             std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this](redDot::Themed_Compact_Cog_Dim* k){
                 k->lightWhen = [this](){ return themeLight_; };
                 k->lockWhen = [](){ return true; };
@@ -165,7 +165,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                 };
                 queueArc(k, -1, 0);
             }));
-        bindParam<redDot::Themed_Compact_Cog_Dim>("param_accent_0", MonsoonIds::ACCENT_KNOB,
+        bindParam<redDot::Themed_Compact_Cog_Dim>("param_accent_0", StraitsIds::MONO_ACCENT_PARAM,
             std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this](redDot::Themed_Compact_Cog_Dim* k){
                 k->lightWhen = [this](){ return themeLight_; };
                 k->lockWhen = [](){ return true; };
@@ -178,7 +178,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
         // ── voice 0 = mono Q-MIX: LOCKED knob that MIRRORS the parent Monsoon's QMIX_LEVEL_PARAM,
         //    exactly like the mono rest/accent mirrors above. Q-mix now has a Causeway CV path
         //    (QMIX_CV_INPUT ch0), so its mod-arc shows the effective-vs-set delta — lane 2, voice -1.
-        bindParam<redDot::Themed_Compact_Cog_Dim>("param_qmix_0", MonsoonIds::QMIX_LEVEL_PARAM,
+        bindParam<redDot::Themed_Compact_Cog_Dim>("param_qmix_0", StraitsIds::MONO_QMIX_PARAM,
             std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this](redDot::Themed_Compact_Cog_Dim* k){
                 k->lightWhen = [this](){ return themeLight_; };
                 k->lockWhen = [](){ return true; };
@@ -190,7 +190,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
             }));
         // ── voice 0 = mono VARIATION + LEGATO: LOCKED knobs mirroring Monsoon's VARIATION_PARAM /
         //    LEGATO_PARAM, exactly like the mono rest/accent/q-mix mirrors above.
-        bindParam<redDot::Themed_Compact_Cog_Dim>("param_variation_0", MonsoonIds::VARIATION_PARAM,
+        bindParam<redDot::Themed_Compact_Cog_Dim>("param_variation_0", StraitsIds::MONO_VARIATION_PARAM,
             std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this](redDot::Themed_Compact_Cog_Dim* k){
                 k->lightWhen = [this](){ return themeLight_; };
                 k->lockWhen = [](){ return true; };
@@ -200,7 +200,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                 };
                 queueArc(k, -1, 5);
             }));
-        bindParam<redDot::Themed_Compact_Cog_Dim>("param_legato_0", MonsoonIds::LEGATO_PARAM,
+        bindParam<redDot::Themed_Compact_Cog_Dim>("param_legato_0", StraitsIds::MONO_LEGATO_PARAM,
             std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this](redDot::Themed_Compact_Cog_Dim* k){
                 k->lightWhen = [this](){ return themeLight_; };
                 k->lockWhen = [](){ return true; };
@@ -222,14 +222,14 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                 // is active iff activeVoices_ >= i. Only dim when CONNECTED (-1 = show all).
                 return activeVoices_ >= 0 && voiceNum > activeVoices_;
             };
-            bindParam<redDot::Themed_Compact_Cog_Dim>("param_rest_"   + r, MonsoonIds::POLY_REST_PARAM_1   + polyIdx,
+            bindParam<redDot::Themed_Compact_Cog_Dim>("param_rest_"   + r, StraitsIds::POLY_REST_PARAM_1   + polyIdx,
                 std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this, polyIdx, dimIfInactive](redDot::Themed_Compact_Cog_Dim* k){
                     k->lightWhen = [this](){ return themeLight_; };
                     k->dimWhen   = dimIfInactive;
                     k->lockWhen  = dimIfInactive;   // inactive voice → inoperative (was draggable)
                     queueArc(k, polyIdx, 0);
                 }));
-            bindParam<redDot::Themed_Compact_Cog_Dim>("param_accent_" + r, MonsoonIds::POLY_ACCENT_PARAM_1 + polyIdx,
+            bindParam<redDot::Themed_Compact_Cog_Dim>("param_accent_" + r, StraitsIds::POLY_ACCENT_PARAM_1 + polyIdx,
                 std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this, polyIdx, dimIfInactive](redDot::Themed_Compact_Cog_Dim* k){
                     k->lightWhen = [this](){ return themeLight_; };
                     k->dimWhen   = dimIfInactive;
@@ -240,7 +240,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
             // dim/lock-when-inactive). Q-mix now has a Causeway CV path (QMIX_CV_INPUT attenuated
             // by the per-voice/global q-mix attenuators), so its mod-arc shows the effective-vs-set
             // delta — lane 2 in the arc resolver (REST=0, ACCENT=1, QMIX=2).
-            bindParam<redDot::Themed_Compact_Cog_Dim>("param_qmix_"   + r, MonsoonIds::POLY_QMIX_PARAM_1   + polyIdx,
+            bindParam<redDot::Themed_Compact_Cog_Dim>("param_qmix_"   + r, StraitsIds::POLY_QMIX_PARAM_1   + polyIdx,
                 std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this, polyIdx, dimIfInactive](redDot::Themed_Compact_Cog_Dim* k){
                     k->lightWhen = [this](){ return themeLight_; };
                     k->dimWhen   = dimIfInactive;
@@ -248,14 +248,14 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                     queueArc(k, polyIdx, 2);
                 }));
                 // Per-voice VARIATION + LEGATO knobs, mirroring rest/accent/q-mix above.
-                bindParam<redDot::Themed_Compact_Cog_Dim>("param_variation_" + r, MonsoonIds::POLY_VARIATION_PARAM_1 + polyIdx,
+                bindParam<redDot::Themed_Compact_Cog_Dim>("param_variation_" + r, StraitsIds::POLY_VARIATION_PARAM_1 + polyIdx,
                     std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this, polyIdx, dimIfInactive](redDot::Themed_Compact_Cog_Dim* k){
                         k->lightWhen = [this](){ return themeLight_; };
                         k->dimWhen   = dimIfInactive;
                         k->lockWhen  = dimIfInactive;
                         queueArc(k, polyIdx, 5);
                     }));
-                bindParam<redDot::Themed_Compact_Cog_Dim>("param_legato_" + r, MonsoonIds::POLY_LEGATO_PARAM_1 + polyIdx,
+                bindParam<redDot::Themed_Compact_Cog_Dim>("param_legato_" + r, StraitsIds::POLY_LEGATO_PARAM_1 + polyIdx,
                     std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this, polyIdx, dimIfInactive](redDot::Themed_Compact_Cog_Dim* k){
                         k->lightWhen = [this](){ return themeLight_; };
                         k->dimWhen   = dimIfInactive;
