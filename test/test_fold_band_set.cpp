@@ -25,9 +25,9 @@ static int oracleWidthHp(float basePx, const std::vector<FoldBand>& bands) {
         if (std::isfinite(b.extentPx) && b.extentPx > 0.f) total += b.extentPx;
     int hp = (int)std::ceil(total / 15.0);        // kGridPx literal
     if (hp < 12) hp = 12;                          // kMinHp
-    if (hp > 120) return 120;                       // kMaxHp (always allowed, grid ignored)
+    if (hp > kMaxHp) return kMaxHp;                 // the cap is always allowed, grid ignored
     if (((hp - 12) % 2) != 0) hp += 1;             // snap up to the 2-HP grid from the floor
-    if (hp > 120) hp = 120;
+    if (hp > kMaxHp) hp = kMaxHp;
     return hp;
 }
 
@@ -68,7 +68,8 @@ int main() {
         int got = widthHpForBands(base, sets[i]);
         int want = oracleWidthHp(base, sets[i]);
         CHECK(got == want, "width matches oracle");
-        CHECK(got >= 12 && got <= 120 && (got == 120 || (got - 12) % 2 == 0), "width is an allowed HP");
+        CHECK(got >= kMinHp && got <= kMaxHp && (got == kMaxHp || (got - kMinHp) % kStepHp == 0),
+              "width is an allowed HP");
     }
 
     // 2. WIDTH is ORDER-INDEPENDENT (a sum): permuting the band list gives the same HP.
@@ -120,13 +121,18 @@ int main() {
         CHECK(!jackAfterInterior, "no interior band after a right-edge jack");
     }
 
-    // 5. CAP: content wider than kMaxHp caps at 120 and bandWouldExceedCap flags the pop-out.
+    // 5. CAP: content wider than kMaxHp caps there, and bandWouldExceedCap flags the pop-out.
+    // The cap is read off the core, not restated: a literal here was a second copy of the
+    // number, and raising kMaxHp from 120 to 256 broke this for the wrong reason.
     {
-        std::vector<FoldBand> huge = { mk(1, 120.f*15.f, BandEdge::Interior, 0, false) }; // 120 HP of content
-        CHECK(widthHpForBands(0.f, huge) == 120, "content capped at kMaxHp");
+        std::vector<FoldBand> huge = { mk(1, (float)kMaxHp*15.f, BandEdge::Interior, 0, false) };
+        CHECK(widthHpForBands(0.f, huge) == kMaxHp, "content capped at kMaxHp");
         CHECK(bandWouldExceedCap(0.f, huge, 15.f) == true, "one more HP over the cap is refused");
         std::vector<FoldBand> small = { mk(1, 90.f, BandEdge::Interior, 0, false) };
         CHECK(bandWouldExceedCap(120.f, small, 150.f) == false, "a fitting pop-out is allowed");
+        // and the cap genuinely binds somewhere, so the check above is not vacuous
+        CHECK(bandWouldExceedCap(0.f, huge, 15.f) != bandWouldExceedCap(0.f, small, 15.f),
+              "the cap separates an over-cap pop-out from a fitting one");
     }
 
     // 6. REMOVAL GUARD: block/warn only for a cabled jack panel.

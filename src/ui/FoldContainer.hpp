@@ -81,6 +81,15 @@ struct IFoldBand {
     // Bands own their placed children's lifetime only through the host widget (addChild), so
     // re-layout must be able to drop them. The container calls this before re-placing.
     virtual void releasePlaced() {}
+
+    // Per-frame, for a band whose widgets must follow store state that something OTHER than
+    // those widgets can change -- a patch load, a second panel, a CV input. A band that only
+    // writes on interaction needs nothing here, which is why it defaults to empty.
+    //
+    // Why it exists at all: the standalone panels do this work in their own ModuleWidget::step,
+    // and a band has no step of its own. Without it a re-hosted widget either goes stale or
+    // has to poll from draw(), which is const and runs only when visible.
+    virtual void step(rack::app::ModuleWidget* /*host*/) {}
 };
 
 // ── Plugin side — the container's Module ───────────────────────────────────────────────
@@ -314,6 +323,19 @@ struct ContainerWidget : rack::app::ModuleWidget {
         for (const BandPlacement& p : placements) {
             IFoldBand* b = bandById(p.id);
             if (b) b->place(this, p.x0Px);     // x0Px is absolute: the chrome is in it
+        }
+    }
+
+    // Only the PLACED bands get stepped. An enabled band that has not been placed yet has no
+    // widgets to sync, and a disabled one has none at all -- stepping either would be asking a
+    // band to follow state it is not showing.
+    void step() override {
+        rack::app::ModuleWidget::step();
+        ContainerModule* m = containerModule();
+        if (!m) return;
+        for (const BandPlacement& p : placements) {
+            IFoldBand* b = bandById(p.id);
+            if (b) b->step(this);
         }
     }
 

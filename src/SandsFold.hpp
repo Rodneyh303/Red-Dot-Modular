@@ -99,10 +99,15 @@ struct SandsFold : redDot::fold::ContainerModule {
 
     void onReset() override {
         enabledBands.clear();
+        // The host band carries the lane editor and the voice tabs, so it leads: it is the
+        // display the other two bands' controls are read against.
+        enabledBands.push_back(redDot::sandsMacro::kMacroHost);
         enabledBands.push_back(redDot::SandsSendsBand::kBandId);
         enabledBands.push_back(redDot::sandsMacro::kDistribution);
-        // The host band is DECLARED but not ENABLED: it reserves its 39 inputs and 7 outputs
-        // so the port map is frozen now, and contributes no width until its controls exist.
+        // All three fit now. They did not under the old kMaxHp of 120: their content is
+        // 47.64 + 48.75 + 23.82 = 120.21 HP, so any two fit and three never did, which is why
+        // the host band shipped disabled. The cap was raised rather than the group split --
+        // see FoldPanelWidthCore.hpp for what the cap is actually for.
         panelHp = defaultHp();
     }
 
