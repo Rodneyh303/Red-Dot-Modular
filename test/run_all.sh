@@ -737,7 +737,18 @@ if [ -z "$filter" ] || [[ "distgeom" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ] || [ $portcfg_fail -ne 0 ] || [ $distgeom_fail -ne 0 ]; then
+sendsgeom_fail=0
+if [ -z "$filter" ] || [[ "sendsgeom" == *"$filter"* ]]; then
+  echo "sends band geometry:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  sends band geometry SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_sends_band_geometry.py"; then
+    sendsgeom_fail=1
+  fi
+  echo "-----"
+fi
+
+if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ] || [ $portcfg_fail -ne 0 ] || [ $sendsgeom_fail -ne 0 ] || [ $distgeom_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
@@ -753,6 +764,7 @@ if [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke
   [ $bandcontent_fail -ne 0 ] && echo "FAILED: band-content measure"
   [ $folddpi_fail -ne 0 ] && echo "FAILED: fold dpi vs SDK"
   [ $portcfg_fail -ne 0 ] && echo "FAILED: container port config"
+  [ $sendsgeom_fail -ne 0 ] && echo "FAILED: sends band geometry"
   [ $distgeom_fail -ne 0 ] && echo "FAILED: dist band geometry"
   [ $edwidth_fail -ne 0 ] && echo "FAILED: editor width authority"
   exit 1

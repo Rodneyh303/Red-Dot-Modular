@@ -4,13 +4,20 @@
 // Each band geometry asserts that its own rows follow SandsGrid. That is two separate claims
 // about one shared grid, and it leaves the thing that actually matters unchecked: whether the
 // bands agree WITH EACH OTHER on screen. A change that moved SandsGrid would keep both asserts
-// true while moving both bands, and a band that stopped asking SandsGrid at all would keep
+// true while moving every band, and a band that stopped asking SandsGrid at all would keep
 // compiling until someone looked at a knob row sitting between two lanes.
 //
 // It was that shape before this test existed. The Distribution band took ROW_TOP 27 and
 // ROW_PITCH 12.6 from its own 52 HP expander panel while SandsGrid said 25.5 and 13, so the
 // two drifted from +1.5 mm at lane 0 to -0.9 mm at lane 6 -- nearly level at the ends, worst
 // in the middle, which is the hardest version to notice by eye.
+//
+// AND IT STAYED THAT SHAPE FOR THE SENDS BAND, which this test did not cover until 2026-12-04.
+// Its constants lived in SandsSendsBand.hpp, which includes rack.hpp through IFoldBand, so the
+// test could not reach them -- and that was the band still carrying the subpanel's own
+// 27.0/12.6 while the other two had moved. A test that covers two of three things is how the
+// third keeps its old bug. The constants are in SandsSendsBandGeometry.hpp now, Rack-free,
+// which is what made covering it possible. Every band of a Sands container belongs here.
 //
 // The oracle here is the ladder stated arithmetically, not either header's accessor:
 // lanes start below the voice-LOR strip and step by one lane height.
@@ -21,6 +28,7 @@
 
 #include "../src/SandsDistributionBandGeometry.hpp"
 #include "../src/SandsMacroHostBandGeometry.hpp"
+#include "../src/SandsSendsBandGeometry.hpp"
 #include "../src/ui/SandsGrid.hpp"
 
 static int g_fail = 0;
@@ -44,6 +52,8 @@ int main() {
           "the Distribution band covers the same lane count as the grid");
     CHECK(redDot::sandsMacroHost::LANES == lanes,
           "the Macro host band covers the same lane count as the grid");
+    CHECK(redDot::sandsSends::LANES == lanes,
+          "the Sends band covers the same lane count as the grid");
 
     for (int l = 0; l < lanes; ++l) {
         char msg[160];
@@ -61,12 +71,32 @@ int main() {
                       l, (double)edit, (double)want);
         CHECK(near(edit, want), msg);
 
-        // The one that matters on screen: the two bands level with each other.
+        const float send = redDot::sandsSends::rowY(l);
         std::snprintf(msg, sizeof msg,
-                      "lane %d: knob row %.3f and editor lane %.3f are %.3f mm apart -- side by "
-                      "side in a container that reads as a row not belonging to its lane",
+                      "lane %d: the Sends band's knob row is %.3f, the ladder says %.3f",
+                      l, (double)send, (double)want);
+        CHECK(near(send, want), msg);
+
+        // The one that matters on screen: the bands level with EACH OTHER. Checked pairwise
+        // across all three, not just against the oracle, because that is the comparison a
+        // person makes when the three sit side by side in one container.
+        std::snprintf(msg, sizeof msg,
+                      "lane %d: Distribution knob row %.3f and editor lane %.3f are %.3f mm "
+                      "apart -- side by side in a container that reads as a row not belonging "
+                      "to its lane",
                       l, (double)dist, (double)edit, (double)std::fabs(dist - edit));
         CHECK(near(dist, edit), msg);
+
+        std::snprintf(msg, sizeof msg,
+                      "lane %d: Sends knob row %.3f and editor lane %.3f are %.3f mm apart",
+                      l, (double)send, (double)edit, (double)std::fabs(send - edit));
+        CHECK(near(send, edit), msg);
+
+        std::snprintf(msg, sizeof msg,
+                      "lane %d: Sends knob row %.3f and Distribution knob row %.3f are %.3f mm "
+                      "apart -- the two knob bands of one container",
+                      l, (double)send, (double)dist, (double)std::fabs(send - dist));
+        CHECK(near(send, dist), msg);
     }
 
     // The LOR strip is above lane 0 and the lanes do not start inside it.
@@ -86,6 +116,6 @@ int main() {
           "the last knob row clears the footer at 113 mm");
 
     if (g_fail == 0)
-        std::printf("  ok (%d lanes, both bands on the ladder, rows level)\n", lanes);
+        std::printf("  ok (%d lanes; Macro editor, Sends and Distribution all on the ladder, rows level pairwise)\n", lanes);
     return g_fail == 0 ? 0 : 1;
 }
