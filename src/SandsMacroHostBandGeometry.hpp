@@ -94,6 +94,16 @@ static_assert(laneTopY(0) == LANE_TOP + RANGE_H,
 static_assert(laneCentreY(LANES - 1) < editorBottomY(),
               "the last lane's centre must be inside the editor box");
 
+// Same ladder as every other Sands band. The editor's lanes and the Distribution band's knob
+// rows are the two things that have to be level with each other on screen.
+constexpr bool lanesFollowSandsGrid() {
+    for (int l = 0; l < LANES; ++l)
+        if (laneCentreY(l) != dotModular::SandsGrid::laneRowY(l)) return false;
+    return true;
+}
+static_assert(lanesFollowSandsGrid(),
+              "the editor's lanes must land on SandsGrid's ladder");
+
 // The LOR strip's own hardware row sits at the strip's vertical centre, in the same columns as
 // every lane (SandsGrid's "(B) VOICE-LOR PARITY"). Its jacks are r 3.9 mm per gen_macro_mono.py,
 // so they are TALLER than the 5 mm strip and overhang it by 1.4 mm either side. That is the
