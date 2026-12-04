@@ -51,6 +51,34 @@ persistence manager, and the warp mirror + its display twin (`warpDisplayMix` ->
 all shipped. Suite: `CPATH=/home/claude/simde bash test/run_all.sh` — 202 suites green, plus five gates
 (anchor/bind, array-guard, prob-view chokepoint, store-axis width, probmod vocabulary).
 
+### 2026-12-03/04 — the automation question is SETTLED. Read AUTOMATION_PARAM_BUDGET.md
+Measured in Bitwig against Rack Pro 2.6.6, not reasoned about. The short version, so a new chat
+does not re-derive it:
+- The host param pool is **1024 slots, shared across the Rack instance**, and overflow is a
+  CLIFF — a module past the ceiling exports NOTHING.
+- **Rack Pro writes `params[]` without going through `ParamQuantity::setValue`.** The probe on
+  Sands Fold came back BYPASS. So a store-backed value **cannot** be reached by DAW automation,
+  whatever you do to the quantity. There is no interception trick.
+- `engine::ParamHandle` is `{moduleId, paramId, module}`, so MIDI-Map, MIDI-CC and every
+  Stoermelder mapper can only target a **declared paramId** too. Store-backed knobs are
+  invisible to every mapping route, of which a DAW is only one. That bites harder than
+  the DAW case for a live rig.
+- `config()` sizes `params[]` AND `paramQuantities[]` together and Rack Pro exports one slot per
+  SLOT, not per quantity — so ids a module reserves but never configures export as nameless
+  entries. Monsoon was shipping 90 of them; fixed by `MONSOON_OWN_PARAMS` (49 exported now, was
+  139 declared), gated by `test/lint_monsoon_param_export.py`.
+- Straits at its target of 14 panels x 16 + ~10 base is **234**, and Rodney wants multiple
+  Monsoons. All-real-params is 283/rig, so the 4th rig goes over the cliff. That killed the
+  all-real-params plan.
+
+Six decisions came out of it, all frozen once built because `config()` runs once: Straits'
+16-knob panels store-backed (all 14), the base's ~10 real, ONE pool of 64 on Monsoon (not per
+module — every store-backed control already resolves to Monsoon's `EditorState`) that POLLS
+`params[]` rather than intercepting writes, the Micro's weight faders staying real params, the
+Micro's cents moving to the store with tuning changed by Shophouse Micro scene, and one slot
+kept spare for a scene-morph. The doc carries the arithmetic, the rejected alternatives and the
+open ends (the mapping UI is undesigned; Sikit is not costed).
+
 ### 2026-12-01/02 — the CA (Concept ODR) arc, CA1 through CA11, ALL CLOSED
 Rodney's directive that started it: *"Why is mono in this code still getting special treatment and own code
 paths? … I am so tired of waiting for engine work to finish due to constant odr dry violations and
@@ -396,6 +424,13 @@ Claude cannot verify any of these headless. Listed so a new chat does not re-lit
   delegated lane); VAR/LEG spread reaching V2..V16 with Macro alone; East prob OUT ch1+ tracking the strip;
   East-only voice range strip followed by the engine.
 - Older: Drift as default, retrace under Drift, the VAR/LEG position change, and #404's three panel controls.
+
+### Done 2026-12-03/04, no longer outstanding
+- The AUTOMATION PROBE on Sands Fold: answered BYPASS in Bitwig. Store-backed values are not
+  reachable by DAW automation. See AUTOMATION_PARAM_BUDGET.md; do not re-run it.
+- The 90 nameless export slots: Rodney read them off Bitwig's parameter list (about 30 named
+  Monsoon controls, then 90 entries labelled only "dot.modular", then the dice/scrub/slew tail).
+  Fixed and gated.
 
 ## TRANSITION NOTE
 This is handoff #N — context keeps getting lost across chats despite the docs. The fix: docs ARE the memory;
