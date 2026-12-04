@@ -31,3 +31,37 @@ PatternEngine::varyNoteIndex exactly. "Try on a branch one day."
 Surfaced at the end of the dynamic-MO / subpanel / Cantonment weekend. The big uncertainties (atom purpose
 = dynamic-MO tail dependence; panel pattern = base+subpanels proven) are resolved. These three are
 designed features awaiting build — the path is implementation, not design.
+
+## Column groups: show/hide attenuverters, sends, distribution — SHAPE SETTLED, NOT BUILT
+Rodney, 2026-12-04: "options to show/hide attenuverter columns and distribution related columns. Eg edit
+action like edit attenuverters, sends, distributions. Optimisations to do at some point."
+
+The point is width. Sands Fold with all three bands is 120 HP of content, and most of it is columns the
+user is not editing right now. Hiding a group should RECLAIM its width, not just blank it.
+
+What makes this cheap: **it is the band model at a finer grain.** A band already declares a width, can be
+enabled or disabled, and the container relayouts and resizes to the new min-content floor when the set
+changes. Column groups want exactly that, one level down. Two ways in:
+- Split a host band into column-group bands (jacks / attenuverters / spread+wlevel / editor / right
+  columns). Costs nothing new: ordering, width recovery, persistence and the menu all already work at band
+  granularity. Costs a longer pop-in/out menu.
+- Give IFoldBand a notion of sections, each with its own width and enabled flag. Keeps the menu grouped by
+  band, duplicates the width arithmetic one level down.
+
+The first is the fold model as written. Prefer it unless the menu gets unusable.
+
+### What this depends on, in order
+1. **Nothing calls toggleBand yet.** The band set, the width recovery and the undo all exist; no pop-in/out
+   menu is wired to them. That menu is the prerequisite for any of this, at either granularity.
+2. **The cabled-port guard** — fixed 2026-12-04. It asked isJackPanel (an EDGE-PINNING flag) and so would
+   have let SandsDistributionBand's 56 cables vanish unasked. It takes a port count now. A caller still
+   owes it the "is any of this band's ports actually cabled" reading.
+3. **Knob groups and jack groups are not the same risk.** Hiding attenuverters (knobs) loses nothing — the
+   store holds the values and the widgets come back. Hiding a JACK column removes port widgets, and a port
+   with no widget cannot hold a cable. So jack groups need the guard and knob groups do not. Worth keeping
+   the two kinds of group separate in whatever shape this takes, rather than discovering it later.
+
+### Build the columns group-aware now
+The Macro host band's jack/atten/spread columns are unbuilt (PR #450 placed the editor and tabs only).
+Building them as NAMED GROUPS from the start — rather than one flat place() — is what makes this land
+cheaply later. Doing it afterwards means unpicking a flat placement.

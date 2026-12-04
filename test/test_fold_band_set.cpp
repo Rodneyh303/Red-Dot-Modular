@@ -136,10 +136,18 @@ int main() {
     }
 
     // 6. REMOVAL GUARD: block/warn only for a cabled jack panel.
-    CHECK(removalNeedsGuard(true,  true)  == true,  "cabled jack panel is guarded");
-    CHECK(removalNeedsGuard(true,  false) == false, "uncabled jack panel is free");
-    CHECK(removalNeedsGuard(false, true)  == false, "a cabled knob band is not a jack-panel guard");
-    CHECK(removalNeedsGuard(false, false) == false, "uncabled knob band is free");
+    // The guard asks what the band HAS, not what shape it is. It used to take isJackPanel,
+    // which drives edge-pinning -- so SandsDistributionBand, a 48.75 HP interior band with 56
+    // mod jacks, answered false and its cables would have vanished unasked.
+    CHECK(removalNeedsGuard(1,  true)  == true,  "a cabled band with one port is guarded");
+    CHECK(removalNeedsGuard(56, true)  == true,  "a cabled interior band with 56 jacks is guarded");
+    CHECK(removalNeedsGuard(56, false) == false, "an uncabled band with ports is free to pop");
+    CHECK(removalNeedsGuard(0,  true)  == false, "a band with NO ports cannot be holding a cable");
+    CHECK(removalNeedsGuard(0,  false) == false, "a port-free band is always free to pop");
+    // The regression itself: edge-ness must not decide this. An interior band (which would
+    // have answered isJackPanel false) and an edge strip with the same ports agree.
+    CHECK(removalNeedsGuard(56, true) == removalNeedsGuard(2, true),
+          "port count, not panel shape, decides the guard");
 
     if (g_fail == 0) std::printf("  OK\n");
     else             std::printf("  %d FAILURE(S)\n", g_fail);

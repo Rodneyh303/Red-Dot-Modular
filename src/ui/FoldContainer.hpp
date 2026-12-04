@@ -437,14 +437,15 @@ struct ContainerWidget : rack::app::ModuleWidget {
     // caller's (FoldBandSetCore::removalNeedsGuard) - a jack panel with a patched cable should
     // ask before vanishing, and that is a UI decision, not this function's.
     //
-    // NOTHING CALLS THIS YET, and before something does, the guard needs a different question.
-    // removalNeedsGuard keys on isJackPanel(), but that flag drives EDGE-PINNING: a band says
-    // true to be pinned to an edge, not to say it owns cables. SandsDistributionBand has 56
-    // mod jacks and answers FALSE, because it is a 48.75 HP interior band rather than a narrow
-    // edge strip - so the guard would let its 56 cables vanish without asking. Ask the band
-    // what it actually has instead: inCount() + outCount() > 0. Two separate questions got one
-    // flag because until the Distribution band there was no band with ports that was not also
-    // an edge panel.
+    // NOTHING CALLS THIS YET -- no pop-in/out menu is wired. The guard it depends on now asks
+    // the right question: removalNeedsGuard takes a PORT COUNT, not isJackPanel. That flag
+    // drives edge-pinning, and SandsDistributionBand is a 48.75 HP interior band with 56 mod
+    // jacks that answers it FALSE, so the old form would have let 56 cables vanish unasked the
+    // moment anything called this.
+    //
+    // What a caller still owes, when one exists: read whether any of the band's ports is
+    // actually cabled and pass that in. The core states the condition; the widget chooses
+    // block vs warn.
     bool toggleBand(int id, bool on) {
         ContainerModule* m = containerModule();
         if (!m || !m->setBandEnabled(id, on)) return false;

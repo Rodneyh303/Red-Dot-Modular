@@ -104,10 +104,19 @@ inline std::vector<int> layoutOrder(const std::vector<FoldBand>& bands) {
 
 // ── REMOVAL GUARD ───────────────────────────────────────────────────────────────
 // Popping a band IN hides its port widgets; a port with no widget cannot hold a
-// cable, so removing a CABLED jack panel would drop the cable. The core states the
-// condition; the widget chooses block vs warn (the ruling allows either).
-inline bool removalNeedsGuard(bool isJackPanel, bool hasCabledPort) {
-    return isJackPanel && hasCabledPort;
+// cable, so removing a band that OWNS PORTS would drop whatever is patched into them.
+// The core states the condition; the widget chooses block vs warn (the ruling allows either).
+//
+// THIS USED TO ASK isJackPanel, AND THAT WAS THE WRONG QUESTION. isJackPanel drives
+// EDGE-PINNING -- a band sets it to be pinned to an edge, not to say it owns cables. Two
+// separate questions had got one flag, because until SandsDistributionBand there was no band
+// with ports that was not also a narrow edge strip. Distribution has 56 mod jacks and answers
+// isJackPanel FALSE (it is a 48.75 HP interior band), so the old guard would have let all 56
+// cables vanish without asking the moment anything called toggleBand.
+//
+// Ask what the band actually has. portCount is inCount() + outCount().
+inline bool removalNeedsGuard(int portCount, bool hasCabledPort) {
+    return portCount > 0 && hasCabledPort;
 }
 
 }} // namespace redDot::fold
