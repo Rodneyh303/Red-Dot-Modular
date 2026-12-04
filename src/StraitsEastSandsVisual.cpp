@@ -139,7 +139,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                             sp += cv * att * 2.f;
                         }
                         if (macroVis) {
-                            auto* mm = redDot::lookupMonsoon(macroVis);
+                            auto* mm = redDot::lookupMonsoon(macroVis->asModule());
                             float send = (mm ? mm->getMacroSend(dotModular::VoiceResolver::kMonoSlot, lane, 3) : 0.f);
                             // P9b: V1's own tap selects between the published endpoints.
                             const float tap = (mm ? mm->getMacroTap(dotModular::VoiceResolver::kMonoSlot, lane, 1) : 1.f);
@@ -179,7 +179,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                     // delegated (CV live) + owned (mono-slot send + CV live). sendSlot = kMonoSlot.
                     bool delegated = macroVis && !eastOwnsLane(lane);
                     return StraitsMacroVisualIds::macroSpreadModulatesLane(
-                        macroVis, lane, delegated, dotModular::VoiceResolver::kMonoSlot);
+                        macroVis->asModule(), lane, delegated, dotModular::VoiceResolver::kMonoSlot);
                 }
                 if (v >= 16) return false;   // Phase A: 16 voices (was 15)
                 // Gate on a REAL modulation source (not a transient set-vs-effective
@@ -207,7 +207,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                     bool eastOwns = (mon ? mon->ownerIsEast(v, lane) : false);
                     if (eastOwns)
                         macroBlend = StraitsMacroVisualIds::macroSpreadModulatesLane(
-                            macroVis, lane, /*delegated=*/false, /*sendSlot=*/v);
+                            macroVis->asModule(), lane, /*delegated=*/false, /*sendSlot=*/v);
                 }
                 return cvConnected || macroBlend;
             };

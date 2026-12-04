@@ -128,7 +128,7 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
     // hand-rolled once-per-call memos (perf round 2) which still re-walked every
     // control tick on a static rack. Same pointers (the same segment-rule walk),
     // BIT-IDENTICAL to the per-site walks both replaced.
-    Monsoon* const macroHost = macroVis ? redDot::lookupMonsoon(macroVis) : nullptr;
+    Monsoon* const macroHost = macroVis ? redDot::lookupMonsoon(macroVis->asModule()) : nullptr;
     Monsoon* const eastHost  = expanderManager.cachedEastSandsVisual
                              ? redDot::lookupMonsoon(expanderManager.cachedEastSandsVisual) : nullptr;
     Monsoon* gMon = nullptr;
@@ -589,9 +589,9 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
                 // Standalone Macro global spread — own CV only (same as publishGlobal), via the resolver.
                 redDot::SpreadResolver::Inputs ssin;
                 ssin.base = (gMon ? gMon->getGlobalSpread(lane) : 0.f);
-                if (macroVis->inputs[Macro::macroCvId(lane,3)].isConnected()) {
+                if (macroVis->macroCvConnected(lane, 3)) {
                     ssin.ownCv.connected   = true;
-                    ssin.ownCv.unitVoltage = macroVis->inputs[Macro::macroCvId(lane,3)].getVoltage() / 10.f;
+                    ssin.ownCv.unitVoltage = macroVis->macroCvVoltage(lane, 3) / 10.f;
                     ssin.ownCv.atten       = (gMon ? gMon->getGlobalAtten(lane, 3) : 0.f);
                 }
                 float sp = redDot::SpreadResolver::effective(ssin);
@@ -689,14 +689,14 @@ void MonsoonSandsManager::publishGlobalProduce_(Monsoon& ownerMon) {
     // gMon — the store owner, recomputed exactly as processDNA's head resolves it
     // (the memoized walk first, the owner back-pointer as the null-walk rescue; the
     // produce only runs with macroVis present).
-    Monsoon* gMon = redDot::lookupMonsoon(macroVis);
+    Monsoon* gMon = redDot::lookupMonsoon(macroVis->asModule());
     if (!gMon && expanderManager.owner) gMon = expanderManager.owner;
     // (applyMacroCV was copied VERBATIM from processDNA's local helper; CA3 extracted the
     // duplicated span arithmetic into redDot::cvSpanOffset. Same reads: the
     //  Macro CV jacks + gMon's global attens. Both are fingerprint fields below.)
     auto applyMacroCV = [&](float base, int lane, int param, float lo, float hi) -> float {
-        if (!macroVis || !macroVis->inputs[Macro::macroCvId(lane,param)].isConnected()) return base;
-        float cv  = macroVis->inputs[Macro::macroCvId(lane,param)].getVoltage() / 10.f;
+        if (!macroVis || !macroVis->macroCvConnected(lane, param)) return base;
+        float cv  = macroVis->macroCvVoltage(lane, param) / 10.f;
         float att = (gMon ? gMon->getGlobalAtten(lane, param) : 0.f);
         // CA3: no longer a verbatim copy of eastLorVal's arithmetic — the span scaling is
         // redDot::cvSpanOffset, shared with it. The port reads above and the clamp here stay
@@ -724,9 +724,9 @@ void MonsoonSandsManager::publishGlobalProduce_(Monsoon& ownerMon) {
         // set — SpreadResolver then yields clamp(base + ownCv·2), identical to applyMacroSprCV.
         redDot::SpreadResolver::Inputs msin;
         msin.base = baseSpr;
-        if (macroVis->inputs[Macro::macroCvId(lane,3)].isConnected()) {
+        if (macroVis->macroCvConnected(lane, 3)) {
             msin.ownCv.connected   = true;
-            msin.ownCv.unitVoltage = macroVis->inputs[Macro::macroCvId(lane,3)].getVoltage() / 10.f;
+            msin.ownCv.unitVoltage = macroVis->macroCvVoltage(lane, 3) / 10.f;
             msin.ownCv.atten       = (gMon ? gMon->getGlobalAtten(lane, 3) : 0.f);
         }
         float cvSpr = redDot::SpreadResolver::effective(msin);
@@ -745,8 +745,8 @@ void MonsoonSandsManager::publishGlobalProduce_(Monsoon& ownerMon) {
         // dies once every reader migrates.
         auto endpointDeltas = [&](int item, float lo, float hi, float& pre, float& post) {
             pre = post = 0.f;
-            if (!macroVis || !macroVis->inputs[Macro::macroCvId(lane,item)].isConnected()) return;
-            const float cv  = macroVis->inputs[Macro::macroCvId(lane,item)].getVoltage() / 10.f;
+            if (!macroVis || !macroVis->macroCvConnected(lane, item)) return;
+            const float cv  = macroVis->macroCvVoltage(lane, item) / 10.f;
             const float att = (gMon ? gMon->getGlobalAtten(lane, item) : 0.f);
             pre  = cv * (hi - lo);
             post = cv * att * (hi - lo);
@@ -792,7 +792,7 @@ void MonsoonSandsManager::publishGlobalProduce_(Monsoon& ownerMon) {
 bool MonsoonSandsManager::publishGlobalCompare_(Monsoon& ownerMon) {
     auto& expanderManager = ownerMon.expanderManager;
     auto* macroVis = expanderManager.cachedMacroSandsVisual;
-    Monsoon* gMon = macroVis ? redDot::lookupMonsoon(macroVis) : nullptr;
+    Monsoon* gMon = macroVis ? redDot::lookupMonsoon(macroVis->asModule()) : nullptr;
     if (!gMon && macroVis && expanderManager.owner) gMon = expanderManager.owner;
     if ((uint64_t)(uintptr_t)macroVis != publishSig_.macroVis) return true;
     if ((uint64_t)(uintptr_t)gMon     != publishSig_.gMon)     return true;
@@ -812,10 +812,10 @@ bool MonsoonSandsManager::publishGlobalCompare_(Monsoon& ownerMon) {
     if (macroVis) {
         for (int l = 0; l < 7; ++l)
             for (int i = 0; i < 4; ++i) {
-                auto& in = macroVis->inputs[Macro::macroCvId(l, i)];   // Port's readers are non-const
-                const uint8_t conn = in.isConnected() ? 1 : 0;
+                // Through the surface's accessors: the host owns its port numbering.
+                const uint8_t conn = macroVis->macroCvConnected(l, i) ? 1 : 0;
                 if (conn != publishSig_.cvConnected[l][i]) return true;
-                const float volt = in.isConnected() ? in.getVoltage() : 0.f;
+                const float volt = macroVis->macroCvVoltage(l, i);
                 if (std::memcmp(&volt, &publishSig_.cvVoltage[l][i], sizeof volt) != 0) return true;
             }
         if (std::memcmp(macroVis->macroBase.data(),       publishSig_.macroBase.data(),       sizeof publishSig_.macroBase)       != 0) return true;
@@ -834,7 +834,7 @@ bool MonsoonSandsManager::publishGlobalCompare_(Monsoon& ownerMon) {
 void MonsoonSandsManager::publishGlobalCapture_(Monsoon& ownerMon) {
     auto& expanderManager = ownerMon.expanderManager;
     auto* macroVis = expanderManager.cachedMacroSandsVisual;
-    Monsoon* gMon = macroVis ? redDot::lookupMonsoon(macroVis) : nullptr;
+    Monsoon* gMon = macroVis ? redDot::lookupMonsoon(macroVis->asModule()) : nullptr;
     if (!gMon && macroVis && expanderManager.owner) gMon = expanderManager.owner;
     PublishSig img{};
     img.macroVis = (uint64_t)(uintptr_t)macroVis;
@@ -848,9 +848,9 @@ void MonsoonSandsManager::publishGlobalCapture_(Monsoon& ownerMon) {
     if (macroVis) {
         for (int l = 0; l < 7; ++l)
             for (int i = 0; i < 4; ++i) {
-                auto& in = macroVis->inputs[Macro::macroCvId(l, i)];   // Port's readers are non-const
-                img.cvConnected[l][i] = in.isConnected() ? 1 : 0;
-                img.cvVoltage[l][i]   = in.isConnected() ? in.getVoltage() : 0.f;
+                // Through the surface's accessors: the host owns its port numbering.
+                img.cvConnected[l][i] = macroVis->macroCvConnected(l, i) ? 1 : 0;
+                img.cvVoltage[l][i]  = macroVis->macroCvVoltage(l, i);
             }
         std::memcpy(img.macroBase.data(),      macroVis->macroBase.data(), sizeof img.macroBase);
         std::memcpy(img.macroCVDelta.data(),   macroVis->macroCVDelta.data(), sizeof img.macroCVDelta);

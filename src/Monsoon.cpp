@@ -2124,7 +2124,7 @@ void Monsoon::process(const ProcessArgs& args) {
             auto rotHiOf = [&](int len) { return std::max(0, len - 1); };
             bool anyMacro = false, anyEast = false;
             for (int item = 0; item < 3; ++item) {
-                if (mVis && mVis->inputs[StraitsMacroVisualIds::vlCvId(item)].isConnected()) anyMacro = true;
+                if (mVis && mVis->macroVoiceLorCvConnected(item)) anyMacro = true;
                 if (eVis && eVis->inputs[StraitsEastVisualIds::vlCvId(item)].isConnected())  anyEast = true;
             }
             // (CC_PROMPT_CADENCE_C1B STAGE B) the fold no longer OVERWRITES the store
@@ -2140,11 +2140,11 @@ void Monsoon::process(const ProcessArgs& args) {
             std::array<int, SequencerEngine::kVoiceSlots * 3> eastD = {0};
             if (anyMacro) {
                 for (int item = 0; item < 3; ++item) {
-                    auto& in = mVis->inputs[StraitsMacroVisualIds::vlCvId(item)];
+                    const bool inConnected = mVis->macroVoiceLorCvConnected(item);
                     const int baseRow = engine.macroVoiceLorRef(item);
-                    const float v = in.isConnected()
+                    const float v = inConnected
                         ? redDot::resolveVlorCv(editor.voiceLorMacro[item],
-                                                in.getVoltage() / 10.f,
+                                                mVis->macroVoiceLorCvVoltage(item) / 10.f,
                                                 getVoiceLorAttenMacro(item),
                                                 VL_LO[item], VL_HI[item])
                         : editor.voiceLorMacro[item];
