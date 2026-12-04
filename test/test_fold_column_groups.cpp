@@ -1,0 +1,228 @@
+// test_fold_column_groups.cpp — show/hide WITHIN a band (ui/FoldColumnGroupCore.hpp).
+//
+// THE ORACLE IS THE AUTHORED PANEL. The Macro host band's column x values below are copied
+// from panel_src/gen_macro_mono.py, which writes the SVG. With every group shown, the core's
+// layout must reproduce them exactly -- that is the one property a person sees immediately if
+// it breaks, because the panel art and the widgets would part company.
+//
+// The literals are a TRANSCRIPTION of the generator, so they are a guard against drift, not an
+// independent derivation. What IS independent: the all-hidden-but-one widths, the round-trip,
+// and the invariants, all recomputed here from the spec without calling the core.
+#include <cstdio>
+#include <cmath>
+#include <vector>
+#include "ui/FoldColumnGroupCore.hpp"
+
+using namespace redDot::fold;
+
+static int g_fail = 0;
+#define CHECK(c, m) do { if (!(c)) { std::printf("  FAIL: %s\n", (m)); ++g_fail; } } while (0)
+
+// ── the Macro host band, from panel_src/gen_macro_mono.py ──
+// Column x in panel mm. Group ids are local to the band.
+enum MacroGroup { G_JACKS = 0, G_ATTEN, G_SPREAD, G_WARP, G_EDITOR,
+                  G_OWNER, G_DIR, G_DIRMOD, G_PROBOUT, G_COUNT };
+static const float AUTHORED_X[G_COUNT] = {
+    6.f,     // JACK_X[0]   - 4 CV jack columns at 6/15/24/33
+    43.f,    // ATTEN_X[0]  - 4 attenuverter columns at 43/52/61/70
+    80.f,    // SPREAD_X
+    88.f,    // WLEVEL_X
+    97.f,    // ED_X        - the lane editor, always shown
+    214.f,   // OWNER_X
+    221.f,   // DIR_X
+    238.f,   // DIR_MOD_X
+    248.f,   // PROB_OUT_X  - also the band's right edge
+};
+// The band's right BOUND, which is NOT the geometry header's BAND_RIGHT_MM.
+//
+// BAND_RIGHT_MM is PROB_OUT_X = 248, the rightmost column's CENTRE, and the header's
+// BAND_WIDTH_MM = 242 is therefore a centre-to-centre span: it understates the band's real
+// content by one jack radius at each edge, because ORIGIN_MM = JACK_X[0] = 6 is a centre too.
+// That predates this core.
+//
+// A bound of 248 would give the last group a width of 248 - 248 = 0, so hiding the prob-out
+// jacks would give back nothing. The bound has to be where the content actually ends: the jacks
+// are r = 3.9 mm centred on their column (panel_src/dotmod_design.py jack()), so 248 + 3.9.
+static const float JACK_R    = 3.9f;
+static const float BAND_RIGHT = 248.f + JACK_R;   // 251.9 — past the last column's content
+
+static std::vector<ColumnGroup> macroGroups() {
+    std::vector<ColumnGroup> g;
+    for (int i = 0; i < G_COUNT; ++i)
+        g.push_back({i, AUTHORED_X[i], true, i == G_EDITOR});
+    return g;
+}
+
+// Independent width oracle: the sum of the SHOWN groups' spans, each span recomputed here as
+// the distance to the next group's authored x (the last to the band's right edge).
+static float oracleWidth(const std::vector<ColumnGroup>& g, float rightMm) {
+    float w = 0.f;
+    for (std::size_t i = 0; i < g.size(); ++i) {
+        if (!(g[i].visible || g[i].alwaysOn)) continue;
+        w += (i + 1 < g.size()) ? (g[i + 1].leftMm - g[i].leftMm) : (rightMm - g[i].leftMm);
+    }
+    return w;
+}
+
+static bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
+
+int main() {
+    std::printf("test_fold_column_groups\n");
+
+    // 1. ALL SHOWN == THE AUTHORED PANEL. Every group lands on the generator's own x.
+    {
+        const ColumnLayout L = layoutColumnGroups(macroGroups(), BAND_RIGHT);
+        CHECK(L.slots.size() == (std::size_t)G_COUNT, "a slot per group");
+        bool allMatch = true;
+        for (int i = 0; i < G_COUNT; ++i) {
+            if (!near(L.slots[i].xMm, AUTHORED_X[i])) allMatch = false;
+            if (!L.slots[i].shown) allMatch = false;
+        }
+        CHECK(allMatch, "with every group shown, each lands on the panel's authored x");
+        CHECK(near(L.widthMm, BAND_RIGHT - AUTHORED_X[0]),
+              "all-shown width is the band's whole span");
+        // Pinned as a number so a change to either the columns or the bound shows up here.
+        // 245.9 = 251.9 - 6, which is the geometry header's 242 plus the right jack radius the
+        // header's centre-to-centre span leaves out.
+        CHECK(near(L.widthMm, 245.9f), "the all-shown span is 245.9 mm (6 -> 251.9)");
+    }
+
+    // 2. HIDING ONE GROUP. The band narrows by exactly that group's span, every group to its
+    //    LEFT is unmoved, and every group to its RIGHT slides left by that span.
+    for (int hide = 0; hide < G_COUNT; ++hide) {
+        if (hide == G_EDITOR) continue;                  // always-on; covered in 4
+        std::vector<ColumnGroup> g = macroGroups();
+        g[hide].visible = false;
+        const ColumnLayout L = layoutColumnGroups(g, BAND_RIGHT);
+
+        const float span = (hide + 1 < G_COUNT) ? (AUTHORED_X[hide + 1] - AUTHORED_X[hide])
+                                                : (BAND_RIGHT - AUTHORED_X[hide]);
+        CHECK(near(L.widthMm, (BAND_RIGHT - AUTHORED_X[0]) - span),
+              "hiding a group narrows the band by exactly its span");
+        CHECK(near(L.widthMm, oracleWidth(g, BAND_RIGHT)), "width matches the independent oracle");
+        CHECK(!L.slots[hide].shown, "the hidden group is not shown");
+
+        for (int i = 0; i < G_COUNT; ++i) {
+            if (i == hide) continue;
+            const float want = (i < hide) ? AUTHORED_X[i] : AUTHORED_X[i] - span;
+            CHECK(near(L.slots[i].xMm, want),
+                  i < hide ? "a group left of the hidden one does not move"
+                           : "a group right of the hidden one slides left by the span");
+        }
+    }
+
+    // 3. ROUND-TRIP. Hide a group, show it again, and every x is back where it was. The core
+    //    holds no state, so this would only fail if layout depended on call order -- which is
+    //    exactly what a cached origin or a remembered width would introduce.
+    {
+        const ColumnLayout before = layoutColumnGroups(macroGroups(), BAND_RIGHT);
+        for (int hide = 0; hide < G_COUNT; ++hide) {
+            std::vector<ColumnGroup> g = macroGroups();
+            g[hide].visible = false;
+            (void)layoutColumnGroups(g, BAND_RIGHT);
+            g[hide].visible = true;
+            const ColumnLayout after = layoutColumnGroups(g, BAND_RIGHT);
+            bool same = near(after.widthMm, before.widthMm);
+            for (int i = 0; i < G_COUNT && same; ++i)
+                if (!near(after.slots[i].xMm, before.slots[i].xMm)) same = false;
+            CHECK(same, "showing a group again restores every x and the width");
+        }
+    }
+
+    // 4. ALWAYS-ON. The editor cannot be hidden: clearing its visible flag changes nothing.
+    {
+        std::vector<ColumnGroup> g = macroGroups();
+        g[G_EDITOR].visible = false;
+        const ColumnLayout L = layoutColumnGroups(g, BAND_RIGHT);
+        CHECK(L.slots[G_EDITOR].shown, "an always-on group stays shown with visible false");
+        CHECK(near(L.widthMm, BAND_RIGHT - AUTHORED_X[0]),
+              "clearing an always-on group's flag does not narrow the band");
+        CHECK(columnGroupShown(g[G_EDITOR]) == true, "shown = visible OR alwaysOn");
+    }
+
+    // 5. EVERYTHING OFF. Only the always-on editor survives, and the band is its span wide --
+    //    not zero, and not the whole panel.
+    {
+        std::vector<ColumnGroup> g = macroGroups();
+        for (ColumnGroup& c : g) c.visible = false;
+        const ColumnLayout L = layoutColumnGroups(g, BAND_RIGHT);
+        const float edSpan = AUTHORED_X[G_OWNER] - AUTHORED_X[G_EDITOR];   // 214 - 97 = 117
+        CHECK(near(L.widthMm, edSpan), "all-off leaves the always-on group's span");
+        CHECK(near(L.widthMm, 117.f), "that span is 117 mm");
+        // The editor is now the FIRST shown group, so it sits at the band's origin, not at its
+        // authored 97: everything to its left went away and it slid into the space.
+        CHECK(near(L.slots[G_EDITOR].xMm, AUTHORED_X[0]),
+              "the surviving group slides to the band's origin");
+        int shown = 0;
+        for (const ColumnSlot& s : L.slots) if (s.shown) ++shown;
+        CHECK(shown == 1, "exactly one group survives");
+    }
+
+    // 6. ORDER INDEPENDENCE OF THE SET, not of the table. Hiding A then B gives the same
+    //    layout as hiding B then A -- the visibility is a set, so the core must not care which
+    //    flag was cleared first.
+    {
+        std::vector<ColumnGroup> ab = macroGroups(), ba = macroGroups();
+        ab[G_ATTEN].visible = false; ab[G_DIR].visible = false;
+        ba[G_DIR].visible = false;   ba[G_ATTEN].visible = false;
+        const ColumnLayout L1 = layoutColumnGroups(ab, BAND_RIGHT);
+        const ColumnLayout L2 = layoutColumnGroups(ba, BAND_RIGHT);
+        bool same = near(L1.widthMm, L2.widthMm);
+        for (int i = 0; i < G_COUNT && same; ++i)
+            if (!near(L1.slots[i].xMm, L2.slots[i].xMm)) same = false;
+        CHECK(same, "the hidden set is a set, not a sequence");
+    }
+
+    // 7. A MALFORMED TABLE FAILS SAFE TO THE AUTHORED PANEL. Unsorted, duplicated, or past the
+    //    band's right edge: show everything where it was authored rather than lay out on
+    //    negative widths and stack columns on each other.
+    {
+        CHECK(columnGroupsWellFormed(macroGroups(), BAND_RIGHT), "the real table is well formed");
+
+        std::vector<ColumnGroup> unsorted = { {0, 80.f}, {1, 43.f}, {2, 97.f} };
+        CHECK(!columnGroupsWellFormed(unsorted, BAND_RIGHT), "descending leftMm is malformed");
+        unsorted[1].visible = false;
+        const ColumnLayout U = layoutColumnGroups(unsorted, BAND_RIGHT);
+        CHECK(U.slots[0].xMm == 80.f && U.slots[1].xMm == 43.f && U.slots[2].xMm == 97.f,
+              "a malformed table places every group at its authored x");
+        CHECK(U.slots[1].shown, "a malformed table ignores the hidden flag rather than act on it");
+
+        std::vector<ColumnGroup> dup = { {0, 43.f}, {1, 43.f} };
+        CHECK(!columnGroupsWellFormed(dup, BAND_RIGHT), "two groups at one x is malformed");
+
+        std::vector<ColumnGroup> past = { {0, 6.f}, {1, BAND_RIGHT + 1.f} };
+        CHECK(!columnGroupsWellFormed(past, BAND_RIGHT), "a group past the band's right edge is malformed");
+
+        // A group sitting EXACTLY on the bound is malformed too, and this is the case worth
+        // spelling out: it is the mistake that is easy to make, because the geometry header's
+        // BAND_RIGHT_MM *is* the last column's centre. Pass that as the bound and the last
+        // group's width comes out 0 -- hiding it would give back nothing, silently. The bound
+        // is strict so that table is rejected instead of quietly laid out.
+        std::vector<ColumnGroup> onEdge = { {0, 6.f}, {1, BAND_RIGHT} };
+        CHECK(!columnGroupsWellFormed(onEdge, BAND_RIGHT),
+              "a group sitting on the bound is malformed -- it would have zero width");
+        CHECK(columnGroupWidthMm(onEdge, 1, BAND_RIGHT) == 0.f,
+              "and that is what its width would have been");
+    }
+
+    // 8. EMPTY. A band with no column table lays out nothing and is zero wide, rather than
+    //    reading groups.front() off an empty vector.
+    {
+        const ColumnLayout L = layoutColumnGroups({}, BAND_RIGHT);
+        CHECK(L.slots.empty() && L.widthMm == 0.f, "no groups is no slots and no width");
+    }
+
+    // 9. LOOKUP BY ID. The place() path finds a group by id, and an unknown id must come back
+    //    not-shown so a caller that places by lookup draws nothing instead of drawing at x=0.
+    {
+        const ColumnLayout L = layoutColumnGroups(macroGroups(), BAND_RIGHT);
+        CHECK(near(columnSlotById(L, G_DIR).xMm, AUTHORED_X[G_DIR]), "lookup by id finds the slot");
+        CHECK(columnSlotById(L, G_DIR).shown, "a shown group reports shown by id");
+        CHECK(columnSlotById(L, 999).shown == false, "an unknown id is not shown");
+        CHECK(columnSlotById(L, 999).id == -1, "an unknown id comes back empty, not defaulted to 0");
+    }
+
+    if (g_fail == 0) std::printf("  OK\n");
+    else             std::printf("  %d FAILURE(S)\n", g_fail);
+    return g_fail ? 1 : 0;
+}

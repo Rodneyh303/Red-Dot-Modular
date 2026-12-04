@@ -115,5 +115,84 @@ static_assert(LOR_JACK_R_MM * 2.f > RANGE_H,
               "the LOR row's jacks are wider than the strip they sit in -- if this stops being "
               "true the generator's recess inset (VR_Y - 3.9 - 1.2) is stale");
 
+// ── COLUMN GROUPS: what shows and hides together ──────────────────────────────────────────
+// "Being able to hide/show just what you need is a key point of this experiment" (Rodney,
+// 2026-12-04). A band is too coarse a unit for that on this panel: the Macro host carries 28 CV
+// jacks, 28 attenuverters, 7 spread trimpots, 7 warp knobs, 7 direction cells, 7 dir-mod jacks
+// and 7 probability outs, and someone who wants the attenuverters does not want the other six
+// columns' width. Each group below is one run of columns that appears and disappears together;
+// ui/FoldColumnGroupCore.hpp does the layout.
+//
+// The ids PERSIST (the hidden set is saved state), so they are permanent: never renumber,
+// never reuse a retired value, append at the end.
+enum ColGroup : int {
+    kColJacks   = 0,   // 4 CV jack columns, 28 inputs
+    kColAtten   = 1,   // 4 attenuverter columns, 28 store-backed knobs
+    kColSpread  = 2,   // per-lane spread trimpots, 7
+    kColWarp    = 3,   // per-lane warp level, 7
+    kColEditor  = 4,   // the lane editor + voice tabs -- ALWAYS ON
+    kColOwner   = 5,   // owner cells
+    kColDir     = 6,   // direction cells, 7
+    kColDirMod  = 7,   // direction gate-mod jacks, 7 inputs
+    kColProbOut = 8,   // poly probability outs, 7 outputs
+    kColCount   = 9,
+};
+
+// Each group's LEFTMOST column, in panel mm. Same numbers as the stations above, by reference
+// rather than re-typed, so a column that moves moves its group with it.
+constexpr float COL_GROUP_X[kColCount] = {
+    JACK_X[0], ATTEN_X[0], SPREAD_X, WLEVEL_X, ED_X, OWNER_X, DIR_X, DIR_MOD_X, PROB_OUT_X
+};
+
+// THE BOUND IS NOT BAND_RIGHT_MM, AND THAT IS DELIBERATE.
+//
+// BAND_RIGHT_MM is PROB_OUT_X, the rightmost column's CENTRE, so BAND_WIDTH_MM = 242 is a
+// centre-to-centre span. With N columns that gives N-1 gaps, and one column's width is
+// unaccounted for -- which is fine for reserving a fixed band, and wrong the moment a column
+// can be hidden: bounded at 248 the prob-out group's width computes to 248-248 = 0, so hiding
+// it would give back nothing. The bound has to be where the content ends. The jacks are
+// r 3.9 mm centred on their column (panel_src/dotmod_design.py jack()), hence +LOR_JACK_R_MM.
+//
+// MEASURED COST, 2026-12-04: this makes the band 245.9 mm instead of 242, and after the 2-HP
+// snap the Sands Macro container goes 98 -> 100 HP with Distribution shown and 146 -> 148 with
+// all three bands. Macro alone is 50 HP either way. 2 HP is the price of the column groups
+// giving back anything at the right-hand end; hiding the attenuverters alone returns 37 mm,
+// about 7 HP, so the first use pays for it. NEEDS RACK FEEL-TEST.
+constexpr float COL_BOUND_MM = PROB_OUT_X + LOR_JACK_R_MM;      // 251.9
+
+// ── the algebra, asserted rather than trusted ──
+constexpr bool colGroupsAscending() {
+    for (int i = 1; i < kColCount; ++i)
+        if (!(COL_GROUP_X[i] > COL_GROUP_X[i - 1])) return false;
+    return true;
+}
+static_assert(colGroupsAscending(),
+              "column groups must be in ascending x -- FoldColumnGroupCore's widths are gaps to "
+              "the NEXT group, so an unsorted table gives negative widths and the core would "
+              "fail safe to the authored panel, silently disabling show/hide");
+static_assert(COL_GROUP_X[0] == ORIGIN_MM,
+              "the first group must start at the band's origin, or every laid-out station is "
+              "inset from the x the container hands the band");
+static_assert(COL_BOUND_MM > COL_GROUP_X[kColCount - 1],
+              "the bound must be PAST the last column, not on it -- on it the last group is "
+              "zero-width and hiding it gives back nothing");
+
+// The gaps must account for the whole span: this is what makes the all-shown layout reproduce
+// the authored panel, so it is checked here rather than trusted to the core.
+constexpr float colGapSum() {
+    float s = 0.f;
+    for (int i = 0; i + 1 < kColCount; ++i) s += COL_GROUP_X[i + 1] - COL_GROUP_X[i];
+    return s + (COL_BOUND_MM - COL_GROUP_X[kColCount - 1]);
+}
+static_assert(colGapSum() == COL_BOUND_MM - ORIGIN_MM,
+              "the group gaps must sum to the band's span");
+static_assert(colGapSum() == BAND_WIDTH_MM + LOR_JACK_R_MM,
+              "and that span is the declared centre-to-centre width plus the one jack radius "
+              "the centre-to-centre convention leaves out -- if this stops holding, either a "
+              "column moved or BAND_WIDTH_MM was redefined");
+static_assert(COL_GROUP_X[kColEditor] == ED_X,
+              "the editor group must sit at the editor column; it is the always-on one and the "
+              "band's layout is read against it");
+
 }  // namespace sandsMacroHost
 }  // namespace redDot
