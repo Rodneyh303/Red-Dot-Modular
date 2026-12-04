@@ -10,6 +10,7 @@
 #include "ui/ModuleLookup.hpp"   // THE module-lookup authority: lookupMonsoon (event-driven adjacency; the monLookupDiv poll is deleted)
 #include "ui/SandsSnap.hpp"      // the Sands subpanel snap cluster (the Straits resnap pattern, family-parameterised)
 #include "ui/RateManager.hpp"    // THE compute-rate authority (CC_PROMPT_RATE_MANAGER_START, S5): the sweep is a Control producer
+#include "dsp/MacroTierSurface.hpp"   // the Macro tier's shared surface
 
 using namespace rack;
 using namespace MonsoonIds;
@@ -248,13 +249,15 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // tapLorId/tapSprId/tapIdForItem. Still params (visible trimpots).
 }
 
-struct StraitsSandsMacroVisual : Module {
+// Hosts the Macro tier: see dsp/MacroTierSurface.hpp for why the arrays and the CV-port
+// accessor live on a shared base rather than here. The manager reaches this module through
+// that base, so a fold container hosting the same tier uses the SAME publish path.
+struct StraitsSandsMacroVisual : Module, redDot::MacroTierSurface {
     // (CC_PROMPT_CADENCE_C1B STAGE C) the widget-written Macro-strip gesture
     // snapshot — a strip drag suspends the Macro row's dragged items (the followers
     // all read the one row). The Macro LANES' store (macroLOR_) is live (un-latched),
     // so lane gestures have nothing to suspend here.
-    bool lorGestureActive = false;
-    std::array<bool, 3> lorGestureItems = {};
+    // lorGestureActive / lorGestureItems: on redDot::MacroTierSurface.
     // P-A scope fix (ARRAY_CONTAINER_AUDIT): same law as the East visual — the Ids
     // struct's alias is a sibling scope; StepProbRow's P-B std::array member needs
     // the name in THIS class (the real-SDK g++ sweep rejects the unqualified use).
@@ -424,7 +427,7 @@ struct StraitsSandsMacroVisual : Module {
     // these from base + spread CV; the display reads them so spread CV is visible
     // WITHOUT moving the base knob (the old code wrote the modulated value back to
     // the SPREAD_* param, which dragged the knob — fixed).
-    std::array<float, dotModular::SandsGrid::POLY_LANES> spreadEffective = {0.f, 0.f, 0.f, 0.f, 0.f};
+    // spreadEffective: on redDot::MacroTierSurface.
 
     // Per (lane, item) split of Macro's global contribution, published by
     // processDNA::applyGlobal for the Macro/East blend equation. item: 0=LEN
@@ -432,8 +435,7 @@ struct StraitsSandsMacroVisual : Module {
     // CV-only contribution (already scaled by Macro's own attenuverter). East's
     // sync reads these: value = base(owner) + eastCV + macroCVDelta·blendSend.
     // SANDS CONSOLIDATION Step 1: 7 poly lanes (REST/MELODY/OCTAVE/ACCENT/QMIX/VAR/LEG, engine order).
-    std::array<std::array<float, 4>, dotModular::SandsGrid::POLY_LANES> macroBase = {};
-    std::array<std::array<float, 4>, dotModular::SandsGrid::POLY_LANES> macroCVDelta = {};
+    // macroBase / macroCVDelta / macroPreDelta / macroPostDelta: on redDot::MacroTierSurface.
     // P9: the send PRE/POST tap applies ONLY to what the sends distribute, not to
     // Macro's own LOR/spread display (which always uses the true POST macroCVDelta).
     // (The old single globally-tapped macroSendDelta is DELETED — the P9b per-voice fix
@@ -445,16 +447,25 @@ struct StraitsSandsMacroVisual : Module {
     //   macroPostDelta = cv·att·(hi-lo)   (tap=1, POST — the old tappedDelta at tap=1)
     // A voice's delta = tappedDelta(its tap) — see the helper below. Macro's OWN display
     // always reads macroPostDelta (Macro has no receiving voice).
-    std::array<std::array<float, 4>, dotModular::SandsGrid::POLY_LANES> macroPreDelta = {};
-    std::array<std::array<float, 4>, dotModular::SandsGrid::POLY_LANES> macroPostDelta = {};
 
     // The delta a receiving voice gets: lerp between the published endpoints by the
     // voice's own tap (0..1). Pure arithmetic on this visual's published arrays; the
     // caller supplies the tap (getMacroTap(slot, lane, item==3 ? 1 : 0)).
-    float tappedDelta(float tap, int lane, int item) const {
-        const float pre  = macroPreDelta[lane][item];
-        const float post = macroPostDelta[lane][item];
-        return pre + (post - pre) * tap;
+    // tappedDelta(tap, lane, item): on redDot::MacroTierSurface.
+
+    // The host's own port numbering. The manager never needs to know it.
+    rack::engine::Module* asModule() override { return this; }
+
+    rack::engine::Input* macroVoiceLorCvPort(int item) override {
+        const int id = StraitsMacroVisualIds::vlCvId(item);
+        if (id < 0 || id >= (int)inputs.size()) return nullptr;
+        return &inputs[id];
+    }
+
+    rack::engine::Input* macroCvPort(int lane, int param) override {
+        const int id = StraitsMacroVisualIds::macroCvId(lane, param);
+        if (id < 0 || id >= (int)inputs.size()) return nullptr;
+        return &inputs[id];
     }
 
     json_t* dataToJson() override {

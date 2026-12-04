@@ -38,7 +38,7 @@ MonsoonExpanderManager::MonoDirSrc MonsoonExpanderManager::monoDirAuthority(int 
     // (monoVis removed — Mono killed Step 6, cachedSandsVisualExpander always null)
     auto* macroVis = cachedMacroSandsVisual;
     auto* eastVis  = cachedEastSandsVisual;
-    if (macroVis) { r.mod = macroVis; r.eastMonoLane = lane; r.macroGlobal = true; return r; }
+    if (macroVis) { r.mod = macroVis->asModule(); r.eastMonoLane = lane; r.macroGlobal = true; return r; }
     // No Macro -> East's V1 slot.
     if (eastVis) { r.mod = eastVis; r.eastMonoLane = lane; return r; }   // field-backed (Monsoon::editor.laneDir V1 slot)
     return r;
@@ -803,7 +803,7 @@ bool MonsoonExpanderManager::macroPopulationCompare_(const SequencerEngine& engi
         static const int TAPLANE[5] = { PL::PL_REST, PL::PL_MELODY, PL::PL_OCTAVE, PL::PL_ACCENT, PL::PL_QMIX };
         // const_cast: the memo's signature takes Module* (a read-only resolve here;
         // the compare must not mutate anything — memcmp inputs only).
-        if (const Monsoon* mmV = redDot::lookupMonsoon(const_cast<StraitsSandsMacroVisual*>(macroVis))) {
+        if (const Monsoon* mmV = redDot::lookupMonsoon(const_cast<redDot::MacroTierSurface*>(macroVis)->asModule())) {
             for (int v = 1; v <= 15; ++v)
                 for (int k = 0; k < 5; ++k) {
                     const float t = mmV->getMacroTap(v, TAPLANE[k], 1);
@@ -875,7 +875,7 @@ void MonsoonExpanderManager::macroPopulationCapture_(const SequencerEngine& engi
                 img.tapPost[v - 1][k] = 1.f;   // the null-host default the produce uses
         // const_cast: the memo's signature takes Module* (a read-only resolve here;
         // the capture must not mutate anything — memcmp inputs only).
-        if (const Monsoon* mmV = redDot::lookupMonsoon(const_cast<StraitsSandsMacroVisual*>(macroVis)))
+        if (const Monsoon* mmV = redDot::lookupMonsoon(const_cast<redDot::MacroTierSurface*>(macroVis)->asModule()))
             for (int v = 1; v <= 15; ++v)
                 for (int k = 0; k < 5; ++k)
                     img.tapPost[v - 1][k] = mmV->getMacroTap(v, TAPLANE[k], 1);
@@ -1014,7 +1014,7 @@ void MonsoonExpanderManager::macroPopulationProduce_(SequencerEngine& engine) {
         // cannot change within one tick (Rack rewrites expander pointers
         // between process() calls, never during one). LOOKUP AUTHORITY: the
         // memoized lookupMonsoon — one walk per generation, not per tick.
-        auto* mmV = redDot::lookupMonsoon(macroVis);
+        auto* mmV = redDot::lookupMonsoon(macroVis->asModule());
         for (int v = 1; v <= effPolyVoices; ++v) {
             // Global LOR per lane (Macro owns → no per-voice/ownership branch).
             // macroBase[lane][item]: item 0=LEN 1=OFF 2=ROT, engine-lane indexed.

@@ -23,6 +23,7 @@
 #include "ui/FoldContainer.hpp"
 #include "SandsDistributionBand.hpp"
 #include "SandsMacroHostBand.hpp"
+#include "dsp/MacroTierSurface.hpp"   // this container hosts the Macro tier
 #include "SandsMacroIds.hpp"
 #include "SandsSendsBand.hpp"
 #include "ui/ModuleLookup.hpp"        // lookupMonsoon (the probe's store reach)
@@ -32,7 +33,13 @@
 // slug lives here and nowhere else).
 constexpr const char* kSandsFoldSlug = "SandsFold";
 
-struct SandsFold : redDot::fold::ContainerModule {
+// HOSTS THE MACRO TIER, which is why it answers redDot::MacroTierSurface. Its Macro host
+// band owns the same CV jacks the standalone panel does -- at its own port ids -- and the
+// manager writes its display scratchpad through the base. Without this the expander scan
+// never set cachedMacroSandsVisual for a fold, so publishGlobalProduce_ returned on its
+// first line: global LOR and global spread were never published, which is why lane lengths
+// would not move off their default and the spread knobs did nothing.
+struct SandsFold : redDot::fold::ContainerModule, redDot::MacroTierSurface {
     // The group's bands. Held by value and exposed as a pointer list, so each band's lifetime
     // is the module's and the container needs no ownership rules.
     //
@@ -111,6 +118,29 @@ struct SandsFold : redDot::fold::ContainerModule {
         // the host band shipped disabled. The cap was raised rather than the group split --
         // see FoldPanelWidthCore.hpp for what the cap is actually for.
         panelHp = defaultHp();
+    }
+
+    // ── redDot::MacroTierSurface ──
+    rack::engine::Module* asModule() override { return this; }
+
+    // The Macro host band's own numbering: its CV jacks run from the band's input base at
+    // CV_BASE + lane*4 + param (SandsMacroHostBandGeometry). The standalone answers the same
+    // question with macroCvId(); neither caller needs to know the other's layout.
+    rack::engine::Input* macroCvPort(int lane, int param) override {
+        using namespace redDot::sandsMacroHost;
+        if (lane < 0 || lane >= LANES || param < 0 || param >= 4) return nullptr;
+        const int id = redDot::sandsMacro::kMacroHostInBase + CV_BASE + lane * 4 + param;
+        if (id < 0 || id >= (int)inputs.size()) return nullptr;
+        return &inputs[id];
+    }
+
+    // The voice-LOR CV jacks: the LOR strip's 3, at VLOR_CV_BASE.
+    rack::engine::Input* macroVoiceLorCvPort(int item) override {
+        using namespace redDot::sandsMacroHost;
+        if (item < 0 || item >= 3) return nullptr;
+        const int id = redDot::sandsMacro::kMacroHostInBase + VLOR_CV_BASE + item;
+        if (id < 0 || id >= (int)inputs.size()) return nullptr;
+        return &inputs[id];
     }
 
     json_t* dataToJson() override { return foldStateToJson(); }
