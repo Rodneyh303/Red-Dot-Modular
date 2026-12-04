@@ -35,6 +35,7 @@
 #include "ui/GoldPolyPort.hpp"
 #include "ui/ModuleLookup.hpp"
 #include "ui/OwnerCell.hpp"            // OwnerCell, DirCell
+#include "ui/SandsEditorFeed.hpp"      // the per-frame feed that makes the editor show anything
 #include "ui/SandsVisualEditorV4.hpp"
 #include "ui/StoreBound.hpp"           // placeStoreKnob
 #include "ui/StoreEditAction.hpp"
@@ -137,12 +138,21 @@ struct SandsEastHostBand : fold::IFoldBand {
     void place(rack::app::ModuleWidget* host, float x0Px) override;
     void draw(const rack::widget::Widget::DrawArgs& args, float x0Px) const override;
 
+    // RUNS EVERY FRAME, and the editor needs it to show anything at all. The editor holds no
+    // engine pointer and polls nothing: every bar, window, chevron and playhead is PUSHED
+    // into it from here. See ui/SandsEditorFeed.hpp.
     void step(rack::app::ModuleWidget* host) override {
-        if (!tabs_ || !host) return;
+        if (!host) return;
         Monsoon* m = redDot::lookupMonsoon(host->module);
-        if (!m) return;
-        const int stored = std::max(1, std::min(m->eastViewVoice, 16));
-        if (tabs_->selectedIdx != stored - 1) tabs_->selectTab(stored - 1);
+
+        if (tabs_ && m) {
+            const int stored = std::max(1, std::min(m->eastViewVoice, 16));
+            if (tabs_->selectedIdx != stored - 1) tabs_->selectTab(stored - 1);
+        }
+        if (editor_) {
+            const int viewVoice = m ? std::max(0, std::min(m->eastViewVoice - 1, 15)) : 0;
+            redDot::feedEastEditor(editor_, m, viewVoice);
+        }
     }
 
 private:

@@ -34,6 +34,7 @@
 #include "ui/FoldContainer.hpp"
 #include "ui/GoldPolyPort.hpp"        // the poly jacks on the dir-mod and prob-out columns
 #include "ui/OwnerCell.hpp"           // DirCell
+#include "ui/SandsEditorFeed.hpp"      // the per-frame feed that makes the editor show anything
 #include "ui/StoreBound.hpp"          // placeStoreKnob
 #include "ui/ModuleLookup.hpp"
 #include "ui/SandsVisualEditorV4.hpp"
@@ -447,12 +448,32 @@ struct SandsMacroHostBand : fold::IFoldBand {
     // The tab follows the store when something other than a press moved it -- a patch load, or
     // another panel. The press path writes the store directly (see place()), so this only has
     // to pull, never push.
+    // RUNS EVERY FRAME, and the editor needs it to show anything at all.
+    //
+    // The editor is a SURFACE: it holds no engine pointer and polls nothing. Every bar,
+    // window, chevron and playhead is PUSHED into it from here. Placing the editor and
+    // wiring its gesture callbacks -- which is all this band did until 2026-12-04 -- builds
+    // the display without connecting it, and it draws an empty grid with no playhead.
+    //
+    // The feed itself is ui/SandsEditorFeed.hpp so the fold and the standalone panel cannot
+    // come to show different things from the same engine. FOLLOW-ON: the standalone still
+    // runs its own copy of the same arithmetic in StraitsSandsMacroVisual::step(); it does
+    // more besides (theme, snap family, subpanel docking), so unifying the two is its own
+    // piece of work and has not been done here.
     void step(rack::app::ModuleWidget* host) override {
-        if (!tabs_ || !host) return;
+        if (!host) return;
         Monsoon* m = redDot::lookupMonsoon(host->module);
-        if (!m) return;
-        const int stored = std::max(1, std::min(m->macroViewVoice, 16));
-        if (tabs_->selectedIdx != stored - 1) tabs_->selectTab(stored - 1);
+
+        if (tabs_ && m) {
+            const int stored = std::max(1, std::min(m->macroViewVoice, 16));
+            if (tabs_->selectedIdx != stored - 1) tabs_->selectTab(stored - 1);
+        }
+        // Fed even with no Monsoon reachable: the feed clears the playheads so the chevrons
+        // do not freeze on the step that was live when the cable came out.
+        if (editor_) {
+            const int viewVoice = m ? std::max(0, std::min(m->macroViewVoice - 1, 15)) : 0;
+            redDot::feedMacroEditor(editor_, m, viewVoice);
+        }
     }
 
     void releasePlaced() override {
