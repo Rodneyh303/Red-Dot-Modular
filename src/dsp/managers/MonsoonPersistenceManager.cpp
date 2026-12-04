@@ -238,6 +238,7 @@ json_t* PersistenceManager::toJson(Monsoon* m) {
     // (voice number 1..16) — the sends' addressing reopens on it after a reload. Missing
     // key on load ⟹ V1 (old patches byte-identical on load; nothing else reads it).
     json_object_set_new(root, "macroViewVoice", json_integer(m->macroViewVoice));
+    json_object_set_new(root, "eastViewVoice", json_integer(m->eastViewVoice));
     // P9b: the per-voice send-tap bank (missing key on load ⟹ all voices 1.0 = POST,
     // so pre-fix patches sound identical).
     dotModular::MacroTapBank::serialize(m->editor.macroTap, root, "editorMacroTap");
@@ -442,6 +443,10 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
     if (auto j = json_object_get(root, "macroViewVoice")) {
         const int v = (int)json_integer_value(j);
         m->macroViewVoice = (v >= 1 && v <= 16) ? v : 1;
+    }
+    if (auto j = json_object_get(root, "eastViewVoice")) {
+        const int v = (int)json_integer_value(j);
+        m->eastViewVoice = (v >= 1 && v <= 16) ? v : 1;
     }
     if (m->scaleManager) {
         if (auto j = json_object_get(root, "scaleRoot")) m->scaleManager->scaleRoot = (int)json_integer_value(j);

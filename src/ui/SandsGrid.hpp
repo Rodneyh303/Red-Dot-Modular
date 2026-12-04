@@ -124,7 +124,25 @@ namespace SandsGrid {
     static constexpr float polyBoxHeight() { return RANGE_LANE_H + polyHeight(); }  // 96 (5+7×13)
 
     // Lane centre for either family — the single formula both used separately before.
-    static constexpr float laneCentre(int lane) { return LANE_TOP + (lane + 0.5f) * LANE_H; }
+    //
+    // THIS WAS WRONG BY RANGE_LANE_H and had no callers, which is why nobody caught it.
+    // It read `LANE_TOP + (lane + 0.5f) * LANE_H`, putting lane 0 at 20.5. But LANE_TOP is the
+    // top of the editor BOX, and the box opens with the voice-LOR strip: the lane area starts
+    // at LANE_TOP + RANGE_LANE_H, so lane 0's centre is 25.5. Both box heights above already
+    // say so (`RANGE_LANE_H + mono/polyHeight()`); only this accessor disagreed.
+    // Fixed rather than deleted, so the two band geometries have one place to ask.
+    static constexpr float laneAreaTop() { return LANE_TOP + RANGE_LANE_H; }           // 19
+    static constexpr float laneRowY(int lane) {
+        return laneAreaTop() + ((float)lane + 0.5f) * LANE_H;                          // 25.5, 38.5, ...
+    }
+    static constexpr float laneCentre(int lane) { return laneRowY(lane); }
+
+    // The lane area must end where the editor box does, or the last lane hangs out of it.
+    static_assert(laneAreaTop() + POLY_LANES * LANE_H == LANE_TOP + polyBoxHeight(),
+                  "lane area + the LOR strip must be exactly the editor box");
+    static_assert(laneRowY(0) > LANE_TOP + RANGE_LANE_H &&
+                  laneRowY(0) < LANE_TOP + RANGE_LANE_H + LANE_H,
+                  "lane 0's centre sits inside lane 0, below the LOR strip");
 
     // NOTE: q-mix is a PLAIN lane at index 2 — it uses LANE_H like every other lane. There is
     // deliberately NO q-mix-specific height/helpers. Lane ORDER + the q-mix strand live in

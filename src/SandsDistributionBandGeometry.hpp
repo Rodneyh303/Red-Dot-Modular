@@ -1,4 +1,7 @@
 #pragma once
+
+#include "ui/FoldColumnGroupCore.hpp"
+#include "ui/SandsGrid.hpp"
 // SandsDistributionBandGeometry — the Distribution panel's stations, ORIGIN-RELATIVE.
 //
 // WHY THIS EXISTS. SandsDistributionExpander places its controls by ANCHOR LOOKUP: it reads
@@ -36,8 +39,17 @@ constexpr float JACK_X0    = 100.f;               // mod-jack cx = JACK_X0 + col
 constexpr float JACK_DX    = 8.4f;
 constexpr float EDITOR_X0  = 164.f;               // the curve editor the widget hosts itself
 constexpr float EDITOR_X1  = PANEL_W_MM - 4.f;    // 260.16
-constexpr float ROW_TOP    = 27.f;                // centre y of lane row 0
-constexpr float ROW_PITCH  = 12.6f;
+// ── the lane ladder: SandsGrid's, not this panel's ──
+// These were 27.0 and 12.6, taken from the SandsDistributionExpander's own 52 HP panel. That
+// is right for the standalone and wrong in a container: the Macro host band's editor puts its
+// seven lanes on SandsGrid's ladder, and side by side the two drifted by up to 1.5 mm across
+// the lanes -- a knob row not quite level with the lane it belongs to. Which is the exact
+// thing SandsGrid was written to stop ("nothing lined up when the modules sat side by side").
+//
+// So the band follows SandsGrid and the standalone expander keeps its own panel. A band is not
+// its standalone: it is one column of a shared grid, and the grid wins.
+constexpr float ROW_TOP    = dotModular::SandsGrid::laneRowY(0);   // 25.5 (was 27.0)
+constexpr float ROW_PITCH  = dotModular::SandsGrid::LANE_H;        // 13.0 (was 12.6)
 
 // ── the band's own span ──
 // ORIGIN is the leftmost authored content, not the panel edge: the container draws the
@@ -53,6 +65,86 @@ constexpr float jackXRel(int col)   { return JACK_X0 + (float)col * JACK_DX - OR
 constexpr float editorX0Rel()       { return EDITOR_X0 - ORIGIN_MM; }
 constexpr float editorWidthMm()     { return EDITOR_X1 - EDITOR_X0; }
 constexpr float rowY(int lane)      { return ROW_TOP + (float)lane * ROW_PITCH; }
+
+// ── COLUMN GROUPS: what shows and hides together ──────────────────────────────────────────
+// Rodney, 2026-12-04, naming this band specifically: "options to show/hide attenuverter
+// columns and distribution related columns". The 56 mod jacks are 64 mm of panel -- about
+// 12.6 HP -- and someone adjusting the eight parameter knobs is not patching all 56 at once.
+//
+// The ids PERSIST (the hidden set is saved state): never renumber, never reuse, append at end.
+enum ColGroup : int {
+    kColFocus    = 0,   // the 7 lane-focus dots
+    kColKnobs    = 1,   // 8 parameter knob columns, 56 store-backed knobs
+    kColModJacks = 2,   // 8 mod-jack columns, 56 inputs
+    kColEditor   = 3,   // the curve editor's reserved span -- ALWAYS ON
+    kColCount    = 4,
+};
+constexpr float COL_GROUP_X[kColCount] = { FOCUS_X, KNOB_X0, JACK_X0, EDITOR_X0 };
+
+// THE BOUND IS BAND_RIGHT_MM HERE, unlike the Macro host band's.
+// There the rightmost thing on the band is a jack COLUMN, so its centre-to-centre
+// BAND_RIGHT_MM would have given the last group zero width and the bound had to reach past it.
+// Here the rightmost thing is the editor, and EDITOR_X1 is PANEL_W_MM - 4: a real content
+// edge, not a centre. So the band's own right edge is already the right bound.
+constexpr float COL_BOUND_MM = BAND_RIGHT_MM;
+
+// A column inside a group keeps its offset from the group's leftmost, so a group moves as one
+// block and the authored spacing inside it survives.
+constexpr float colMemberXRel(float authoredMemberX, int group) {
+    return authoredMemberX - COL_GROUP_X[group];
+}
+constexpr float colGroupLastMemberRelMm(int g) {
+    return g == kColKnobs    ? (float)(NPAR - 1) * KNOB_DX      // 70
+         : g == kColModJacks ? (float)(NPAR - 1) * JACK_DX      // 58.8
+         : 0.f;
+}
+
+// Which group owns which port, written ONE WAY ONLY (id -> group); the per-group lists are
+// derived by scanning it, as on the Macro host band. All 56 mod inputs are the jack columns'.
+constexpr int MOD_IN_COUNT = LANES * NPAR;                       // 56
+constexpr int inputColGroup(int localIn) {
+    return (localIn >= 0 && localIn < MOD_IN_COUNT) ? kColModJacks : -1;
+}
+
+// ── the column algebra, asserted ──
+constexpr bool colGroupsAscending() {
+    for (int i = 1; i < kColCount; ++i)
+        if (!(COL_GROUP_X[i] > COL_GROUP_X[i - 1])) return false;
+    return true;
+}
+static_assert(colGroupsAscending(),
+              "column groups must be in ascending x -- FoldColumnGroupCore's widths are gaps to "
+              "the NEXT group, so an unsorted table would fail safe to the authored panel and "
+              "silently disable show/hide");
+static_assert(COL_GROUP_X[0] == ORIGIN_MM,
+              "the first group must start at the band's origin");
+static_assert(COL_BOUND_MM > COL_GROUP_X[kColCount - 1],
+              "the bound must be past the last group, not on it");
+
+constexpr float colGapSum() {
+    float s = 0.f;
+    for (int i = 0; i + 1 < kColCount; ++i) s += COL_GROUP_X[i + 1] - COL_GROUP_X[i];
+    return s + (COL_BOUND_MM - COL_GROUP_X[kColCount - 1]);
+}
+static_assert(colGapSum() == BAND_WIDTH_MM,
+              "the group gaps must sum to the band's width -- here they sum EXACTLY to it, "
+              "because the bound is a content edge rather than a column centre");
+
+constexpr bool colMembersInsideTheirGroups() {
+    for (int g = 0; g < kColCount; ++g) {
+        const float span = (g + 1 < kColCount) ? COL_GROUP_X[g + 1] - COL_GROUP_X[g]
+                                               : COL_BOUND_MM - COL_GROUP_X[g];
+        if (colGroupLastMemberRelMm(g) >= span) return false;
+    }
+    return true;
+}
+static_assert(colMembersInsideTheirGroups(),
+              "a group's rightmost column must sit inside its own span -- a column reaching "
+              "past it lands on whatever slides left when the next group is hidden");
+static_assert(inputColGroup(0) == kColModJacks
+              && inputColGroup(MOD_IN_COUNT - 1) == kColModJacks
+              && inputColGroup(MOD_IN_COUNT) == -1 && inputColGroup(-1) == -1,
+              "every mod input belongs to the jack columns and nothing outside the band does");
 
 // ── the algebra, asserted rather than trusted ──
 
@@ -73,6 +165,19 @@ static_assert(jackXRel(NPAR - 1) < editorX0Rel(),
               "the editor must sit right of the last mod jack");
 static_assert(editorX0Rel() + editorWidthMm() == BAND_WIDTH_MM,
               "the editor's right edge is the band's right edge");
+
+// Every row sits on SandsGrid's ladder, lane for lane. Asserting ROW_TOP and ROW_PITCH
+// separately would not catch a lane count that disagrees, and the drift this replaces was
+// exactly that shape: the ends nearly matched and the middle did not.
+constexpr bool rowsFollowSandsGrid() {
+    for (int l = 0; l < LANES; ++l)
+        if (rowY(l) != dotModular::SandsGrid::laneRowY(l)) return false;
+    return true;
+}
+static_assert(rowsFollowSandsGrid(),
+              "the Distribution band's knob rows must land on SandsGrid's lane ladder -- in a "
+              "container they sit beside the Macro host band's editor, and a knob row that is "
+              "not level with its lane is the thing SandsGrid exists to prevent");
 
 // The row grid covers the lanes without running into the footer at 113mm.
 static_assert(rowY(0) == ROW_TOP && rowY(LANES - 1) < 113.f,

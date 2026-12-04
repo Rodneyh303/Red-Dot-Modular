@@ -20,6 +20,7 @@ Run: python3 test/lint_dist_band_geometry.py
 """
 
 import os
+import pathlib
 import re
 import sys
 
@@ -53,8 +54,31 @@ def strip_cpp_comments(s):
 CONSTEXPR_RE = re.compile(
     r"\bconstexpr\s+(?:int|float)\s+([A-Za-z_]\w*)\s*=\s*([^;]+);"
 )
+# How far the band's ladder may sit from the standalone panel it was lifted from. Non-zero
+# on purpose: the band follows SandsGrid (25.5 / 13.0), the panel still has 27.0 / 12.6, and
+# the worst lane is 1.5 mm apart. Regenerate the panel on the shared ladder and this goes to 0.
+PANEL_LADDER_DRIFT_MM = 1.6
+
 SAFE_EXPR = re.compile(r"^[A-Za-z_0-9_.+\-*/() ]+$")
 
+
+
+def sands_grid_ladder():
+    """LANE_TOP, RANGE_LANE_H and LANE_H read off ui/SandsGrid.hpp.
+
+    The band's ROW_TOP/ROW_PITCH are now `SandsGrid::laneRowY(0)` and `SandsGrid::LANE_H`,
+    which constants() cannot evaluate -- it resolves arithmetic over earlier names in the same
+    file, not a qualified call into another header. Rather than weaken that resolver or drop
+    the check, follow the one reference.
+    """
+    src = (pathlib.Path(__file__).resolve().parent.parent
+           / "src" / "ui" / "SandsGrid.hpp").read_text(encoding="utf-8", errors="replace")
+    out = {}
+    for name in ("LANE_TOP", "RANGE_LANE_H", "LANE_H"):
+        m = re.search(r"static\s+constexpr\s+float\s+" + name + r"\s*=\s*([0-9.]+)f?\s*;", src)
+        if m:
+            out[name] = float(m.group(1))
+    return out
 
 def constants(text):
     """Every module-scope constexpr scalar in the header, resolved in file order.
@@ -66,8 +90,18 @@ def constants(text):
     but the wrong reason.
     """
     vals = {}
+    grid = sands_grid_ladder()
+    # The two references out of this header into ui/SandsGrid.hpp, substituted before eval so
+    # the resolver stays a plain arithmetic evaluator rather than growing a C++ parser.
+    external = {}
+    if len(grid) == 3:
+        external["dotModular::SandsGrid::laneRowY(0)"] = (
+            grid["LANE_TOP"] + grid["RANGE_LANE_H"] + 0.5 * grid["LANE_H"])
+        external["dotModular::SandsGrid::LANE_H"] = grid["LANE_H"]
     for m in CONSTEXPR_RE.finditer(text):
         name, expr = m.group(1), m.group(2).strip()
+        for ref, val in external.items():
+            expr = expr.replace(ref, repr(val))
         expr = re.sub(r"(?<=[0-9.])f\b", "", expr)      # 5.08f -> 5.08
         if not SAFE_EXPR.match(expr):
             continue                                     # a function body or a cast: skip
@@ -141,15 +175,36 @@ def main():
               "param_dfocus %s at %.3f mm, FOCUS_X says %.3f" % (a[0], a[1], c["FOCUS_X"]))
 
     # ── the row grid ──
+    # THE BAND'S ROWS NO LONGER COME FROM THIS PANEL, deliberately. They were ROW_TOP 27 and
+    # ROW_PITCH 12.6, taken from the standalone expander's 52 HP panel; in a container the band
+    # sits beside the Macro host band's editor, whose lanes are on SandsGrid's ladder, and the
+    # two drifted by up to 1.5 mm. The band follows SandsGrid now and the standalone keeps its
+    # panel, so checking the header against the panel's knob rows would assert the thing we
+    # changed on purpose. Check it against the ladder instead, and PIN the divergence from the
+    # panel so it cannot quietly grow.
+    grid = sands_grid_ladder()
+    for k in ("LANE_TOP", "RANGE_LANE_H", "LANE_H"):
+        check(k in grid, "could not read %s from ui/SandsGrid.hpp" % k)
     rows = sorted({round(a[2], 3) for a in knobs})
     check(len(rows) == lanes,
           "param_dexp spans %d distinct rows, the header's LANES is %d" % (len(rows), lanes))
-    if len(rows) == lanes:
-        for lane, got in enumerate(rows):
-            want = c["ROW_TOP"] + lane * c["ROW_PITCH"]
-            check(abs(want - got) <= TOL,
-                  "lane %d row at %.3f mm, rowY() gives %.3f (ROW_TOP=%.2f PITCH=%.2f)"
-                  % (lane, got, want, c["ROW_TOP"], c["ROW_PITCH"]))
+    if len(grid) == 3:
+        want_top   = grid["LANE_TOP"] + grid["RANGE_LANE_H"] + 0.5 * grid["LANE_H"]
+        want_pitch = grid["LANE_H"]
+        check(abs(c["ROW_TOP"] - want_top) <= TOL,
+              "ROW_TOP is %.3f, SandsGrid's lane 0 centre is %.3f -- the band must sit on the "
+              "shared ladder, not on its own panel's" % (c["ROW_TOP"], want_top))
+        check(abs(c["ROW_PITCH"] - want_pitch) <= TOL,
+              "ROW_PITCH is %.3f, SandsGrid::LANE_H is %.3f" % (c["ROW_PITCH"], want_pitch))
+
+        if len(rows) == lanes:
+            drift = max(abs((c["ROW_TOP"] + i * c["ROW_PITCH"]) - r)
+                        for i, r in enumerate(rows))
+            check(drift <= PANEL_LADDER_DRIFT_MM + TOL,
+                  "the band's rows are now %.3f mm from the standalone panel's, over the %.1f mm "
+                  "this divergence is pinned at. Either the panel moved or the ladder did; if "
+                  "the panel was regenerated to match, drop PANEL_LADDER_DRIFT_MM to 0"
+                  % (drift, PANEL_LADDER_DRIFT_MM))
 
     # ── the band's origin, against the art ──
     leftmost = min(a[1] for a in anchors)

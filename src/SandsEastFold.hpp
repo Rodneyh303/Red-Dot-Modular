@@ -34,7 +34,8 @@ struct SandsEastFold : redDot::fold::ContainerModule {
     // THE LIST ORDER IS THE FROZEN DECLARED ORDER (SandsEastIds::BandId): host, distribution.
     // planPorts slices in list order, so this order IS the port map -- host takes inputs 0..46
     // and distribution starts at 47. Reordering renumbers jacks and moves saved cables.
-    redDot::SandsEastHostBand    host;    // a PORT RESERVATION for now; its controls come later
+    redDot::SandsEastHostBand    host{ redDot::sandsEast::kEastHostInBase,
+                                       redDot::sandsEast::kEastHostOutBase };
     redDot::SandsDistributionBand distribution{ /*macroRole=*/false,
                                                 redDot::sandsEast::kDistribution,
                                                 redDot::sandsEast::kDistInBase };
@@ -56,9 +57,13 @@ struct SandsEastFold : redDot::fold::ContainerModule {
 
     void onReset() override {
         enabledBands.clear();
+        // The host band is ENABLED now. It was declared-but-not-enabled while it was a bare
+        // port reservation with no controls; it has an editor, 47 jacks, 7 outs and 49 knobs,
+        // so leaving it out showed a Distribution band with nothing to read against. It also
+        // answers alwaysOn() true, and a band the menu calls "always shown" had better be in
+        // the set -- ensureAlwaysOnBands() makes that true after a load as well.
+        enabledBands.push_back(redDot::sandsEast::kEastHost);
         enabledBands.push_back(redDot::sandsEast::kDistribution);
-        // The host band is DECLARED but not ENABLED: it reserves its 47 inputs and 7 outputs so
-        // the port map is frozen now, and contributes no width until its controls exist.
         panelHp = defaultHp();
     }
 

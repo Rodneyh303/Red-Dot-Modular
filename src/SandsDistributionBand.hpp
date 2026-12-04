@@ -64,11 +64,16 @@ struct SandsDistributionBand : fold::IFoldBand {
     // ── IFoldBand ──
     int         bandId()          const override { return bandId_; }
     const char* title()           const override { return "DISTRIBUTION"; }
-    float       contentExtentPx() const override { return fold::mmToPx(sandsDist::BAND_WIDTH_MM); }
+    // FOLLOWS THE COLUMN VISIBILITY: the container's minContentHp() reads this, so hiding a
+    // group narrows the module. All groups shown it is exactly BAND_WIDTH_MM (asserted in the
+    // geometry header, where the gaps sum to it).
+    float       contentExtentPx() const override {
+        return fold::mmToPx(columnLayout().widthMm);
+    }
     // NOT a jack panel despite its 56 jacks. isJackPanel() drives EDGE-PINNING, and this is a
     // 48.75 HP band of knobs with a jack column inside it, not a narrow edge strip. See the
-    // note in FoldContainer::toggleBand: the cabled-removal guard keys on the same flag today,
-    // which is the wrong question to ask of this band and is recorded there.
+    // The cabled-removal guard used to key on this same flag, which was the wrong question to
+    // ask of this band; it takes a port count now. See FoldContainer::toggleBand.
     bool        isJackPanel()     const override { return false; }
     fold::BandEdge edge()         const override { return fold::BandEdge::Interior; }
 
@@ -91,6 +96,48 @@ struct SandsDistributionBand : fold::IFoldBand {
                 m->configInput(inBase + SandsDistributionIds::modInputId(l, p),
                                std::string(laneNames[l]) + " distribution "
                                + SandsDistributionIds::PARAM_CAPTIONS[p] + " mod");
+    }
+
+    // ── COLUMN GROUPS ──
+    // The table is in the geometry header; this holds only which groups are shown. Default:
+    // all of them, so a fresh module shows everything and the person hides what they do not
+    // need.
+    int  columnGroupCount() const override { return sandsDist::kColCount; }
+    bool columnGroupVisible(int g) const override {
+        return (g >= 0 && g < sandsDist::kColCount) ? colVisible_[g] : true;
+    }
+    // The editor's span is always on. Nothing is placed in it yet -- the curve editor is a
+    // later piece -- and offering to hide reserved-but-empty space would be a menu entry that
+    // appears to do nothing on a panel and then silently changes what the band is for.
+    bool columnGroupAlwaysOn(int g) const override { return g == sandsDist::kColEditor; }
+    void setColumnGroupVisible(int g, bool on) override {
+        if (g >= 0 && g < sandsDist::kColCount) colVisible_[g] = on;
+    }
+    const char* columnGroupName(int g) const override {
+        switch (g) {
+            case sandsDist::kColFocus:    return "Lane focus";
+            case sandsDist::kColKnobs:    return "Parameter knobs";
+            case sandsDist::kColModJacks: return "Mod jacks";
+            case sandsDist::kColEditor:   return "Curve editor";
+            default:                      return "";
+        }
+    }
+    // Derived by scanning the geometry header's one id -> group mapping, not a second table.
+    void columnGroupPorts(int g, std::vector<int>& localIn,
+                          std::vector<int>& /*localOut*/) const override {
+        for (int i = 0; i < sandsDist::MOD_IN_COUNT; ++i)
+            if (sandsDist::inputColGroup(i) == g) localIn.push_back(i);
+    }
+
+    std::vector<fold::ColumnGroup> columnGroups() const {
+        std::vector<fold::ColumnGroup> g;
+        g.reserve(sandsDist::kColCount);
+        for (int i = 0; i < sandsDist::kColCount; ++i)
+            g.push_back({i, sandsDist::COL_GROUP_X[i], colVisible_[i], columnGroupAlwaysOn(i)});
+        return g;
+    }
+    fold::ColumnLayout columnLayout() const {
+        return fold::layoutColumnGroups(columnGroups(), sandsDist::COL_BOUND_MM);
     }
 
     void releasePlaced() override {
@@ -121,12 +168,21 @@ struct SandsDistributionBand : fold::IFoldBand {
             return rack::math::Vec(mmX + x0Mm, mmY);
         };
 
+        // The column layout: a hidden group places nothing, and the groups right of it were
+        // already laid out into the space it gave back. gx() is a group's laid-out x in
+        // band-relative mm, so it replaces the authored knobXRel/jackXRel/focusXRel.
+        const fold::ColumnLayout layout = columnLayout();
+        const auto gx = [&layout](int g) {
+            return fold::columnSlotById(layout, g).xMm - sandsDist::ORIGIN_MM;
+        };
+        const auto on = [&layout](int g) { return fold::columnSlotById(layout, g).shown; };
+
         // ── the 56 store-backed distribution knobs ──
         // SETTER LIFETIME: the expander's comment applies unchanged -- setters may be replayed
         // by Rack history, so they capture by-value indices only and resolve the slot at call
         // time. The band captures no module pointer at all, which is one fewer thing to dangle
         // than the expander had.
-        for (int l = 0; l < LANES; ++l) {
+        if (on(sandsDist::kColKnobs)) for (int l = 0; l < LANES; ++l) {
             for (int p = 0; p < NPAR; ++p) {
                 float lo = 0.f, hi = 1.f, def = 0.f;
                 if (p == 2) { lo = -(float)dotModular::warpStages::kTiltMax; hi = (float)dotModular::warpStages::kTiltMax; def = 0.f; }
@@ -137,7 +193,11 @@ struct SandsDistributionBand : fold::IFoldBand {
                 if (p == 7) { lo = 0.f; hi = 1.f; def = (float)dotModular::warpStages::kGapSizeDefault; }
 
                 placed.push_back(redDot::placeStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(host,
-                    at(sandsDist::knobXRel(visualCol(p)), sandsDist::rowY(l)),
+                    at(gx(sandsDist::kColKnobs)
+                       + sandsDist::colMemberXRel(sandsDist::KNOB_X0
+                                                  + (float)visualCol(p) * sandsDist::KNOB_DX,
+                                                  sandsDist::kColKnobs),
+                       sandsDist::rowY(l)),
                     resolveMon, lo, hi, def,
                     std::string(laneNames[l]) + " " + SandsDistributionIds::PARAM_CAPTIONS[p],
                     [l, p, role, slotLiveFrom](Monsoon& m) -> float {
@@ -201,9 +261,14 @@ struct SandsDistributionBand : fold::IFoldBand {
         // additional checking", and getInput scans children), so releasePlaced's
         // removeChild + delete is the right teardown for these too.
         const int inBase = inBase_;   // this group's slice, handed in at construction
-        for (int l = 0; l < LANES; ++l)
+        if (on(sandsDist::kColModJacks)) for (int l = 0; l < LANES; ++l)
             for (int p = 0; p < NPAR; ++p) {
-                const rack::math::Vec c = at(sandsDist::jackXRel(visualCol(p)), sandsDist::rowY(l));
+                const rack::math::Vec c = at(
+                    gx(sandsDist::kColModJacks)
+                        + sandsDist::colMemberXRel(sandsDist::JACK_X0
+                                                   + (float)visualCol(p) * sandsDist::JACK_DX,
+                                                   sandsDist::kColModJacks),
+                    sandsDist::rowY(l));
                 auto* jack = rack::createInputCentered<rack::componentlibrary::PJ301MPort>(
                     rack::mm2px(c), hostModule,
                     inBase + SandsDistributionIds::modInputId(l, p));
@@ -212,13 +277,13 @@ struct SandsDistributionBand : fold::IFoldBand {
             }
 
         // ── the 7 lane-focus dots ──
-        for (int l = 0; l < LANES; ++l) {
+        if (on(sandsDist::kColFocus)) for (int l = 0; l < LANES; ++l) {
             auto* b = new DexpFocusButton();
             b->lane = l;
             b->selected = &editorLane_;
             b->isLight = []() { return false; };    // the container owns theme; dark for now
             b->box.size = rack::mm2px(rack::math::Vec(5.4f, 5.4f));
-            b->box.pos = rack::mm2px(at(sandsDist::focusXRel(), sandsDist::rowY(l)))
+            b->box.pos = rack::mm2px(at(gx(sandsDist::kColFocus), sandsDist::rowY(l)))
                              .minus(b->box.size.div(2.f));
             host->addChild(b);
             placed.push_back(b);
@@ -245,6 +310,13 @@ private:
     bool macroRole_ = true;
     int  bandId_ = -1;
     int  inBase_ = 0;
+    // All shown by default. The container persists the hidden ones.
+    bool colVisible_[sandsDist::kColCount] = { true, true, true, true };
+    static_assert(sandsDist::kColCount == 4,
+                  "colVisible_'s initialiser is written out, so a new column group needs one "
+                  "more true here -- without it the new group defaults to hidden on a fresh "
+                  "module, which looks like it was never built");
+
     int  editorLane_ = 0;      // which lane the (not yet placed) editor would show
     std::vector<rack::widget::Widget*> placed;
 };

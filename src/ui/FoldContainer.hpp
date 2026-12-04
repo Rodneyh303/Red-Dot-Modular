@@ -23,10 +23,12 @@
 // at the call site: each band's place() calls the variadic SvgPanelKit/StoreBound helpers.
 
 #include <rack.hpp>
+#include <osdialog.h>
 #include <vector>
 #include <string>
 #include "FoldPanelWidthCore.hpp"
 #include "FoldBandSetCore.hpp"
+#include "FoldColumnGroupCore.hpp"
 #include "FoldBandLayoutCore.hpp"
 #include "FoldPlacementCore.hpp"   // placeBands: the composition, now a tested core
 #include "FoldPortPlanCore.hpp"    // planPorts: the union port arithmetic, now a tested core
@@ -42,7 +44,10 @@ struct IFoldBand {
 
     // IDENTITY + LAYOUT INPUTS (pure data; the container passes these straight to the cores)
     virtual int         bandId()          const = 0;   // stable; the FoldState set stores these
-    virtual const char* title()           const = 0;   // the titled band's caption
+    // The band's caption, AND what the pop-in/out menu calls it. Until the menu existed
+    // nothing read this -- it was a contract every band honoured and no code consumed.
+    // Keep it to something a person can match to the panel in front of them.
+    virtual const char* title()           const = 0;
     virtual float       contentExtentPx() const = 0;   // feeds FoldBandSetCore::widthHpForBands
     virtual bool        isJackPanel()     const { return false; }   // edge-pin + removal guard
     // Does this band absorb slack when the module is wider than its minimum? Default NO:
@@ -65,6 +70,32 @@ struct IFoldBand {
     // A band with no ports leaves these at zero and does nothing in declarePorts.
     virtual int  inCount()  const { return 0; }
     virtual int  outCount() const { return 0; }
+
+    // ── COLUMN GROUPS: show/hide WITHIN this band (ui/FoldColumnGroupCore.hpp) ──
+    // A band that has no column table answers 0 and the column menu skips it. A band that has
+    // one owns its own visibility: the container persists the hidden set by walking these, and
+    // asks the band to recompute rather than keeping a second copy of the truth.
+    //
+    // contentExtentPx() MUST follow this visibility. That is what makes hiding a group give
+    // width back: minContentHp() reads the enabled bands' extents, so a narrower band narrows
+    // the container with no further plumbing.
+    virtual int  columnGroupCount()        const { return 0; }
+    virtual const char* columnGroupName(int /*g*/) const { return ""; }
+    virtual bool columnGroupVisible(int /*g*/)  const { return true; }
+    virtual bool columnGroupAlwaysOn(int /*g*/) const { return false; }
+    virtual void setColumnGroupVisible(int /*g*/, bool /*on*/) {}
+
+    // Which of the band's ports live in this group, as BAND-LOCAL ids. The container maps them
+    // through the port plan and counts the cabled ones, so hiding a column of jacks asks the
+    // same question hiding a whole band does -- one guard, one answer about the same cable.
+    virtual void columnGroupPorts(int /*g*/, std::vector<int>& /*localIn*/,
+                                  std::vector<int>& /*localOut*/) const {}
+
+    // A band that must always be shown says so. The host band carrying a group's editor is the
+    // case: hiding it leaves the other bands' controls with nothing to read against, and the
+    // container would still reserve its ports. Nothing stops a patch from disabling it, so this
+    // governs the MENU, not the state.
+    virtual bool alwaysOn() const { return false; }
     virtual void declarePorts(rack::engine::Module* /*m*/, int /*inBase*/, int /*outBase*/) const {}
 
     // THE TWO POSITIONED CALLS. x0Px is the band's left edge in the container's own pixel space.
@@ -81,6 +112,15 @@ struct IFoldBand {
     // Bands own their placed children's lifetime only through the host widget (addChild), so
     // re-layout must be able to drop them. The container calls this before re-placing.
     virtual void releasePlaced() {}
+
+    // Per-frame, for a band whose widgets must follow store state that something OTHER than
+    // those widgets can change -- a patch load, a second panel, a CV input. A band that only
+    // writes on interaction needs nothing here, which is why it defaults to empty.
+    //
+    // Why it exists at all: the standalone panels do this work in their own ModuleWidget::step,
+    // and a band has no step of its own. Without it a re-hosted widget either goes stale or
+    // has to poll from draw(), which is const and runs only when visible.
+    virtual void step(rack::app::ModuleWidget* /*host*/) {}
 };
 
 // ── Plugin side — the container's Module ───────────────────────────────────────────────
@@ -127,6 +167,15 @@ struct ContainerModule : rack::engine::Module {
     int minContentHp() const { return widthHpForBands(basePx(), enabledSpecs()); }
     virtual int defaultHp() const { return clampHp(minContentHp(), minContentHp()); }
     void setPanelHp(int hp) { panelHp = clampHp(hp, minContentHp()); }
+
+    // Force every always-on band into the enabled set. Stated once here so onReset and the
+    // JSON load cannot disagree about it.
+    void ensureAlwaysOnBands() {
+        for (IFoldBand* b : allBands()) {
+            if (!b || !b->alwaysOn()) continue;
+            if (!bandEnabled(b->bandId())) enabledBands.push_back(b->bandId());
+        }
+    }
 
     bool bandEnabled(int id) const {
         for (int e : enabledBands) if (e == id) return true;
@@ -218,6 +267,22 @@ struct ContainerModule : rack::engine::Module {
         json_t* arr = json_array();
         for (int id : enabledBands) json_array_append_new(arr, json_integer(id));
         json_object_set_new(rootJ, "enabledBands", arr);
+
+        // HIDDEN columns, not shown ones: a missing key then means everything is shown, and a
+        // column group added in a later build defaults to shown on an old patch rather than
+        // appearing to have never been built.
+        json_t* hid = json_array();
+        for (IFoldBand* b : allBands()) {
+            if (!b) continue;
+            for (int g = 0; g < b->columnGroupCount(); ++g) {
+                if (b->columnGroupVisible(g) || b->columnGroupAlwaysOn(g)) continue;
+                json_t* pair = json_array();
+                json_array_append_new(pair, json_integer(b->bandId()));
+                json_array_append_new(pair, json_integer(g));
+                json_array_append_new(hid, pair);
+            }
+        }
+        json_object_set_new(rootJ, "hiddenColumns", hid);
         return rootJ;
     }
     void foldStateFromJson(json_t* rootJ) {
@@ -233,6 +298,43 @@ struct ContainerModule : rack::engine::Module {
                 }
             }
         }
+        // COLUMNS BEFORE WIDTH, and the order is not cosmetic: panelHp is decoded against
+        // minContentHp(), which reads the enabled bands' extents, which now follow their column
+        // visibility. Restore the width first and it is clamped against an all-columns-shown
+        // floor, so a patch saved narrow with columns hidden would load wide.
+        for (IFoldBand* b : allBands()) {
+            if (!b) continue;
+            for (int g = 0; g < b->columnGroupCount(); ++g) b->setColumnGroupVisible(g, true);
+        }
+        if (json_t* hid = json_object_get(rootJ, "hiddenColumns")) {
+            if (json_is_array(hid)) {
+                for (std::size_t i = 0; i < json_array_size(hid); ++i) {
+                    json_t* pair = json_array_get(hid, i);
+                    if (!json_is_array(pair) || json_array_size(pair) != 2) continue;
+                    const int bid = (int)json_integer_value(json_array_get(pair, 0));
+                    const int gid = (int)json_integer_value(json_array_get(pair, 1));
+                    for (IFoldBand* b : allBands()) {
+                        if (!b || b->bandId() != bid) continue;
+                        // Out-of-range and always-on ids are DROPPED, the same way an unknown
+                        // band id is: a stale group id would otherwise hide nothing while the
+                        // width arithmetic still paid for it, and an always-on group must not
+                        // be hideable through a hand-edited patch either.
+                        if (gid < 0 || gid >= b->columnGroupCount()) break;
+                        if (b->columnGroupAlwaysOn(gid)) break;
+                        b->setColumnGroupVisible(gid, false);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // A band that answers alwaysOn() must be IN the set, because the menu lists it as
+        // "always shown" and that claim has to be true. A saved state (or a hand-edited patch)
+        // can be missing it, and before this the menu would have said a band was shown while
+        // it was absent. Runs before the width is decoded, like the columns: it changes
+        // minContentHp().
+        ensureAlwaysOnBands();
+
         json_t* j = json_object_get(rootJ, "panelHp");
         const bool present = (j != nullptr && json_is_number(j));
         const double value = present ? json_number_value(j) : 0.0;
@@ -314,6 +416,19 @@ struct ContainerWidget : rack::app::ModuleWidget {
         for (const BandPlacement& p : placements) {
             IFoldBand* b = bandById(p.id);
             if (b) b->place(this, p.x0Px);     // x0Px is absolute: the chrome is in it
+        }
+    }
+
+    // Only the PLACED bands get stepped. An enabled band that has not been placed yet has no
+    // widgets to sync, and a disabled one has none at all -- stepping either would be asking a
+    // band to follow state it is not showing.
+    void step() override {
+        rack::app::ModuleWidget::step();
+        ContainerModule* m = containerModule();
+        if (!m) return;
+        for (const BandPlacement& p : placements) {
+            IFoldBand* b = bandById(p.id);
+            if (b) b->step(this);
         }
     }
 
@@ -415,14 +530,12 @@ struct ContainerWidget : rack::app::ModuleWidget {
     // caller's (FoldBandSetCore::removalNeedsGuard) - a jack panel with a patched cable should
     // ask before vanishing, and that is a UI decision, not this function's.
     //
-    // NOTHING CALLS THIS YET, and before something does, the guard needs a different question.
-    // removalNeedsGuard keys on isJackPanel(), but that flag drives EDGE-PINNING: a band says
-    // true to be pinned to an edge, not to say it owns cables. SandsDistributionBand has 56
-    // mod jacks and answers FALSE, because it is a 48.75 HP interior band rather than a narrow
-    // edge strip - so the guard would let its 56 cables vanish without asking. Ask the band
-    // what it actually has instead: inCount() + outCount() > 0. Two separate questions got one
-    // flag because until the Distribution band there was no band with ports that was not also
-    // an edge panel.
+    // The caller is requestToggleBand, which reads the cabling and runs the osdialog warning.
+    // Call THAT from UI, not this: this one asks nothing and pops the band regardless.
+    //
+    // The guard asks a port count, not isJackPanel. isJackPanel drives edge-pinning, and
+    // SandsDistributionBand is a 48.75 HP interior band with 56 mod jacks that answers it
+    // FALSE -- keyed on that flag, the guard would have let 56 cables vanish unasked.
     bool toggleBand(int id, bool on) {
         ContainerModule* m = containerModule();
         if (!m || !m->setBandEnabled(id, on)) return false;
@@ -472,7 +585,7 @@ struct ContainerWidget : rack::app::ModuleWidget {
     // nothing so a subclass that forgets is blank rather than mislabelled.
     virtual void drawChrome(const DrawArgs& /*args*/) {}
 
-    // The width menu, from the core's allowed set. A concrete container may add band toggles.
+    // The width menu from the core's allowed set, then the show/hide list (appendBandMenu).
     void appendContextMenu(rack::ui::Menu* menu) override {
         ContainerModule* m = containerModule();
         if (!m) return;
@@ -496,7 +609,193 @@ struct ContainerWidget : rack::app::ModuleWidget {
                 [m, hp]() { return m->panelHp == hp; },
                 [this, hp]() { resizeWithHistory(hp); }));
         }
+        appendBandMenu(menu, m);
+        appendColumnMenu(menu, m);
     }
+
+    // ── show/hide, which is what the fold is for ──────────────────────────────────────────
+    // The band set, the width recovery and the undo have all existed since the arc landed with
+    // nothing in front of them. This is that front: tick a band off and the container gives
+    // back its width; tick it on and the container grows to fit it.
+    void appendBandMenu(rack::ui::Menu* menu, ContainerModule* m) {
+        std::vector<IFoldBand*> bands = m->allBands();
+        int toggleable = 0;
+        for (IFoldBand* b : bands) if (b && !b->alwaysOn()) ++toggleable;
+        if (toggleable == 0) return;
+
+        menu->addChild(new rack::ui::MenuSeparator);
+        menu->addChild(rack::createMenuLabel("Show"));
+        for (IFoldBand* b : bands) {
+            if (!b) continue;
+            const int id = b->bandId();
+            std::string label = b->title();
+            if (b->alwaysOn()) {
+                // Listed, not offered: a person looking for it should see it is there and on,
+                // rather than wonder why the panel has a part the menu does not mention.
+                menu->addChild(rack::createMenuLabel(label + "  (always shown)"));
+                continue;
+            }
+            const int cabled = bandPorts(id).cabled;
+            if (cabled > 0) label += "  (" + std::to_string(cabled) +
+                                     (cabled == 1 ? " cable)" : " cables)");
+            menu->addChild(rack::createCheckMenuItem(label, "",
+                [m, id]() { return m->bandEnabled(id); },
+                [this, m, id]() { requestToggleBand(id, !m->bandEnabled(id)); }));
+        }
+    }
+
+    // How many of a band's ports have a cable in them. This is the reading
+    // FoldBandSetCore::removalNeedsGuard is owed and could not take itself -- the core states
+    // the condition, the widget knows the patch.
+    // A port set's size and how much of it is patched. Used for a whole band and for a single
+    // column group: the same question one level apart, so the same type and the same guard.
+    struct BandPorts { int total = 0, cabled = 0; };
+    using ColumnPorts = BandPorts;
+
+    // ── show/hide one level down: the column groups within each band ──────────────────────
+    // Bands are a coarse unit on a panel like Macro's: 28 CV jacks, 28 attenuverters, 7 spread
+    // trimpots, 7 warp knobs, 7 direction cells, 7 dir-mod jacks, 7 prob-outs. One submenu per
+    // band that has a column table; bands without one are skipped, so a group with no tables
+    // shows no "Columns" section at all.
+    void appendColumnMenu(rack::ui::Menu* menu, ContainerModule* m) {
+        std::vector<IFoldBand*> withColumns;
+        for (IFoldBand* b : m->allBands())
+            if (b && b->columnGroupCount() > 0) withColumns.push_back(b);
+        if (withColumns.empty()) return;
+
+        menu->addChild(new rack::ui::MenuSeparator);
+        menu->addChild(rack::createMenuLabel("Columns"));
+        for (IFoldBand* b : withColumns) {
+            const int bid = b->bandId();
+            menu->addChild(rack::createSubmenuItem(b->title(), "",
+                [this, m, b, bid](rack::ui::Menu* sub) {
+                    for (int g = 0; g < b->columnGroupCount(); ++g) {
+                        std::string label = b->columnGroupName(g);
+                        if (b->columnGroupAlwaysOn(g)) {
+                            sub->addChild(rack::createMenuLabel(label + "  (always shown)"));
+                            continue;
+                        }
+                        const int cabled = cabledColumnPorts(bid, g);
+                        if (cabled > 0) label += "  (" + std::to_string(cabled) +
+                                                 (cabled == 1 ? " cable)" : " cables)");
+                        sub->addChild(rack::createCheckMenuItem(label, "",
+                            [b, g]() { return b->columnGroupVisible(g); },
+                            [this, m, b, bid, g]() {
+                                requestToggleColumn(bid, g, !b->columnGroupVisible(g));
+                            }));
+                    }
+                }));
+        }
+    }
+
+    // The group's ports, band-local ids mapped through the SAME port plan the band menu uses.
+    ColumnPorts columnPorts(int bandId, int group) const {
+        ColumnPorts r;
+        ContainerModule* m = const_cast<ContainerWidget*>(this)->containerModule();
+        if (!m || !module) return r;
+        IFoldBand* band = nullptr;
+        for (IFoldBand* b : m->allBands()) if (b && b->bandId() == bandId) { band = b; break; }
+        if (!band) return r;
+
+        std::vector<int> localIn, localOut;
+        band->columnGroupPorts(group, localIn, localOut);
+        const fold::PortPlan plan = m->portPlan();
+        for (const fold::BandPortSlice& s : plan.slices) {
+            if (s.id != bandId) continue;
+            for (int li : localIn) {
+                if (li < 0 || li >= s.inCount) continue;
+                const int id = s.inBase + li;
+                if (id < 0 || id >= (int)module->inputs.size()) continue;
+                ++r.total;
+                if (module->inputs[id].isConnected()) ++r.cabled;
+            }
+            for (int lo : localOut) {
+                if (lo < 0 || lo >= s.outCount) continue;
+                const int id = s.outBase + lo;
+                if (id < 0 || id >= (int)module->outputs.size()) continue;
+                ++r.total;
+                if (module->outputs[id].isConnected()) ++r.cabled;
+            }
+        }
+        return r;
+    }
+    int cabledColumnPorts(int bandId, int group) const { return columnPorts(bandId, group).cabled; }
+
+    // Hiding a column of jacks drops their cables exactly as hiding a band does, so it asks
+    // fold::removalNeedsGuard -- the same function, so the two menus cannot come to different
+    // answers about the same cable. The knob columns own no ports and are never guarded.
+    void requestToggleColumn(int bandId, int group, bool on) {
+        ContainerModule* m = containerModule();
+        if (!m) return;
+        IFoldBand* band = nullptr;
+        for (IFoldBand* b : m->allBands()) if (b && b->bandId() == bandId) { band = b; break; }
+        if (!band || group < 0 || group >= band->columnGroupCount()) return;
+        if (band->columnGroupAlwaysOn(group)) return;
+        if (band->columnGroupVisible(group) == on) return;
+
+        if (!on) {
+            const ColumnPorts cp = columnPorts(bandId, group);
+            if (fold::removalNeedsGuard(cp.total, cp.cabled > 0)) {
+                std::string msg = "Hiding this column removes " + std::to_string(cp.cabled) +
+                    (cp.cabled == 1 ? " patched cable." : " patched cables.") +
+                    "\n\nShow the column again to patch it back.";
+                if (!osdialog_message(OSDIALOG_WARNING, OSDIALOG_OK_CANCEL, msg.c_str())) return;
+            }
+        }
+        band->setColumnGroupVisible(group, on);
+        // Same two steps a band toggle takes: the content floor moved, so resize to it (with
+        // undo) and lay the bands out again. contentExtentPx() already follows the visibility,
+        // so nothing here has to know what the band's new width is.
+        resizeWithHistory(m->minContentHp());
+        rebuildLayout();
+    }
+
+    // What a band's ports are, and how many of them hold a cable. BOTH numbers come off the
+    // SAME walk of portPlan(), on purpose. Asking the band for its count (inCount+outCount)
+    // and the plan for the cabling would be two sources for one question: a band whose
+    // declared counts and planned slice disagreed would be guarded on one number and counted
+    // on the other, and in the direction that matters -- declared 0, planned 6, six cables --
+    // the guard would say "no ports, nothing to lose" and drop them unasked. The plan is what
+    // the port widgets were built from, so the plan is what gets asked.
+    BandPorts bandPorts(int bandId) const {
+        BandPorts r;
+        ContainerModule* m = const_cast<ContainerWidget*>(this)->containerModule();
+        if (!m || !module) return r;
+        const fold::PortPlan plan = m->portPlan();
+        for (const fold::BandPortSlice& s : plan.slices) {
+            if (s.id != bandId) continue;
+            for (int i = 0; i < s.inCount; ++i) {
+                const int id = s.inBase + i;
+                if (id < 0 || id >= (int)module->inputs.size()) continue;
+                ++r.total;
+                if (module->inputs[id].isConnected()) ++r.cabled;
+            }
+            for (int o = 0; o < s.outCount; ++o) {
+                const int id = s.outBase + o;
+                if (id < 0 || id >= (int)module->outputs.size()) continue;
+                ++r.total;
+                if (module->outputs[id].isConnected()) ++r.cabled;
+            }
+        }
+        return r;
+    }
+
+    // Popping a band out hides its port widgets, and a port with no widget cannot hold a
+    // cable. So ask first, rather than dropping someone's patching silently. Warn, not block:
+    // the person may well mean it, and blocking would make a cabled band unhideable.
+    void requestToggleBand(int id, bool on) {
+        if (!on) {
+            const BandPorts bp = bandPorts(id);
+            if (fold::removalNeedsGuard(bp.total, bp.cabled > 0)) {
+                std::string msg = "Hiding this section removes " + std::to_string(bp.cabled) +
+                    (bp.cabled == 1 ? " patched cable." : " patched cables.") +
+                    "\n\nShow the section again to patch it back.";
+                if (!osdialog_message(OSDIALOG_WARNING, OSDIALOG_OK_CANCEL, msg.c_str())) return;
+            }
+        }
+        toggleBand(id, on);
+    }
+
 };
 
 // ── the history action's bodies (ContainerWidget is complete now) ──────────────────────

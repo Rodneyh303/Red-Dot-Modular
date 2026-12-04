@@ -22,6 +22,7 @@
 #include <vector>
 #include "Monsoon.hpp"
 #include "SandsMacroSendSubpanel.hpp"   // SandsMacroSendIds (counts + captions)
+#include "SandsSendsBandGeometry.hpp"    // the band's stations, Rack-free
 #include "ui/FoldContainer.hpp"         // IFoldBand
 #include "ui/StoreBound.hpp"            // placeStoreKnob (the de-param law, Placement B)
 #include "ui/ModuleLookup.hpp"          // lookupMonsoon (the topology-epoch store resolution)
@@ -30,36 +31,45 @@
 namespace redDot {
 
 struct SandsSendsBand : fold::IFoldBand {
-    // ── the band's geometry (mm), SandsFold's verbatim ──
-    // MUST match SandsMacroSendSubpanel.cpp / panel_src/gen_sands_macro_send.py; the subpanel's
-    // copies are file-local, and the COUNTS are static_asserted against SandsMacroSendIds below.
-    // The subpanel's mm stations, kept verbatim as the ABSOLUTE panel coordinates they
-    // are in SandsMacroSendSubpanel.cpp, so the cross-reference stays true.
-    static constexpr float SEND_X0 = 20.f, TAP_X0 = 58.f, DIST_X0 = 78.f, COL_DX = 9.f;
-    static constexpr float ROW_TOP = 27.0f, ROW_PITCH = 12.6f;
-    static constexpr int   LANES = 7, NITEM = 4, NTAP = 2, NPAR = 8;   // 7 x (4+2+8) = 98 knobs
+    // ── the band's geometry ──
+    // MOVED to SandsSendsBandGeometry.hpp (Rack-free) and aliased here, so every existing
+    // SandsSendsBand::NAME reference keeps working. It moved because this header includes
+    // rack.hpp through IFoldBand, which put the constants out of reach of
+    // test/test_sands_band_ladder.cpp -- and this was the band still on the subpanel's own
+    // 27.0/12.6 ladder while the other two had moved to SandsGrid's. The test could not see it.
+    //
+    // X still comes from panel_src/gen_sands_macro_send.py. Y now comes from SandsGrid, so the
+    // rows no longer match the subpanel's art; test/lint_sends_band_geometry.py pins the gap.
+    static constexpr float SEND_X0   = sandsSends::SEND_X0;
+    static constexpr float TAP_X0    = sandsSends::TAP_X0;
+    static constexpr float DIST_X0   = sandsSends::DIST_X0;
+    static constexpr float COL_DX    = sandsSends::COL_DX;
+    static constexpr float ROW_TOP   = sandsSends::ROW_TOP;
+    static constexpr float ROW_PITCH = sandsSends::ROW_PITCH;
+    static constexpr int   LANES = sandsSends::LANES, NITEM = sandsSends::NITEM,
+                           NTAP  = sandsSends::NTAP,  NPAR  = sandsSends::NPAR;   // 7 x (4+2+8) = 98
 
     // A band is placed at an x0 the container chooses, so its own stations are RELATIVE to
     // that origin. SEND_X0 is where the first column sits on the finished panel, so the
     // band's origin is SEND_X0 and every station is measured from there. The container
     // supplies the 20 mm back as basePx, which puts every knob exactly where the subpanel
     // and the old SandsFold put it.
-    static constexpr float ORIGIN_MM = SEND_X0;
+    static constexpr float ORIGIN_MM = sandsSends::ORIGIN_MM;
     // the content extent: the last column + a knob-radius margin (the min-content rule's input)
     // The absolute right edge on the finished panel (what the old SandsFold measured), and
     // the band's OWN width, which is what contentExtentPx must report. Reporting the
     // absolute edge made the container add basePx on top of a figure that already contained
     // the left margin: 40 HP became 42.
-    static constexpr float BAND_RIGHT_MM = DIST_X0 + (NPAR - 1) * COL_DX + 6.f;
-    static constexpr float BAND_WIDTH_MM = BAND_RIGHT_MM - ORIGIN_MM;
+    static constexpr float BAND_RIGHT_MM = sandsSends::BAND_RIGHT_MM;
+    static constexpr float BAND_WIDTH_MM = sandsSends::BAND_WIDTH_MM;
 
     static constexpr int kBandId = 1;
 
     // the mm stations, band-local (x0 is added by the caller at place/draw time)
-    static float sendX(int item) { return (SEND_X0 - ORIGIN_MM) + item * COL_DX; }
-    static float tapX (int k)    { return (TAP_X0  - ORIGIN_MM) + k    * COL_DX; }
-    static float distX(int p)    { return (DIST_X0 - ORIGIN_MM) + p    * COL_DX; }
-    static float rowY (int l)    { return ROW_TOP + l    * ROW_PITCH; }   // y is absolute
+    static float sendX(int item) { return sandsSends::sendXRel(item); }
+    static float tapX (int k)    { return sandsSends::tapXRel(k); }
+    static float distX(int p)    { return sandsSends::distXRel(p); }
+    static float rowY (int l)    { return sandsSends::rowY(l); }   // y is absolute
 
     // ── IFoldBand ──
     int         bandId()          const override { return kBandId; }
