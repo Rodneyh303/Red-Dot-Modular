@@ -74,7 +74,13 @@ struct SandsSendsBand : fold::IFoldBand {
     // ── IFoldBand ──
     int         bandId()          const override { return kBandId; }
     const char* title()           const override { return "SENDS"; }
-    float       contentExtentPx() const override { return fold::mmToPx(BAND_WIDTH_MM); }
+    // FOLLOWS THE COLUMN VISIBILITY: the container's minContentHp() reads this, so hiding a
+    // group narrows the module. All groups shown it is exactly BAND_WIDTH_MM (the geometry
+    // header asserts the gaps sum to it). THIS BAND CAN REACH ZERO -- it is the only one with
+    // no always-on group, because nothing on it is structurally required by another band.
+    float       contentExtentPx() const override {
+        return fold::mmToPx(columnLayout().widthMm);
+    }
     bool        isJackPanel()     const override { return false; }   // knobs only
     fold::BandEdge edge()         const override { return fold::BandEdge::Interior; }
 
@@ -84,6 +90,41 @@ struct SandsSendsBand : fold::IFoldBand {
             delete w;
         }
         placed.clear();
+    }
+
+    // ── COLUMN GROUPS ──
+    // The table is in the geometry header; this holds only which groups are shown. Default:
+    // all three, so a fresh module shows everything and the person hides what they do not need.
+    int  columnGroupCount() const override { return sandsSends::kColCount; }
+    bool columnGroupVisible(int g) const override {
+        return (g >= 0 && g < sandsSends::kColCount) ? colVisible_[g] : true;
+    }
+    // No always-on group. See the geometry header: nothing here is needed by another band, so
+    // all three are hideable and this band alone can show nothing while still enabled.
+    bool columnGroupAlwaysOn(int /*g*/) const override { return false; }
+    void setColumnGroupVisible(int g, bool on) override {
+        if (g >= 0 && g < sandsSends::kColCount) colVisible_[g] = on;
+    }
+    const char* columnGroupName(int g) const override {
+        switch (g) {
+            case sandsSends::kColSends:     return "Mix-in sends";
+            case sandsSends::kColTaps:      return "PRE/POST taps";
+            case sandsSends::kColDistSends: return "Distribution sends";
+            default:                        return "";
+        }
+    }
+    // columnGroupPorts stays the base's no-op: this band declares no ports at all, so no
+    // column here can drop a cable and the removal guard never applies.
+
+    std::vector<fold::ColumnGroup> columnGroups() const {
+        std::vector<fold::ColumnGroup> g;
+        g.reserve(sandsSends::kColCount);
+        for (int i = 0; i < sandsSends::kColCount; ++i)
+            g.push_back({i, sandsSends::COL_GROUP_X[i], colVisible_[i], false});
+        return g;
+    }
+    fold::ColumnLayout columnLayout() const {
+        return fold::layoutColumnGroups(columnGroups(), sandsSends::COL_BOUND_MM);
     }
 
     void place(rack::app::ModuleWidget* host, float x0Px) override {
@@ -105,12 +146,26 @@ struct SandsSendsBand : fold::IFoldBand {
             return rack::math::Vec(mmX + x0Mm, mmY);
         };
 
+        // The column layout: a hidden group places nothing, and the groups right of it were
+        // already laid out into the space it gave back. gx() is a group's laid-out x in
+        // band-relative mm, replacing the authored sendX/tapX/distX.
+        const fold::ColumnLayout layout = columnLayout();
+        const auto gx = [&layout](int g) {
+            return fold::columnSlotById(layout, g).xMm - sandsSends::ORIGIN_MM;
+        };
+        const auto on = [&layout](int g) { return fold::columnSlotById(layout, g).shown; };
+        const auto colX = [&gx](int g, float authoredX) {
+            return gx(g) + sandsSends::colMemberXRel(authoredX, g);
+        };
+
         // 1) the mix-in sends (bipolar -1..1, default 0 = opt-in) - param_msend_<l>_<item>,
         //    store editor.macroSend
+        if (on(sandsSends::kColSends))
         for (int l = 0; l < LANES; ++l)
             for (int item = 0; item < NITEM; ++item)
                 placed.push_back(redDot::placeStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(host,
-                    at(sendX(item), rowY(l)),
+                    at(colX(sandsSends::kColSends,
+                          sandsSends::SEND_X0 + (float)item * sandsSends::COL_DX), rowY(l)),
                     resolveMon, -1.f, 1.f, 0.f,
                     std::string(laneNames[l]) + " mix-in "
                         + SandsMacroSendIds::SEND_CAPTIONS[item] + " (send voice)",
@@ -118,10 +173,12 @@ struct SandsSendsBand : fold::IFoldBand {
                     [l, item, slotLiveFrom](Monsoon& mm, float v) { mm.setMacroSend(slotLiveFrom(&mm), l, item, v); }));
 
         // 2) the PRE/POST taps (0..1, default 1.0 = POST) - param_mtap_<l>_<k>, store editor.macroTap
+        if (on(sandsSends::kColTaps))
         for (int l = 0; l < LANES; ++l)
             for (int k = 0; k < NTAP; ++k)
                 placed.push_back(redDot::placeStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(host,
-                    at(tapX(k), rowY(l)),
+                    at(colX(sandsSends::kColTaps,
+                          sandsSends::TAP_X0 + (float)k * sandsSends::COL_DX), rowY(l)),
                     resolveMon, 0.f, 1.f, 1.f,
                     std::string(laneNames[l]) + " "
                         + SandsMacroSendIds::TAP_CAPTIONS[k] + " send tap (PRE-POST, send voice)",
@@ -131,10 +188,12 @@ struct SandsSendsBand : fold::IFoldBand {
         // 3) the distribution-param send amounts (0..1, default full; the setter pairs the write
         //    with the pending rebuild scope - verbatim) - param_mdist_<l>_<p>,
         //    store editor.warp.distSend
+        if (on(sandsSends::kColDistSends))
         for (int l = 0; l < LANES; ++l)
             for (int p = 0; p < NPAR; ++p)
                 placed.push_back(redDot::placeStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(host,
-                    at(distX(p), rowY(l)),
+                    at(colX(sandsSends::kColDistSends,
+                          sandsSends::DIST_X0 + (float)p * sandsSends::COL_DX), rowY(l)),
                     resolveMon, 0.f, 1.f, dotModular::WarpBank::kDistSendDefault,
                     std::string(laneNames[l]) + " dist-send "
                         + SandsMacroSendIds::DIST_CAPTIONS[p] + " (send voice)",
@@ -172,6 +231,13 @@ struct SandsSendsBand : fold::IFoldBand {
     }
 
 private:
+    // All shown by default. The container persists the hidden ones.
+    bool colVisible_[sandsSends::kColCount] = { true, true, true };
+    static_assert(sandsSends::kColCount == 3,
+                  "colVisible_'s initialiser is written out, so a new column group needs one "
+                  "more true here -- without it the new group defaults to hidden on a fresh "
+                  "module, which looks like it was never built");
+
     std::vector<rack::widget::Widget*> placed;
 };
 
