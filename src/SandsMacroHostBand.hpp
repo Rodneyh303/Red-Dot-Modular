@@ -28,6 +28,9 @@
 #include "SandsMacroIds.hpp"
 #include "SandsMacroHostBandGeometry.hpp"
 #include "ui/FoldContainer.hpp"
+#include "ui/GoldPolyPort.hpp"        // the poly jacks on the dir-mod and prob-out columns
+#include "ui/OwnerCell.hpp"           // DirCell
+#include "ui/StoreBound.hpp"          // placeStoreKnob
 #include "ui/ModuleLookup.hpp"
 #include "ui/SandsVisualEditorV4.hpp"
 #include "ui/StoreEditAction.hpp"
@@ -51,6 +54,12 @@ struct SandsMacroHostBand : fold::IFoldBand {
                   "reservation's width arithmetic was computed from these");
 
     static constexpr int kBandId = sandsMacro::kMacroHost;
+
+    // The group's port slice, handed in rather than assumed. The host happens to be first in
+    // the frozen band list so both bases are 0 today, and that is exactly why it is a
+    // parameter: a band that reads its own base from "I am first" breaks silently the day the
+    // declared order gains anything before it.
+    SandsMacroHostBand(int inBase, int outBase) : inBase_(inBase), outBase_(outBase) {}
 
     // ── IFoldBand ──
     int         bandId()          const override { return kBandId; }
@@ -105,7 +114,11 @@ struct SandsMacroHostBand : fold::IFoldBand {
         // to live in the geometry header for this and is gone -- the layout supersedes it, and
         // leaving it there would have been a second, wrong answer to the same question.)
         const fold::ColumnLayout layout = columnLayout();
-        const float edXRel = fold::columnSlotById(layout, kColEditor).xMm - ORIGIN_MM;
+        const auto gx = [&layout](int g) {
+            return fold::columnSlotById(layout, g).xMm - ORIGIN_MM;
+        };
+        const auto on = [&layout](int g) { return fold::columnSlotById(layout, g).shown; };
+        const float edXRel = gx(kColEditor);
 
         // ── voice tabs, two rows of 8 above the editor ──
         tabs_ = new TabButtonGroup(16, 1, (int)TAB_ROWS,
@@ -122,6 +135,7 @@ struct SandsMacroHostBand : fold::IFoldBand {
             };
         }
         host->addChild(tabs_);
+        placed_.push_back(tabs_);
 
         // ── the editor ──
         editor_ = new SandsVisualEditorV4(SandsVisualEditorV4::POLY);
@@ -195,6 +209,179 @@ struct SandsMacroHostBand : fold::IFoldBand {
                 false, true);
         };
         host->addChild(editor_);
+        placed_.push_back(editor_);
+
+        // ────────────────────────────────────────────────────────────────────────────────────
+        // THE COLUMNS. One guarded block each: a hidden group places nothing, and the groups
+        // to its right were already laid out into the space it gave back, so there is no
+        // "reflow" step -- the layout above is the reflow.
+        //
+        // Every station is gx(group) + colMemberXRel(authoredX, group), which moves a group as
+        // one block and keeps the spacing the generator authored inside it.
+        //
+        // Lane rows are laneCentreY(l) for the 7 poly lanes; the voice-LOR strip's own hardware
+        // row is RANGE_ROW_Y, in the SAME columns as the lanes (SandsGrid's VOICE-LOR PARITY).
+        // ────────────────────────────────────────────────────────────────────────────────────
+        static const char* const* EDN = dotModular::SandsLaneNames::EDITOR;
+        const int inBase = inBase_, outBase = outBase_;
+        auto themeGold = [hostModule](redDot::GoldPolyPort* pp) {
+            pp->lightTheme = [hostModule]() {
+                Monsoon* m = hostModule ? redDot::lookupMonsoon(hostModule) : nullptr;
+                return m && m->lightTheme;
+            };
+        };
+
+        // ── THE PORTS: one walk of the id space, placed where the station table says ──
+        // Not a loop per column. A hand-written bound of 6 where the panel has 7 places six
+        // jacks and nothing downstream notices, because the port is still declared and still
+        // reachable from the engine -- it just has no hole in the panel. Walking the ids makes
+        // the count right by construction, and the geometry header asserts that the stations
+        // are distinct, agree with the id->group mapping, and sit inside their groups.
+        //
+        // The port TYPE follows the group: the CV columns are plain PJ301M, the dir-mod column
+        // is poly (a gate there cycles the direction), as in the standalone.
+        for (int li = 0; li < HOST_IN_COUNT; ++li) {
+            const PortStation s = inputStation(li);
+            if (!on(s.group)) continue;
+            const rack::math::Vec c =
+                rack::mm2px(at(gx(s.group) + colMemberXRel(s.xMm, s.group), s.yMm));
+            if (s.group == kColDirMod) {
+                auto* j = rack::createInputCentered<redDot::GoldPolyPort>(c, hostModule,
+                                                                          inBase + li);
+                themeGold(j);
+                host->addInput(j);
+                placed_.push_back(j);
+            } else {
+                auto* j = rack::createInputCentered<rack::componentlibrary::PJ301MPort>(
+                    c, hostModule, inBase + li);
+                host->addInput(j);
+                placed_.push_back(j);
+            }
+        }
+        for (int lo = 0; lo < HOST_OUT_COUNT; ++lo) {
+            const PortStation s = outputStation(lo);
+            if (!on(s.group)) continue;
+            auto* o = rack::createOutputCentered<redDot::GoldPolyPort>(
+                rack::mm2px(at(gx(s.group) + colMemberXRel(s.xMm, s.group), s.yMm)),
+                hostModule, outBase + lo);
+            themeGold(o);
+            host->addOutput(o);
+            placed_.push_back(o);
+        }
+
+        // ── kColAtten: 28 lane attenuverters + the LOR strip's 3 ──
+        // All store-backed (MVC step 1d), engine-indexed, editor lane == engine lane.
+        if (on(kColAtten)) {
+            static const char* const CN[4] = { "Length", "Offset", "Rotation", "Spread" };
+            for (int l = 0; l < LANES; ++l)
+                for (int c = 0; c < 4; ++c)
+                    placed_.push_back(redDot::placeStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(
+                        host, at(gx(kColAtten) + colMemberXRel(ATTEN_X[c], kColAtten),
+                                 laneCentreY(l)),
+                        mon, -1.f, 1.f, 0.f,
+                        std::string(EDN[l]) + " " + CN[c] + " CV depth",
+                        [l, c](Monsoon& m)          { return m.getGlobalAtten(l, c); },
+                        [l, c](Monsoon& m, float v) { m.setGlobalAtten(l, c, v); }));
+            static const char* const VCN[3] = { "Length", "Offset", "Rotation" };
+            for (int i = 0; i < 3; ++i)
+                placed_.push_back(redDot::placeStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(
+                    host, at(gx(kColAtten) + colMemberXRel(ATTEN_X[i], kColAtten), RANGE_ROW_Y),
+                    mon, -1.f, 1.f, 0.f,
+                    std::string("Voice range ") + VCN[i] + " CV depth",
+                    [i](Monsoon& m)          { return m.getVoiceLorAttenMacro(i); },
+                    [i](Monsoon& m, float v) { m.setVoiceLorAttenMacro(i, v); }));
+        }
+
+        // ── kColSpread: the per-lane global spread trimpots ──
+        // The standalone attaches mod-arcs on top of these (flushSpreadArcs); the arcs are
+        // panel chrome and are not ported here yet.
+        if (on(kColSpread)) {
+            for (int l = 0; l < LANES; ++l)
+                placed_.push_back(redDot::placeStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(
+                    host, at(gx(kColSpread), laneCentreY(l)), mon, -1.f, 1.f, 0.f,
+                    std::string(EDN[l]) + " spread",
+                    [l](Monsoon& m)          { return m.getGlobalSpread(l); },
+                    [l](Monsoon& m, float v) { m.setGlobalSpread(l, v); }));
+        }
+
+        // ── kColWarp: the delegated default warp depth per lane ──
+        // SIGNED [-1,+1], 0 = no warp: positive blends uniform -> the selected distribution,
+        // negative blends uniform -> its dual. The setter bumps the pending rebuild scope and
+        // process() does the work on the audio thread.
+        if (on(kColWarp)) {
+            for (int l = 0; l < LANES; ++l)
+                placed_.push_back(redDot::placeStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(
+                    host, at(gx(kColWarp), laneCentreY(l)), mon, -1.f, 1.f, 0.f,
+                    std::string(EDN[l]) + " warp level (delegated default)",
+                    [l](Monsoon& m)          { return m.getGlobalWarpW(l); },
+                    [l](Monsoon& m, float v) {
+                        m.setGlobalWarpW(l, v);
+                        m.requestWarpRebuildLaneDelegating(l);
+                    }));
+        }
+
+        // ── kColDir: the per-lane direction cells + the LOR strip's own ──
+        // Macro is the global editor, so these set the MONO direction.
+        if (on(kColDir)) {
+            static const NVGcolor laneCol[LANES] = {
+                nvgRGB(0xd4,0xaf,0x37), nvgRGB(0xb8,0x86,0x0b),   // MEL gold, OCT dark gold
+                nvgRGB(0x80,0x60,0xc0),                            // QMIX purple
+                nvgRGB(0x50,0x50,0x50), nvgRGB(0xff,0x95,0x00),   // REST grey, ACC orange
+                nvgRGB(0x20,0x80,0x20), nvgRGB(0x80,0x40,0x20)    // VAR green, LEG brown
+            };
+            const float cellW = dotModular::SandsGrid::DIR_CELL_W_MM;
+            for (int l = 0; l < LANES; ++l) {
+                auto* d = new DirCell();
+                d->laneCol = laneCol[l];
+                d->box.size = rack::mm2px(rack::math::Vec(cellW, LANE_H * 0.9f));
+                d->box.pos  = rack::mm2px(at(gx(kColDir), laneCentreY(l)))
+                                  .minus(d->box.size.div(2.f));
+                d->getStateFn = [mon, l]() -> int {
+                    Monsoon* m = mon();
+                    return m ? (int)std::lround(m->getGlobalDir(l)) & 3 : 0;
+                };
+                d->setStateFn = [mon, l](int v) {
+                    if (Monsoon* m = mon()) m->setGlobalDir(l, (float)(v & 3));
+                };
+                d->pushUndoFn = [mon, l](int oldV, int newV) {
+                    Monsoon* m = mon(); if (!m) return;
+                    redDot::applyAndPushStoreEdit<Monsoon>(m, "direction",
+                        [l](Monsoon& mm, float val) { mm.setGlobalDir(l, val); },
+                        (float)(oldV & 3), (float)(newV & 3));
+                };
+                d->lockWhen = [mon]() { return !mon(); };
+                host->addChild(d);
+                placed_.push_back(d);
+            }
+            // The strip's own direction cell: shorter, because the strip is RANGE_H not LANE_H.
+            {
+                auto* d = new DirCell();
+                d->laneCol = nvgRGB(0xd8, 0xd8, 0xdc);   // silver: the strip is hue-neutral
+                d->box.size = rack::mm2px(rack::math::Vec(cellW, RANGE_H * 0.9f));
+                d->box.pos  = rack::mm2px(at(gx(kColDir), RANGE_ROW_Y))
+                                  .minus(d->box.size.div(2.f));
+                d->getStateFn = [mon]() -> int {
+                    Monsoon* m = mon();
+                    return m ? (int)std::lround(m->getVoiceLorMacroDir()) & 3 : 0;
+                };
+                d->setStateFn = [mon](int v) {
+                    if (Monsoon* m = mon()) m->setVoiceLorMacroDir((float)(v & 3));
+                };
+                d->pushUndoFn = [mon](int oldV, int newV) {
+                    Monsoon* m = mon(); if (!m) return;
+                    redDot::applyAndPushStoreEdit<Monsoon>(m, "voice-range direction (Macro)",
+                        [](Monsoon& mm, float val) { mm.setVoiceLorMacroDir(val); },
+                        (float)(oldV & 3), (float)(newV & 3));
+                };
+                d->lockWhen = [mon]() { return !mon(); };
+                host->addChild(d);
+                placed_.push_back(d);
+            }
+        }
+
+        // kColOwner places nothing: the owner block is PAINTED art (gen_macro_mono.py's
+        // owner_block), with no widget in the standalone either. It is a group so the paint can
+        // be hidden with the rest of the right-hand strip once draw() carries it.
     }
 
     // ── COLUMN GROUPS ──
@@ -264,8 +451,16 @@ struct SandsMacroHostBand : fold::IFoldBand {
         if (tabs_->selectedIdx != stored - 1) tabs_->selectTab(stored - 1);
     }
 
-    // The container deletes the child widgets; the band only drops its borrowed pointers.
-    void releasePlaced() override { editor_ = nullptr; tabs_ = nullptr; }
+    void releasePlaced() override {
+        for (rack::widget::Widget* w : placed_) {
+            if (w && w->parent) w->parent->removeChild(w);
+            delete w;
+        }
+        placed_.clear();
+        // The editor and tabs are in placed_ too, so these are only the borrowed pointers.
+        editor_ = nullptr;
+        tabs_   = nullptr;
+    }
 
     void draw(const rack::widget::Widget::DrawArgs& /*args*/, float /*x0Px*/) const override {
         // No band art yet. The editor and the tabs draw themselves as children; the painted
@@ -275,6 +470,10 @@ struct SandsMacroHostBand : fold::IFoldBand {
 private:
     SandsVisualEditorV4* editor_ = nullptr;
     TabButtonGroup*      tabs_   = nullptr;
+
+    int inBase_  = 0;
+    int outBase_ = 0;
+    std::vector<rack::widget::Widget*> placed_;
 
     // All shown by default. The container persists the hidden ones.
     bool colVisible_[sandsMacroHost::kColCount] = {

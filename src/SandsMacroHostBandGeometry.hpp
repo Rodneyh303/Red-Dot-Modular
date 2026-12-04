@@ -193,6 +193,28 @@ static_assert(COL_GROUP_X[kColEditor] == ED_X,
               "the editor group must sit at the editor column; it is the always-on one and the "
               "band's layout is read against it");
 
+// A column INSIDE a group keeps its offset from the group's leftmost column, so the group moves
+// as one block and the spacing the generator authored survives. Pass the generator's own x.
+constexpr float colMemberXRel(float authoredMemberX, int group) {
+    return authoredMemberX - COL_GROUP_X[group];
+}
+
+// A member must fall inside its OWN group's span. Otherwise it reaches into the next group's
+// space, and the day that group is hidden the member lands on top of whatever slid left into it.
+constexpr bool membersInsideTheirGroups() {
+    for (int c = 0; c < 4; ++c) {
+        if (colMemberXRel(JACK_X[c],  kColJacks) >= COL_GROUP_X[kColAtten]  - COL_GROUP_X[kColJacks])
+            return false;
+        if (colMemberXRel(ATTEN_X[c], kColAtten) >= COL_GROUP_X[kColSpread] - COL_GROUP_X[kColAtten])
+            return false;
+    }
+    return true;
+}
+static_assert(membersInsideTheirGroups(),
+              "every CV jack and attenuverter column must sit inside its own group's span -- a "
+              "column that reaches past it would collide with whatever slides left when the "
+              "next group is hidden");
+
 // ── WHICH GROUP OWNS WHICH PORT ──────────────────────────────────────────────────────────
 // Hiding a column of jacks hides their port widgets, and a port with no widget cannot hold a
 // cable -- the same problem hiding a whole band has, and it asks the same guard. For that the
@@ -250,6 +272,105 @@ static_assert(inputColGroup(-1) == -1 && inputColGroup(HOST_IN_COUNT) == -1,
               "an id outside the band belongs to no group");
 static_assert(outputColGroup(HOST_OUT_COUNT) == -1,
               "an output past the band belongs to no group");
+
+// ── WHERE EACH PORT GOES ─────────────────────────────────────────────────────────────────
+// One station per band-local port id, so place() walks the ports and asks where each goes
+// instead of running its own nest of loops per column. The loops were the problem: a bound
+// written 6 instead of 7 places six jacks, and nothing downstream notices because the port was
+// still declared. Walking the id space makes the count right by construction.
+//
+// x is PANEL mm (the authored column); place() rebases it onto the group's laid-out x.
+struct PortStation {
+    float xMm  = 0.f;
+    float yMm  = 0.f;
+    int   group = -1;
+};
+
+constexpr PortStation inputStation(int localIn) {
+    if (localIn < 0 || localIn >= HOST_IN_COUNT) return PortStation{};
+    if (localIn < DIR_MOD_BASE) {                                   // 28 lane CV jacks
+        const int lane = (localIn - CV_BASE) / 4, col = (localIn - CV_BASE) % 4;
+        return PortStation{ JACK_X[col], laneCentreY(lane), kColJacks };
+    }
+    if (localIn < VLOR_CV_BASE)                                     // 7 lane dir-mod jacks
+        return PortStation{ DIR_MOD_X, laneCentreY(localIn - DIR_MOD_BASE), kColDirMod };
+    if (localIn < VLOR_DIR_MOD)                                     // the strip's 3 L/O/R CVs
+        return PortStation{ JACK_X[localIn - VLOR_CV_BASE], RANGE_ROW_Y, kColJacks };
+    return PortStation{ DIR_MOD_X, RANGE_ROW_Y, kColDirMod };       // the strip's dir-mod
+}
+
+constexpr PortStation outputStation(int localOut) {
+    if (localOut < 0 || localOut >= HOST_OUT_COUNT) return PortStation{};
+    return PortStation{ PROB_OUT_X, laneCentreY(localOut - PROB_OUT_BASE), kColProbOut };
+}
+
+// The stations and the id -> group mapping must AGREE. They are two statements of the same
+// fact and the only reason both exist is that one carries coordinates; if they disagree, a
+// jack is drawn in one column and hidden by another.
+constexpr bool stationsAgreeWithGroups() {
+    for (int i = 0; i < HOST_IN_COUNT; ++i)
+        if (inputStation(i).group != inputColGroup(i)) return false;
+    for (int o = 0; o < HOST_OUT_COUNT; ++o)
+        if (outputStation(o).group != outputColGroup(o)) return false;
+    return true;
+}
+static_assert(stationsAgreeWithGroups(),
+              "a port's station and its column group disagree -- it would be drawn in one "
+              "column and hidden by another");
+
+// NO TWO PORTS AT ONE STATION. This is the check that catches an off-by-one in the station
+// arithmetic: a lane divisor or a base that is one out stacks two jacks on the same spot, and
+// on a panel that is invisible until someone tries to patch the one underneath.
+constexpr bool stationsAreDistinct() {
+    for (int i = 0; i < HOST_IN_COUNT; ++i)
+        for (int j = i + 1; j < HOST_IN_COUNT; ++j) {
+            const PortStation a = inputStation(i), b = inputStation(j);
+            if (a.xMm == b.xMm && a.yMm == b.yMm) return false;
+        }
+    for (int i = 0; i < HOST_OUT_COUNT; ++i)
+        for (int j = i + 1; j < HOST_OUT_COUNT; ++j) {
+            const PortStation a = outputStation(i), b = outputStation(j);
+            if (a.xMm == b.xMm && a.yMm == b.yMm) return false;
+        }
+    return true;
+}
+static_assert(stationsAreDistinct(),
+              "two of the host's ports share a station -- one jack is drawn on top of another");
+
+// Every station must sit inside its own group's span, for the same reason colMemberXRel's
+// members do: a jack past its group's span lands on whatever slid left when the next group
+// was hidden.
+constexpr bool stationsInsideTheirGroups() {
+    for (int i = 0; i < HOST_IN_COUNT; ++i) {
+        const PortStation s = inputStation(i);
+        const float rel = s.xMm - COL_GROUP_X[s.group];
+        const float span = (s.group + 1 < kColCount)
+                         ? COL_GROUP_X[s.group + 1] - COL_GROUP_X[s.group]
+                         : COL_BOUND_MM - COL_GROUP_X[s.group];
+        if (rel < 0.f || rel >= span) return false;
+    }
+    for (int o = 0; o < HOST_OUT_COUNT; ++o) {
+        const PortStation s = outputStation(o);
+        const float rel = s.xMm - COL_GROUP_X[s.group];
+        const float span = (s.group + 1 < kColCount)
+                         ? COL_GROUP_X[s.group + 1] - COL_GROUP_X[s.group]
+                         : COL_BOUND_MM - COL_GROUP_X[s.group];
+        if (rel < 0.f || rel >= span) return false;
+    }
+    return true;
+}
+static_assert(stationsInsideTheirGroups(),
+              "a port's station is outside its own column group's span");
+
+// And every station is on the panel at all.
+constexpr bool stationsOnPanel() {
+    for (int i = 0; i < HOST_IN_COUNT; ++i) {
+        const PortStation s = inputStation(i);
+        if (s.yMm < 0.f || s.yMm > PANEL_H_MM || s.xMm < 0.f || s.xMm > PANEL_W_MM) return false;
+    }
+    return true;
+}
+static_assert(stationsOnPanel(), "a port's station is off the panel");
 
 // The counts per group, derived from the one mapping. Named so the test and the menu can state
 // what hiding a group costs without recomputing it.

@@ -40,7 +40,9 @@ struct SandsFold : redDot::fold::ContainerModule {
     // distribution. planPorts slices in list order, so this order IS the port map -- host
     // takes inputs 0..38, sends takes none, distribution starts at 39. Reordering this list
     // renumbers jacks and moves the cables in saved patches.
-    redDot::SandsMacroHostBand   host;      // a PORT RESERVATION for now; its controls come later
+    // Macro role band ids and port bases from the frozen enum, same as distribution below.
+    redDot::SandsMacroHostBand   host{ redDot::sandsMacro::kMacroHostInBase,
+                                       redDot::sandsMacro::kMacroHostOutBase };
     redDot::SandsSendsBand       sends;
     // Macro role, this group's band id, this group's port base -- all from the frozen enum.
     redDot::SandsDistributionBand distribution{ /*macroRole=*/true,
