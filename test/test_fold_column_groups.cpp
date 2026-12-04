@@ -14,6 +14,7 @@
 #include "ui/FoldColumnGroupCore.hpp"
 #include "ui/FoldBandSetCore.hpp"
 #include "ui/FoldPanelWidthCore.hpp"
+#include "SandsMacroHostBandGeometry.hpp"   // the REAL table, checked against the transcribed one
 
 using namespace redDot::fold;
 
@@ -267,6 +268,76 @@ int main() {
                                                       hpAllShown, hpAllShown);
         CHECK(wrong == hpAllShown, "width first: the saved width is clamped up to the wrong floor");
         CHECK(wrong != right, "which is the whole reason the order is fixed");
+    }
+
+    // 11. THE REAL TABLE AGREES WITH THE TRANSCRIBED ONE. Everything above uses AUTHORED_X,
+    //     copied from gen_macro_mono.py. This section brings in the geometry header the band
+    //     actually uses and checks the two agree, so a column that moves in the header without
+    //     the generator following (or the reverse) fails here rather than on the panel.
+    {
+        namespace MH = redDot::sandsMacroHost;
+        CHECK((int)MH::kColCount == (int)G_COUNT, "the real table has the same number of groups");
+        bool same = true;
+        for (int i = 0; i < (int)G_COUNT && i < (int)MH::kColCount; ++i)
+            if (!near(MH::COL_GROUP_X[i], AUTHORED_X[i])) same = false;
+        CHECK(same, "every real group x matches the generator's authored column");
+        CHECK(near(MH::COL_BOUND_MM, BAND_RIGHT), "the real bound matches 248 + the jack radius");
+        CHECK((int)MH::kColEditor == (int)G_EDITOR, "the always-on group is the editor in both");
+    }
+
+    // 12. THE LEFT CONTROL WELL. gen_macro_mono.py draws ONE recess over four column groups:
+    //     x from 1.5 mm to WLEVEL_X + 6 = 94 mm. With all four showing the band's wellSpan must
+    //     reproduce that rect exactly, and narrow by a hidden group's span otherwise.
+    //
+    //     This section exists because the first draw() computed the well's right edge from
+    //     LANE_H -- a VERTICAL 13 mm used as a horizontal column pitch. It compiled, and it was
+    //     simply wrong. Arithmetic that is only read by a paint call needs a test like anything
+    //     else.
+    {
+        namespace MH = redDot::sandsMacroHost;
+        const float ORG = MH::ORIGIN_MM;      // well span is band-relative; the generator is panel mm
+        auto span = [&](bool jacks, bool atten, bool spread, bool warp) {
+            std::vector<ColumnGroup> g = macroGroups();
+            g[G_JACKS].visible  = jacks;
+            g[G_ATTEN].visible  = atten;
+            g[G_SPREAD].visible = spread;
+            g[G_WARP].visible   = warp;
+            return MH::wellSpan(layoutColumnGroups(g, BAND_RIGHT));
+        };
+
+        const MH::WellSpan all = span(true, true, true, true);
+        CHECK(all.any, "with its groups showing the well is drawn");
+        CHECK(near(all.leftMm + ORG, 1.5f),  "the well's left edge is the generator's 1.5 mm");
+        CHECK(near(all.rightMm + ORG, 94.f), "the well's right edge is the generator's 94 mm");
+
+        // Hiding the attenuverters: 37 mm narrower, and the left edge does not move.
+        const MH::WellSpan noAtten = span(true, false, true, true);
+        CHECK(near(noAtten.leftMm, all.leftMm), "hiding a middle group leaves the left edge put");
+        CHECK(near(all.rightMm - noAtten.rightMm, 37.f),
+              "and takes 37 mm off the right -- the attenuverter group's span");
+
+        // Hiding the LAST of the four: the well now closes the same pad past the SPREAD column,
+        // which is the case the LANE_H bug got wrong.
+        const MH::WellSpan noWarp = span(true, true, true, false);
+        CHECK(near(noWarp.rightMm + ORG, MH::SPREAD_X + MH::WELL_PAD_R_MM),
+              "with warp hidden the well closes one pad past the spread column");
+
+        // Hiding the FIRST: the left edge moves to the attenuverters, which have slid left into
+        // the jacks' place, so it lands where the jacks' own left edge was.
+        const MH::WellSpan noJacks = span(false, true, true, true);
+        CHECK(near(noJacks.leftMm, all.leftMm),
+              "with the jacks hidden the attenuverters slid into their place, so the well's "
+              "left edge is unmoved");
+        CHECK(near(all.rightMm - noJacks.rightMm, 37.f), "and the well is the jack span narrower");
+
+        // A multi-column group's right edge is its LAST column, not its first.
+        const MH::WellSpan jacksOnly = span(true, false, false, false);
+        CHECK(near(jacksOnly.rightMm + ORG, MH::JACK_X[3] + MH::WELL_PAD_R_MM),
+              "with only the jacks showing the well closes past jack column 3, not column 0");
+
+        // All four hidden: nothing to draw. The editor is always-on and keeps its own recess.
+        const MH::WellSpan none = span(false, false, false, false);
+        CHECK(!none.any, "with all four hidden the well is not drawn at all");
     }
 
     if (g_fail == 0) std::printf("  OK\n");

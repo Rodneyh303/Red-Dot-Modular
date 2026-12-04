@@ -462,9 +462,126 @@ struct SandsMacroHostBand : fold::IFoldBand {
         tabs_   = nullptr;
     }
 
-    void draw(const rack::widget::Widget::DrawArgs& /*args*/, float /*x0Px*/) const override {
-        // No band art yet. The editor and the tabs draw themselves as children; the painted
-        // lane recesses and the editor well are the next piece, with the jack and atten columns.
+    // The band's painted art, ported from gen_macro_mono.py. The widgets draw themselves as
+    // children; this is what they sit in.
+    //
+    // DARK ONLY, like the rest of the fold work: the container owns theme and has not handed
+    // the bands a light/dark flag yet. The colours are the generator's dark theme verbatim
+    // (dotmod_design.py theme(dark=True)), so the band matches the standalone panel it came
+    // from rather than approximating it.
+    void draw(const rack::widget::Widget::DrawArgs& args, float x0Px) const override {
+        using namespace redDot::sandsMacroHost;
+        NVGcontext* vg = args.vg;
+        const fold::ColumnLayout layout = columnLayout();
+        const auto gx = [&layout, x0Px](int g) {
+            return x0Px + fold::mmToPx(fold::columnSlotById(layout, g).xMm - ORIGIN_MM);
+        };
+        const auto on = [&layout](int g) { return fold::columnSlotById(layout, g).shown; };
+        const auto mm = [](float v) { return fold::mmToPx(v); };
+
+        const NVGcolor cGroup    = nvgRGB(0x13, 0x15, 0x1a);
+        const NVGcolor cGroupLn  = nvgRGB(0x26, 0x2b, 0x33);
+        const NVGcolor cEdRecess = nvgRGB(0x10, 0x12, 0x16);
+        const NVGcolor cEdBorder = nvgRGB(0x2a, 0x2f, 0x37);
+        const NVGcolor cTabBand  = nvgRGB(0x20, 0x28, 0x33);
+
+        // ── the left control well ──
+        // ONE rect over four column groups, so it spans the first SHOWING to the last. The
+        // groups are contiguous in the table (asserted) and hidden ones are removed from the
+        // layout with the rest sliding left, so the showing ones are a single run on screen.
+        const WellSpan well = wellSpan(layout);
+        if (well.any) {
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x0Px + mm(well.leftMm), mm(WELL_TOP_MM),
+                           mm(well.rightMm - well.leftMm),
+                           mm(WELL_BOT_MM - WELL_TOP_MM), mm(WELL_RADIUS_MM));
+            nvgFillColor(vg, cGroup);
+            nvgFill(vg);
+            nvgStrokeColor(vg, cGroupLn);
+            nvgStrokeWidth(vg, 1.f);
+            nvgStroke(vg);
+
+            // The jacks/attenuverters separator, only when both are showing: with either gone
+            // it marks nothing. Placed at the same fraction between the two groups the
+            // generator used, in LAID-OUT space.
+            if (on(kColJacks) && on(kColAtten)) {
+                const float sx = gx(kColJacks)
+                               + mm(WELL_SEP_AUTHORED_MM - COL_GROUP_X[kColJacks]);
+                NVGcolor c = cGroupLn; c.a *= 0.6f;
+                nvgBeginPath(vg);
+                nvgMoveTo(vg, sx, mm(WELL_TOP_MM + 2.f));
+                nvgLineTo(vg, sx, mm(WELL_BOT_MM - 2.f));
+                nvgStrokeColor(vg, c);
+                nvgStrokeWidth(vg, 0.75f);
+                nvgStroke(vg);
+            }
+        }
+
+        // ── the editor recess (always shown: kColEditor is always-on) ──
+        {
+            const float ex = gx(kColEditor);
+            // the tab band's own strip, 5 mm finishing 1 mm above the editor box
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, ex, mm(LANE_TOP - 6.f), mm(ED_W), mm(5.f), mm(1.f));
+            NVGcolor tb = cTabBand; tb.a *= 0.6f;
+            nvgFillColor(vg, tb);
+            nvgFill(vg);
+
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, ex, mm(LANE_TOP), mm(ED_W), mm(ED_H), mm(1.5f));
+            nvgFillColor(vg, cEdRecess);
+            nvgFill(vg);
+            nvgStrokeColor(vg, cEdBorder);
+            nvgStrokeWidth(vg, 1.f);
+            nvgStroke(vg);
+
+            // The voice-LOR strip's bottom edge, then one divider per lane boundary. Both come
+            // off laneTopY, so the painted rows and the live editor's lanes cannot drift.
+            NVGcolor ln = cEdBorder; ln.a *= 0.7f;
+            nvgStrokeColor(vg, ln);
+            nvgStrokeWidth(vg, 0.75f);
+            nvgBeginPath(vg);
+            for (int k = 0; k < LANES; ++k) {           // k == 0 is the strip's bottom edge
+                const float y = mm(laneTopY(k));
+                nvgMoveTo(vg, ex + mm(1.f), y);
+                nvgLineTo(vg, ex + mm(ED_W - 1.f), y);
+            }
+            nvgStroke(vg);
+        }
+
+        // ── the owner block: painted only, no widget here or in the standalone ──
+        if (on(kColOwner)) {
+            const float cellW = 6.f, pad = 1.6f, cellH = LANE_H * 0.9f;
+            const float top = laneCentreY(0), bot = laneCentreY(LANES - 1);
+            const float bx = gx(kColOwner) - mm(cellW * 0.5f + pad);
+            const float by = mm(top - cellH * 0.5f - pad);
+            const float bw = mm(cellW + 2.f * pad);
+            const float bh = mm((bot - top) + cellH + 2.f * pad);
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, bx, by, bw, bh, mm(1.f));
+            nvgFillColor(vg, nvgRGBAf(1.f, 1.f, 1.f, 0.05f));
+            nvgFill(vg);
+
+            // The separator from the editor grid sits just right of the editor, so it follows
+            // the EDITOR's laid-out x rather than the owner column's.
+            const float sx = gx(kColEditor) + mm(ED_W + 1.4f);
+            NVGcolor c = cEdBorder; c.a *= 0.8f;
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, sx, by);
+            nvgLineTo(vg, sx, by + bh);
+            nvgStrokeColor(vg, c);
+            nvgStrokeWidth(vg, 1.2f);
+            nvgStroke(vg);
+
+            // one outline cell per lane row
+            nvgStrokeColor(vg, c);
+            nvgStrokeWidth(vg, 0.6f);
+            nvgBeginPath(vg);
+            for (int l = 0; l < LANES; ++l)
+                nvgRect(vg, gx(kColOwner) - mm(cellW * 0.5f),
+                        mm(laneCentreY(l) - cellH * 0.5f), mm(cellW), mm(cellH));
+            nvgStroke(vg);
+        }
     }
 
 private:

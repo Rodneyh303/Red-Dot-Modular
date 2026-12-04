@@ -14,6 +14,7 @@
 // the same convention SandsDistributionBand::place() uses (its `at` lambda adds x0Mm to x and
 // passes y straight through).
 
+#include "ui/FoldColumnGroupCore.hpp"
 #include "ui/SandsGrid.hpp"
 
 namespace redDot {
@@ -114,6 +115,26 @@ static_assert(LOR_JACK_R_MM * 2.f > RANGE_H,
               "the LOR row's jacks are wider than the strip they sit in -- if this stops being "
               "true the generator's recess inset (VR_Y - 3.9 - 1.2) is stale");
 
+// ── THE PAINTED ART: the left control well ────────────────────────────────────────────────
+// gen_macro_mono.py wraps the jack, attenuverter, spread and warp columns AND the voice-LOR
+// row in ONE recess (D.input_group), with a hairline separator between the jacks and the
+// attenuverters. One shape over four column groups, which is a problem the moment a group can
+// be hidden: the well has to span whichever of the four are showing.
+//
+// The pads are defined so that with all four shown the well is EXACTLY the authored rect. Same
+// principle as the column widths: pick the definition that makes the all-shown case exact
+// rather than one that leaves a residue to notice later on the panel.
+//   generator: gx = 1.5, so the left pad is JACK_X[0] - 1.5
+//              gw reaches WLEVEL_X + 6.0, so the right pad is 6.0
+constexpr float WELL_TOP_MM    = RANGE_ROW_Y - LOR_JACK_R_MM - 1.2f;             // 11.4
+constexpr float WELL_PAD_L_MM  = JACK_X[0] - 1.5f;                              // 4.5
+constexpr float WELL_PAD_R_MM  = 6.f;
+constexpr float WELL_RADIUS_MM = 2.f;
+
+// The separator sits midway between the last jack column and the first attenuverter column.
+// Drawn only when both groups are showing; with either hidden it marks nothing.
+constexpr float WELL_SEP_AUTHORED_MM = 0.5f * (JACK_X[3] + ATTEN_X[0]);          // 38
+
 // ── COLUMN GROUPS: what shows and hides together ──────────────────────────────────────────
 // "Being able to hide/show just what you need is a key point of this experiment" (Rodney,
 // 2026-12-04). A band is too coarse a unit for that on this panel: the Macro host carries 28 CV
@@ -136,6 +157,11 @@ enum ColGroup : int {
     kColProbOut = 8,   // poly probability outs, 7 outputs
     kColCount   = 9,
 };
+
+// The groups the well wraps, in table order. "First visible to last visible" is only one
+// rectangle if they are CONTIGUOUS in the table, which is asserted below.
+constexpr int WELL_GROUPS[4] = { kColJacks, kColAtten, kColSpread, kColWarp };
+constexpr int WELL_GROUP_COUNT = 4;
 
 // Each group's LEFTMOST column, in panel mm. Same numbers as the stations above, by reference
 // rather than re-typed, so a column that moves moves its group with it.
@@ -403,6 +429,76 @@ constexpr int colGroupInputSum() {
 static_assert(colGroupInputSum() == HOST_IN_COUNT,
               "the groups' input counts must sum to the band's 39 -- a mismatch means a jack "
               "is counted twice or not at all");
+
+// The well's bottom, from the generator's (ctrlY(N-1) + ED_LANE_H*0.5 + 3.0). ctrlY is rowY is
+// laneCentreY, so this is the same arithmetic, not a transcribed number.
+constexpr float WELL_BOT_MM = laneCentreY(LANES - 1) + LANE_H * 0.5f + 3.f;      // 113
+
+// A group's RIGHTMOST column, as an offset from its own leftmost. The multi-column groups are
+// the 4 jacks and the 4 attenuverters; everything else is a single column and answers 0.
+// Needed because the well closes a fixed pad past its final COLUMN, not past the group's left
+// edge, and which group is final depends on what is hidden.
+constexpr float colGroupLastMemberRelMm(int g) {
+    return g == kColJacks ? JACK_X[3]  - JACK_X[0]       // 27
+         : g == kColAtten ? ATTEN_X[3] - ATTEN_X[0]      // 27
+         : 0.f;
+}
+static_assert(colGroupLastMemberRelMm(kColJacks) == 27.f
+              && colGroupLastMemberRelMm(kColAtten) == 27.f,
+              "the jack and attenuverter groups are 4 columns at 9 mm pitch");
+constexpr bool lastMembersInsideTheirGroups() {
+    for (int i = 0; i < WELL_GROUP_COUNT; ++i) {
+        const int g = WELL_GROUPS[i];
+        if (colGroupLastMemberRelMm(g) >= COL_GROUP_X[g + 1] - COL_GROUP_X[g]) return false;
+    }
+    return true;
+}
+static_assert(lastMembersInsideTheirGroups(),
+              "a group's rightmost column must be inside its own span");
+
+// The well's horizontal span in BAND-RELATIVE mm, for whichever of its four groups are
+// showing. Rack-free so it can be tested: "all four showing reproduces the authored rect" is
+// a checkable claim, and the first version of this computed the right edge from a vertical
+// constant, which compiled and was simply wrong.
+struct WellSpan {
+    float leftMm  = 0.f;
+    float rightMm = 0.f;
+    bool  any     = false;      // false when all four are hidden: draw nothing
+};
+inline WellSpan wellSpan(const fold::ColumnLayout& layout) {
+    WellSpan s;
+    int first = -1, last = -1;
+    for (int i = 0; i < WELL_GROUP_COUNT; ++i) {
+        const fold::ColumnSlot slot = fold::columnSlotById(layout, WELL_GROUPS[i]);
+        if (!slot.shown) continue;
+        if (first < 0) first = WELL_GROUPS[i];
+        last = WELL_GROUPS[i];
+    }
+    if (first < 0) return s;
+    s.any     = true;
+    s.leftMm  = fold::columnSlotById(layout, first).xMm - ORIGIN_MM - WELL_PAD_L_MM;
+    s.rightMm = fold::columnSlotById(layout, last).xMm - ORIGIN_MM
+              + colGroupLastMemberRelMm(last) + WELL_PAD_R_MM;
+    return s;
+}
+
+constexpr bool wellGroupsContiguous() {
+    for (int i = 1; i < WELL_GROUP_COUNT; ++i)
+        if (WELL_GROUPS[i] != WELL_GROUPS[i - 1] + 1) return false;
+    return true;
+}
+static_assert(wellGroupsContiguous(),
+              "the well's groups must be contiguous in the column table -- the well is drawn as "
+              "ONE rect from the first showing to the last, and a gap in the run would have it "
+              "cover a group it does not belong to");
+static_assert(WELL_TOP_MM < RANGE_ROW_Y - LOR_JACK_R_MM + 0.0001f,
+              "the well must start above the voice row's jacks, which it wraps");
+static_assert(WELL_BOT_MM > laneCentreY(LANES - 1),
+              "the well must reach past the last lane's centre");
+static_assert(WELL_BOT_MM <= PANEL_H_MM,
+              "the well must fit on the panel");
+static_assert(WELL_SEP_AUTHORED_MM > JACK_X[3] && WELL_SEP_AUTHORED_MM < ATTEN_X[0],
+              "the separator must fall BETWEEN the last jack column and the first attenuverter");
 
 }  // namespace sandsMacroHost
 }  // namespace redDot
