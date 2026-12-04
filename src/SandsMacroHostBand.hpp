@@ -1,8 +1,11 @@
 #pragma once
 // SandsMacroHostBand — the Macro visual host's slot in the Sands Macro group.
 //
-// WHAT THIS IS, PLAINLY: a PORT RESERVATION, not a panel. It declares the Macro host's 39
-// inputs and 7 outputs and places nothing. The host's own controls are a later piece of work.
+// It declares the Macro host's 39 inputs and 7 outputs AND places its controls: the lane
+// editor and voice tabs, 28 CV jacks, 28 attenuverters, 7 spread trimpots, 7 warp-level knobs,
+// 7 direction cells, 7 dir-mod jacks, 7 probability outs, and the voice-LOR strip's own row.
+// It was a bare port reservation until 2026-12-04; the paragraphs below are why the
+// reservation had to exist first, and they still hold.
 //
 // WHY IT EXISTS NOW RATHER THAN WITH ITS CONTROLS. Rack calls config() once per module and
 // asserts on a re-call, so a container cannot grow its port space later. The Sands Macro
@@ -12,9 +15,10 @@
 // 0 today and base 39 the day the host arrived -- and every cable in every saved patch would
 // move to a different jack. Declaring the slot now is what keeps that from happening.
 //
-// So this band is DECLARED but not ENABLED: it contributes its ports to config() and nothing
-// to the container's width. Popping it in once its controls exist will reveal port widgets
-// that were already declared, which is the behaviour the union exists to give.
+// It was DECLARED but not ENABLED for exactly as long as it had no controls: it contributed
+// its ports to config() and nothing to the container's width. It is enabled now, and it
+// answers alwaysOn() -- the band carries the group's lane editor, so the Sends and
+// Distribution knobs have nothing to read against without it.
 //
 // Its extent is measured from the art it will host (res/panels/StraitsSandsMacroVisual_48HP.svg,
 // content 6.0..248.0 mm per panel_src/measure_band_content.py) so the width arithmetic is

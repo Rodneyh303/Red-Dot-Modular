@@ -168,6 +168,15 @@ struct ContainerModule : rack::engine::Module {
     virtual int defaultHp() const { return clampHp(minContentHp(), minContentHp()); }
     void setPanelHp(int hp) { panelHp = clampHp(hp, minContentHp()); }
 
+    // Force every always-on band into the enabled set. Stated once here so onReset and the
+    // JSON load cannot disagree about it.
+    void ensureAlwaysOnBands() {
+        for (IFoldBand* b : allBands()) {
+            if (!b || !b->alwaysOn()) continue;
+            if (!bandEnabled(b->bandId())) enabledBands.push_back(b->bandId());
+        }
+    }
+
     bool bandEnabled(int id) const {
         for (int e : enabledBands) if (e == id) return true;
         return false;
@@ -318,6 +327,13 @@ struct ContainerModule : rack::engine::Module {
                 }
             }
         }
+
+        // A band that answers alwaysOn() must be IN the set, because the menu lists it as
+        // "always shown" and that claim has to be true. A saved state (or a hand-edited patch)
+        // can be missing it, and before this the menu would have said a band was shown while
+        // it was absent. Runs before the width is decoded, like the columns: it changes
+        // minContentHp().
+        ensureAlwaysOnBands();
 
         json_t* j = json_object_get(rootJ, "panelHp");
         const bool present = (j != nullptr && json_is_number(j));

@@ -861,6 +861,16 @@ struct Monsoon : Module {
     // PatternEngine::setSendVoice so the send subpanel reopens on the same voice).
     // Saved/loaded under the key "macroViewVoice"; absent key ⟹ V1 (the default here).
     int macroViewVoice = 1;
+    // EAST'S voice-tab selection, the same thing one panel over, stored as a VOICE NUMBER
+    // 1..16 (1 = V1 mono). Saved under "eastViewVoice"; absent key => V1.
+    //
+    // WHY IT HAS TO BE HERE AND NOT ON THE WIDGET, which is where East's own `selectedVoice`
+    // still lives: East's knobs are PER-VOICE (getMacroAtten(slot, ...), ownerIsEast(slot, ...)),
+    // unlike Macro's, whose globals need no slot at all. A band's store-backed setter resolves
+    // its value at call time and may be replayed by Rack's history, so it cannot capture a
+    // widget pointer -- it has to read the selection from somewhere that outlives the call.
+    // The standalone gets away with a widget member because its setters are the widget's own.
+    int eastViewVoice = 1;
     // Single source of truth for the spread interpolation target mode (context
     // menu lives on Monsoon). false = Average Poly (mono + active poly average);
     // true = Mono Draw (target the raw mono draw; mono strand becomes a fixed

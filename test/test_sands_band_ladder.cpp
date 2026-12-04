@@ -28,6 +28,7 @@
 
 #include "../src/SandsDistributionBandGeometry.hpp"
 #include "../src/SandsMacroHostBandGeometry.hpp"
+#include "../src/SandsEastHostBandGeometry.hpp"
 #include "../src/SandsSendsBandGeometry.hpp"
 #include "../src/ui/SandsGrid.hpp"
 
@@ -54,6 +55,8 @@ int main() {
           "the Macro host band covers the same lane count as the grid");
     CHECK(redDot::sandsSends::LANES == lanes,
           "the Sends band covers the same lane count as the grid");
+    CHECK(redDot::sandsEastHost::LANES == lanes,
+          "the East host band covers the same lane count as the grid");
 
     for (int l = 0; l < lanes; ++l) {
         char msg[160];
@@ -97,6 +100,25 @@ int main() {
                       "apart -- the two knob bands of one container",
                       l, (double)send, (double)dist, (double)std::fabs(send - dist));
         CHECK(near(send, dist), msg);
+
+        // East's editor, the other container's host. It shares the Distribution band with the
+        // Macro group, so a drift here would show as East's lanes sitting off the SAME knob
+        // rows that Macro's lanes line up with.
+        const float east = redDot::sandsEastHost::laneCentreY(l);
+        std::snprintf(msg, sizeof msg,
+                      "lane %d: the East host editor's lane is %.3f, the ladder says %.3f",
+                      l, (double)east, (double)want);
+        CHECK(near(east, want), msg);
+        std::snprintf(msg, sizeof msg,
+                      "lane %d: East's editor lane %.3f and Macro's %.3f are %.3f mm apart -- "
+                      "the two hosts must agree, they share the Distribution band",
+                      l, (double)east, (double)edit, (double)std::fabs(east - edit));
+        CHECK(near(east, edit), msg);
+        std::snprintf(msg, sizeof msg,
+                      "lane %d: East's editor lane %.3f and the Distribution knob row %.3f are "
+                      "%.3f mm apart", l, (double)east, (double)dist,
+                      (double)std::fabs(east - dist));
+        CHECK(near(east, dist), msg);
     }
 
     // The LOR strip is above lane 0 and the lanes do not start inside it.
@@ -116,6 +138,6 @@ int main() {
           "the last knob row clears the footer at 113 mm");
 
     if (g_fail == 0)
-        std::printf("  ok (%d lanes; Macro editor, Sends and Distribution all on the ladder, rows level pairwise)\n", lanes);
+        std::printf("  ok (%d lanes; Macro editor, East editor, Sends and Distribution all on the ladder, rows level pairwise)\n", lanes);
     return g_fail == 0 ? 0 : 1;
 }

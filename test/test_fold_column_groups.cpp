@@ -16,6 +16,7 @@
 #include "ui/FoldPanelWidthCore.hpp"
 #include "SandsMacroHostBandGeometry.hpp"   // the REAL table, checked against the transcribed one
 #include "SandsDistributionBandGeometry.hpp"
+#include "SandsEastHostBandGeometry.hpp"
 
 using namespace redDot::fold;
 
@@ -407,6 +408,93 @@ int main() {
             if (DB::inputColGroup(i) == DB::kColModJacks) ++inJacks;
         CHECK(inJacks == DB::MOD_IN_COUNT, "all 56 mod inputs are the jack columns'");
         CHECK(DB::inputColGroup(DB::MOD_IN_COUNT) == -1, "and nothing past them is");
+    }
+
+    // 14. THE EAST HOST BAND'S COLUMNS. Ten groups. The oracle is gen_east_clean.py's own
+    //     column x, transcribed here, the same way AUTHORED_X mirrors Macro's generator.
+    //
+    //     East is NOT Macro with different numbers, and these checks are where that shows:
+    //     it has a delegation-mod column Macro has no equivalent of, its owner column carries
+    //     real widgets, and its dir-mod and prob-out sit further right because of the
+    //     delegation column. The reserved "CRV" column is deliberately NOT a group.
+    {
+        namespace EH = redDot::sandsEastHost;
+        static const float EAST_X[EH::kColCount] = {
+            6.f,     // JACK_X[0]   — 4 CV jack columns at 6/15/24/33
+            43.f,    // ATTEN_X[0]  — 4 attenuverter columns at 43/52/61/70
+            80.f,    // SPREAD_X
+            88.f,    // WLEVEL_X
+            97.f,    // ED_X        — always on
+            214.f,   // OWNER_X     — real OwnerCell widgets, unlike Macro's painted block
+            221.f,   // DIR_X
+            238.f,   // DELEG_MOD_X — East only
+            246.f,   // DIR_MOD_X   — Macro's is at 238
+            254.f,   // PROB_OUT_X  — Macro's is at 248
+        };
+        bool match = true;
+        for (int i = 0; i < EH::kColCount; ++i)
+            if (!near(EH::COL_GROUP_X[i], EAST_X[i])) match = false;
+        CHECK(match, "every East group x matches gen_east_clean.py's authored column");
+
+        auto groups = [&](int hide) {
+            std::vector<ColumnGroup> g;
+            for (int i = 0; i < EH::kColCount; ++i)
+                g.push_back({i, EH::COL_GROUP_X[i], i != hide, i == EH::kColEditor});
+            return g;
+        };
+        const ColumnLayout all = layoutColumnGroups(groups(-1), EH::COL_BOUND_MM);
+        CHECK(near(all.widthMm, EH::BAND_WIDTH_MM + EH::LOR_JACK_R_MM),
+              "all shown, East's band is its centre-to-centre width plus one jack radius");
+        CHECK(near(all.widthMm, 251.9f), "which is 251.9 mm (6 -> 257.9)");
+
+        // THE DIRECTION GROUP IS 17 MM, not the 8 its neighbours get, because the reserved
+        // CRV column's 9 mm falls inside it. This is the asymmetry a reader would "fix".
+        CHECK(near(columnGroupWidthMm(groups(-1), (std::size_t)EH::kColDir, EH::COL_BOUND_MM),
+                   17.f),
+              "the Direction group spans 17 mm -- the unused CRV column is inside it");
+        CHECK(near(columnGroupWidthMm(groups(-1), (std::size_t)EH::kColOwner, EH::COL_BOUND_MM),
+                   7.f),
+              "while Owner, its neighbour, gets 7");
+        CHECK(EH::WARPEDIT_X > EH::DIR_X && EH::WARPEDIT_X < EH::DELEG_MOD_X,
+              "and the reserved column really does lie inside the Direction span");
+
+        // Hiding the delegation column -- the one Macro does not have at all.
+        const ColumnLayout noDeleg = layoutColumnGroups(groups(EH::kColDelegMod),
+                                                        EH::COL_BOUND_MM);
+        CHECK(near(all.widthMm - noDeleg.widthMm, EH::DIR_MOD_X - EH::DELEG_MOD_X),
+              "hiding the delegation mod column gives back the span to the dir-mod column");
+        CHECK(near(all.widthMm - noDeleg.widthMm, 8.f), "which is 8 mm");
+
+        // The editor survives everything else being hidden, and slides to the origin.
+        std::vector<ColumnGroup> bare;
+        for (int i = 0; i < EH::kColCount; ++i)
+            bare.push_back({i, EH::COL_GROUP_X[i], false, i == EH::kColEditor});
+        const ColumnLayout L = layoutColumnGroups(bare, EH::COL_BOUND_MM);
+        CHECK(near(L.slots[EH::kColEditor].xMm, EH::ORIGIN_MM),
+              "with everything hideable hidden the editor sits at the band's origin");
+        CHECK(near(L.widthMm, EH::OWNER_X - EH::ED_X),
+              "and the band is the editor group's span wide");
+
+        // The port partition: 47 inputs across three jack-bearing groups, nothing elsewhere.
+        int jacks = 0, dirMod = 0, delegMod = 0, other = 0;
+        for (int i = 0; i < EH::HOST_IN_COUNT; ++i) {
+            const int g = EH::inputColGroup(i);
+            if      (g == EH::kColJacks)    ++jacks;
+            else if (g == EH::kColDirMod)   ++dirMod;
+            else if (g == EH::kColDelegMod) ++delegMod;
+            else                            ++other;
+        }
+        CHECK(jacks == 31,    "31 inputs in the CV jack columns: 28 lane CVs + the strip's 3");
+        CHECK(dirMod == 8,    "8 in the dir-mod column: 7 lanes + the strip's one");
+        CHECK(delegMod == 8,  "8 in the deleg-mod column: 7 lanes + the strip's one");
+        CHECK(other == 0,     "and none anywhere else");
+        CHECK(jacks + dirMod + delegMod == EH::HOST_IN_COUNT, "which accounts for all 47");
+
+        // East's well, like Macro's: 1.5 mm to WLEVEL_X + 6 = 94 with all four showing.
+        const EH::WellSpan w = EH::wellSpan(all);
+        CHECK(w.any && near(w.leftMm + EH::ORIGIN_MM, 1.5f),
+              "East's well starts at the generator's 1.5 mm");
+        CHECK(near(w.rightMm + EH::ORIGIN_MM, 94.f), "and ends at its 94 mm");
     }
 
     if (g_fail == 0) std::printf("  OK\n");
