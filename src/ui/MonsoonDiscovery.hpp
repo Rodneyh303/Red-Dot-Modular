@@ -89,6 +89,9 @@ inline bool isSuiteChainModel(const rack::Model* m) {
                                    //   un-bound everything past it (e.g. M-Lantern-IT-Straits
                                    //   dimmed Straits; M-Lantern-IT-IT dimmed the 2nd IT). Hop-only.
         || m == modelSandsPhaseDistSubpanel   // hop-only (never a boundary, never a host)
+        || m == modelSandsEastFold   // the EAST fold group: the same hop-through, and it was
+                                  //   MISSING until 2026-12-04 -- the fifth occurrence of the
+                                  //   class the note below describes.
         || m == modelSandsFold;   // the seamless-fold spike (hop-through): WITHOUT this a
                                   //   SandsFold mid-chain acted as a FOREIGN BOUNDARY and
                                   //   un-bound everything past it — the CONNECTION_UI_MODEL
