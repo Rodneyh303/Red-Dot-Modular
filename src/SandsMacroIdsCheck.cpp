@@ -12,12 +12,32 @@
 
 #include "SandsMacroIds.hpp"
 #include "SandsDistributionBandGeometry.hpp"   // its static_asserts, compiled
+#include "SandsMacroHostBandGeometry.hpp"
 #include "StraitsSandsMacroVisual.hpp"
 #include "SandsDistributionExpander.hpp"
 
 namespace {
 
 namespace sm = redDot::sandsMacro;
+
+// The Macro host's column-group port bases. SandsMacroHostBandGeometry mirrors these so its
+// id -> group mapping can be Rack-free and constexpr-asserted; this is what makes the mirror
+// true rather than merely written down. The mapping partitions the band's ports, so a panel
+// that renumbered its inputs without the mirror following would hide the wrong jacks.
+static_assert(redDot::sandsMacroHost::CV_BASE == (int)StraitsMacroVisualIds::CV_START,
+              "the column mapping's CV base no longer matches the panel enum");
+static_assert(redDot::sandsMacroHost::DIR_MOD_BASE == (int)StraitsMacroVisualIds::DIR_MOD_START,
+              "the column mapping's dir-mod base no longer matches the panel enum");
+static_assert(redDot::sandsMacroHost::VLOR_CV_BASE == (int)StraitsMacroVisualIds::VLOR_CV_START,
+              "the column mapping's VLOR CV base no longer matches the panel enum");
+static_assert(redDot::sandsMacroHost::VLOR_DIR_MOD == (int)StraitsMacroVisualIds::VLOR_DIR_MOD,
+              "the column mapping's VLOR dir-mod id no longer matches the panel enum");
+static_assert(redDot::sandsMacroHost::HOST_IN_COUNT == (int)StraitsMacroVisualIds::NUM_INPUTS,
+              "the column mapping covers a different number of inputs than the panel has");
+static_assert(redDot::sandsMacroHost::HOST_OUT_COUNT == (int)StraitsMacroVisualIds::NUM_OUTPUTS,
+              "the column mapping covers a different number of outputs than the panel has");
+static_assert(redDot::sandsMacroHost::PROB_OUT_BASE == (int)StraitsMacroVisualIds::PROB_OUT_START,
+              "the column mapping's prob-out base no longer matches the panel enum");
 
 // The Macro host's jacks.
 static_assert(sm::kMacroHostIn == (int)StraitsMacroVisualIds::NUM_INPUTS,

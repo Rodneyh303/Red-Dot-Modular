@@ -12,6 +12,8 @@
 #include <cmath>
 #include <vector>
 #include "ui/FoldColumnGroupCore.hpp"
+#include "ui/FoldBandSetCore.hpp"
+#include "ui/FoldPanelWidthCore.hpp"
 
 using namespace redDot::fold;
 
@@ -220,6 +222,51 @@ int main() {
         CHECK(columnSlotById(L, G_DIR).shown, "a shown group reports shown by id");
         CHECK(columnSlotById(L, 999).shown == false, "an unknown id is not shown");
         CHECK(columnSlotById(L, 999).id == -1, "an unknown id comes back empty, not defaulted to 0");
+    }
+
+    // 10. COLUMNS MUST BE RESTORED BEFORE THE WIDTH, and this is what goes wrong otherwise.
+    //
+    // ContainerModule::foldStateFromJson decodes panelHp through decodeSavedHp against
+    // minContentHp(), and minContentHp() reads the enabled bands' extents, which now follow
+    // their column visibility. So the hidden set has to be applied FIRST. Restore the width
+    // against an all-columns-shown floor and a patch saved narrow loads wide -- silently, and
+    // only for patches that used the feature.
+    //
+    // Composed from the real cores rather than asserted in prose: the column layout gives the
+    // band's extent, FoldBandSetCore gives the module's HP, and decodeSavedHp is the function
+    // the loader actually calls.
+    {
+        const float basePx = 6.f * 2.952756f;      // SandsFold::basePx = the Sends band's origin
+
+        auto macroHp = [&](bool attenShown) {
+            std::vector<ColumnGroup> g = macroGroups();
+            g[G_ATTEN].visible = attenShown;
+            redDot::fold::FoldBand b;
+            b.id = 0;
+            b.extentPx = layoutColumnGroups(g, BAND_RIGHT).widthMm * 2.952756f;
+            return redDot::fold::widthHpForBands(basePx, { b });
+        };
+
+        const int hpAllShown  = macroHp(true);
+        const int hpAttenHidden = macroHp(false);
+        CHECK(hpAttenHidden < hpAllShown,
+              "hiding the attenuverter columns narrows the module in whole HP");
+        // Pinned so the numbers below are not a moving target: 50 HP with every column shown,
+        // 44 with the 37 mm attenuverter block hidden.
+        CHECK(hpAllShown == 50,    "all columns shown is 50 HP");
+        CHECK(hpAttenHidden == 44, "attenuverters hidden is 44 HP");
+
+        // The patch was saved at 44. Restored in the right order, the floor is already 44.
+        const int right = redDot::fold::decodeSavedHp(true, (double)hpAttenHidden,
+                                                      hpAttenHidden, hpAttenHidden);
+        CHECK(right == hpAttenHidden, "columns first: the saved width survives the load");
+
+        // Restored in the wrong order, the floor is still the all-shown 50 and the saved 44 is
+        // clamped up to it. Six HP of width the person did not ask for.
+        const int wrong = redDot::fold::decodeSavedHp(true, (double)hpAttenHidden,
+                                                      hpAllShown, hpAllShown);
+        CHECK(wrong == hpAllShown, "width first: the saved width is clamped up to the wrong floor");
+        CHECK(wrong != right, "which is the whole reason the order is fixed");
     }
 
     if (g_fail == 0) std::printf("  OK\n");

@@ -55,7 +55,13 @@ struct SandsMacroHostBand : fold::IFoldBand {
     // ── IFoldBand ──
     int         bandId()          const override { return kBandId; }
     const char* title()           const override { return "MACRO"; }
-    float       contentExtentPx() const override { return fold::mmToPx(BAND_WIDTH_MM); }
+    // FOLLOWS THE COLUMN VISIBILITY, which is what makes hiding a group give width back:
+    // the container's minContentHp() reads this, so a narrower band narrows the module.
+    // All groups shown, this is BAND_WIDTH_MM + one jack radius -- see COL_BOUND_MM for why
+    // the bound is past the last column and what the 2 HP buys.
+    float       contentExtentPx() const override {
+        return fold::mmToPx(columnLayout().widthMm);
+    }
     // The Macro host is the group's jack panel (GROUP_PANEL_INVENTORY.md §2 marks it JACKS),
     // so it edge-pins.
     bool        isJackPanel()     const override { return true; }
@@ -93,10 +99,18 @@ struct SandsMacroHostBand : fold::IFoldBand {
 
         using namespace redDot::sandsMacroHost;
 
+        // The editor's x comes from the COLUMN LAYOUT, not from its authored ED_X: with the
+        // groups to its left hidden it slides left into the space they gave back. Everything
+        // else on this band is placed from the same layout. (A fixed editorXRel() helper used
+        // to live in the geometry header for this and is gone -- the layout supersedes it, and
+        // leaving it there would have been a second, wrong answer to the same question.)
+        const fold::ColumnLayout layout = columnLayout();
+        const float edXRel = fold::columnSlotById(layout, kColEditor).xMm - ORIGIN_MM;
+
         // ── voice tabs, two rows of 8 above the editor ──
         tabs_ = new TabButtonGroup(16, 1, (int)TAB_ROWS,
                                    rack::mm2px(ED_W), rack::mm2px(TAB_BAND_H));
-        tabs_->box.pos = rack::mm2px(at(editorXRel(), tabTopY()));
+        tabs_->box.pos = rack::mm2px(at(edXRel, tabTopY()));
         // The standalone syncs the tab to Monsoon::macroViewVoice in its own step(). A band has
         // no step() of its own, so the press writes the store directly and step() below pulls
         // the other way for changes that did not come from a press.
@@ -112,7 +126,7 @@ struct SandsMacroHostBand : fold::IFoldBand {
         // ── the editor ──
         editor_ = new SandsVisualEditorV4(SandsVisualEditorV4::POLY);
         editor_->setLaneCount(LANES);
-        editor_->box.pos  = rack::mm2px(at(editorXRel(), editorTopY()));
+        editor_->box.pos  = rack::mm2px(at(edXRel, editorTopY()));
         editor_->box.size = rack::mm2px(rack::math::Vec(ED_W, ED_H));
         // Lanes fill the box evenly so they align with the painted lanes and the jack columns;
         // the control bar belongs to the standalone's chrome, which the container draws.
@@ -183,6 +197,62 @@ struct SandsMacroHostBand : fold::IFoldBand {
         host->addChild(editor_);
     }
 
+    // ── COLUMN GROUPS ──
+    // The table lives in the geometry header (COL_GROUP_X, asserted ascending and spanning the
+    // band); this holds only which of them are shown. Default: all of them, so a fresh module
+    // shows everything and the person hides what they do not need.
+    int  columnGroupCount() const override { return sandsMacroHost::kColCount; }
+    bool columnGroupVisible(int g) const override {
+        return (g >= 0 && g < sandsMacroHost::kColCount) ? colVisible_[g] : true;
+    }
+    bool columnGroupAlwaysOn(int g) const override {
+        return g == sandsMacroHost::kColEditor;   // the lanes are what the rest reads against
+    }
+    void setColumnGroupVisible(int g, bool on) override {
+        if (g >= 0 && g < sandsMacroHost::kColCount) colVisible_[g] = on;
+    }
+    const char* columnGroupName(int g) const override {
+        using namespace redDot::sandsMacroHost;
+        switch (g) {
+            case kColJacks:   return "CV jacks";
+            case kColAtten:   return "Attenuverters";
+            case kColSpread:  return "Spread";
+            case kColWarp:    return "Warp level";
+            case kColEditor:  return "Lane editor";
+            case kColOwner:   return "Owner";
+            case kColDir:     return "Direction";
+            case kColDirMod:  return "Direction mod";
+            case kColProbOut: return "Probability outs";
+            default:          return "";
+        }
+    }
+
+    // The group's ports, DERIVED by scanning the geometry header's one id -> group mapping.
+    // Not a second table: inputColGroup/outputColGroup is the only place that says which jack
+    // belongs where, and the header static_asserts that the mapping partitions all 39 inputs
+    // and 7 outputs.
+    void columnGroupPorts(int g, std::vector<int>& localIn,
+                          std::vector<int>& localOut) const override {
+        using namespace redDot::sandsMacroHost;
+        for (int i = 0; i < HOST_IN_COUNT; ++i)
+            if (inputColGroup(i) == g) localIn.push_back(i);
+        for (int o = 0; o < HOST_OUT_COUNT; ++o)
+            if (outputColGroup(o) == g) localOut.push_back(o);
+    }
+
+    // The groups as the core wants them, visibility filled in.
+    std::vector<fold::ColumnGroup> columnGroups() const {
+        using namespace redDot::sandsMacroHost;
+        std::vector<fold::ColumnGroup> g;
+        g.reserve(kColCount);
+        for (int i = 0; i < kColCount; ++i)
+            g.push_back({i, COL_GROUP_X[i], colVisible_[i], columnGroupAlwaysOn(i)});
+        return g;
+    }
+    fold::ColumnLayout columnLayout() const {
+        return fold::layoutColumnGroups(columnGroups(), sandsMacroHost::COL_BOUND_MM);
+    }
+
     // The tab follows the store when something other than a press moved it -- a patch load, or
     // another panel. The press path writes the store directly (see place()), so this only has
     // to pull, never push.
@@ -205,6 +275,15 @@ struct SandsMacroHostBand : fold::IFoldBand {
 private:
     SandsVisualEditorV4* editor_ = nullptr;
     TabButtonGroup*      tabs_   = nullptr;
+
+    // All shown by default. The container persists the hidden ones.
+    bool colVisible_[sandsMacroHost::kColCount] = {
+        true, true, true, true, true, true, true, true, true
+    };
+    static_assert(sandsMacroHost::kColCount == 9,
+                  "colVisible_'s initialiser is written out, so a new column group needs one "
+                  "more true here -- without it the new group defaults to hidden on a fresh "
+                  "module, which looks like the group was never built");
 
     struct MaskStroke { bool active = false; int kind = 0; uint64_t bits = 0; };
     MaskStroke maskStroke_;

@@ -49,7 +49,6 @@ constexpr float jackXRel(int col)  { return JACK_X[col]  - ORIGIN_MM; }
 constexpr float attenXRel(int col) { return ATTEN_X[col] - ORIGIN_MM; }
 constexpr float spreadXRel()       { return SPREAD_X   - ORIGIN_MM; }
 constexpr float wlevelXRel()       { return WLEVEL_X   - ORIGIN_MM; }
-constexpr float editorXRel()       { return ED_X       - ORIGIN_MM; }   // 91
 constexpr float ownerXRel()        { return OWNER_X    - ORIGIN_MM; }
 constexpr float dirXRel()          { return DIR_X      - ORIGIN_MM; }
 constexpr float dirModXRel()       { return DIR_MOD_X  - ORIGIN_MM; }
@@ -81,7 +80,7 @@ static_assert(jackXRel(0) == 0.f,
               "the same amount");
 static_assert(ORIGIN_MM + BAND_WIDTH_MM == BAND_RIGHT_MM,
               "width must be the span between the stations, not a measured-once literal");
-static_assert(editorXRel() + ED_W == BAND_RIGHT_MM - ORIGIN_MM - (PROB_OUT_X - (ED_X + ED_W)),
+static_assert(ED_X - ORIGIN_MM + ED_W == BAND_RIGHT_MM - ORIGIN_MM - (PROB_OUT_X - (ED_X + ED_W)),
               "the editor's right edge plus the right-hand column gap must reach the band's "
               "right edge");
 static_assert(TAB_TOP + TAB_BAND_H <= LANE_TOP,
@@ -193,6 +192,96 @@ static_assert(colGapSum() == BAND_WIDTH_MM + LOR_JACK_R_MM,
 static_assert(COL_GROUP_X[kColEditor] == ED_X,
               "the editor group must sit at the editor column; it is the always-on one and the "
               "band's layout is read against it");
+
+// ── WHICH GROUP OWNS WHICH PORT ──────────────────────────────────────────────────────────
+// Hiding a column of jacks hides their port widgets, and a port with no widget cannot hold a
+// cable -- the same problem hiding a whole band has, and it asks the same guard. For that the
+// container needs to know which of the band's ports belong to a group.
+//
+// The mapping is written ONE WAY ONLY: id -> group. The per-group lists are derived by scanning
+// it (SandsMacroHostBand::columnGroupPorts), so there is no second copy of the arithmetic to
+// drift out of step with the first. Writing both directions is how the enum and the band would
+// come to disagree about which jack is jack 35.
+//
+// Bases mirrored from StraitsMacroVisualIds; SandsMacroIdsCheck.cpp pins them against the real
+// enum, so a panel that gains or loses a jack stops the build there.
+constexpr int CV_BASE        = 0;
+constexpr int DIR_MOD_BASE   = CV_BASE + LANES * 4;        // 28
+constexpr int VLOR_CV_BASE   = DIR_MOD_BASE + LANES;       // 35
+constexpr int VLOR_DIR_MOD   = VLOR_CV_BASE + 3;           // 38
+constexpr int HOST_IN_COUNT  = VLOR_DIR_MOD + 1;           // 39
+constexpr int PROB_OUT_BASE  = 0;
+constexpr int HOST_OUT_COUNT = LANES;                      // 7
+
+// The VLOR strip's three CV jacks sit in the CV JACK COLUMNS, not in a column of their own:
+// SandsGrid's "VOICE-LOR PARITY" puts the strip's hardware at the same x as the lanes. So they
+// go with kColJacks and are hidden by it. Its dir-mod jack goes with the other dir-mods for the
+// same reason. Returns -1 for an id outside the band.
+constexpr int inputColGroup(int localIn) {
+    if (localIn < 0 || localIn >= HOST_IN_COUNT)              return -1;
+    if (localIn <  DIR_MOD_BASE)                              return kColJacks;
+    if (localIn <  VLOR_CV_BASE)                              return kColDirMod;
+    if (localIn <  VLOR_DIR_MOD)                              return kColJacks;    // VLOR CVs
+    return kColDirMod;                                                              // VLOR dir-mod
+}
+constexpr int outputColGroup(int localOut) {
+    return (localOut >= PROB_OUT_BASE && localOut < PROB_OUT_BASE + HOST_OUT_COUNT)
+         ? kColProbOut : -1;
+}
+
+// EVERY PORT IN EXACTLY ONE GROUP. A port in no group would be a jack that no column hides, so
+// it would stay on screen with its column gone; a port in a group past the end of the table
+// would be hidden by nothing.
+constexpr bool everyPortHasAGroup() {
+    for (int i = 0; i < HOST_IN_COUNT; ++i) {
+        const int g = inputColGroup(i);
+        if (g < 0 || g >= kColCount) return false;
+    }
+    for (int o = 0; o < HOST_OUT_COUNT; ++o) {
+        const int g = outputColGroup(o);
+        if (g < 0 || g >= kColCount) return false;
+    }
+    return true;
+}
+static_assert(everyPortHasAGroup(),
+              "every one of the host's 39 inputs and 7 outputs must belong to exactly one "
+              "column group -- a port in none would survive its own column being hidden");
+static_assert(inputColGroup(-1) == -1 && inputColGroup(HOST_IN_COUNT) == -1,
+              "an id outside the band belongs to no group");
+static_assert(outputColGroup(HOST_OUT_COUNT) == -1,
+              "an output past the band belongs to no group");
+
+// The counts per group, derived from the one mapping. Named so the test and the menu can state
+// what hiding a group costs without recomputing it.
+constexpr int inputsInColGroup(int g) {
+    int n = 0;
+    for (int i = 0; i < HOST_IN_COUNT; ++i) if (inputColGroup(i) == g) ++n;
+    return n;
+}
+constexpr int outputsInColGroup(int g) {
+    int n = 0;
+    for (int o = 0; o < HOST_OUT_COUNT; ++o) if (outputColGroup(o) == g) ++n;
+    return n;
+}
+static_assert(inputsInColGroup(kColJacks)   == LANES * 4 + 3,
+              "the CV jack group is the 28 lane CVs plus the LOR strip's 3");
+static_assert(inputsInColGroup(kColDirMod)  == LANES + 1,
+              "the dir-mod group is 7 lane jacks plus the LOR strip's one");
+static_assert(outputsInColGroup(kColProbOut) == LANES,
+              "the prob-out group is one jack per lane");
+static_assert(inputsInColGroup(kColAtten) == 0 && inputsInColGroup(kColSpread) == 0
+              && inputsInColGroup(kColWarp) == 0 && inputsInColGroup(kColEditor) == 0,
+              "the knob columns own no jacks, so hiding one cannot drop a cable");
+
+// And the partition closes: the groups' port counts sum to the band's own.
+constexpr int colGroupInputSum() {
+    int n = 0;
+    for (int g = 0; g < kColCount; ++g) n += inputsInColGroup(g);
+    return n;
+}
+static_assert(colGroupInputSum() == HOST_IN_COUNT,
+              "the groups' input counts must sum to the band's 39 -- a mismatch means a jack "
+              "is counted twice or not at all");
 
 }  // namespace sandsMacroHost
 }  // namespace redDot
