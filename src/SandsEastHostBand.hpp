@@ -32,9 +32,12 @@ struct SandsEastHostBand : fold::IFoldBand {
     int         bandId()          const override { return kBandId; }
     const char* title()           const override { return "EAST"; }
     float       contentExtentPx() const override { return fold::mmToPx(BAND_WIDTH_MM); }
-    // GROUP_PANEL_INVENTORY.md §3 marks the host JACKS, so it edge-pins and takes the
-    // cabled-removal guard once toggleBand has a caller.
+    // GROUP_PANEL_INVENTORY.md §3 marks the host JACKS, so it edge-pins.
     bool        isJackPanel()     const override { return true; }
+    // East's host owns the group's 47 inputs and will carry its lane editor, the same job the
+    // Macro host does. Hiding it would leave the Distribution knobs with no lanes to read
+    // against and the group's whole jack field gone. The menu lists it as always shown.
+    bool        alwaysOn()        const override { return true; }
     fold::BandEdge edge()         const override { return fold::BandEdge::Interior; }
 
     int inCount()  const override { return sandsEast::kEastHostIn;  }

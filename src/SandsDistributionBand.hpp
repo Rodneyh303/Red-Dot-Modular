@@ -67,8 +67,8 @@ struct SandsDistributionBand : fold::IFoldBand {
     float       contentExtentPx() const override { return fold::mmToPx(sandsDist::BAND_WIDTH_MM); }
     // NOT a jack panel despite its 56 jacks. isJackPanel() drives EDGE-PINNING, and this is a
     // 48.75 HP band of knobs with a jack column inside it, not a narrow edge strip. See the
-    // note in FoldContainer::toggleBand: the cabled-removal guard keys on the same flag today,
-    // which is the wrong question to ask of this band and is recorded there.
+    // The cabled-removal guard used to key on this same flag, which was the wrong question to
+    // ask of this band; it takes a port count now. See FoldContainer::toggleBand.
     bool        isJackPanel()     const override { return false; }
     fold::BandEdge edge()         const override { return fold::BandEdge::Interior; }
 

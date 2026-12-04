@@ -149,6 +149,49 @@ int main() {
     CHECK(removalNeedsGuard(56, true) == removalNeedsGuard(2, true),
           "port count, not panel shape, decides the guard");
 
+    // 7. HIDE then SHOW. Until the pop-in/out menu existed nothing could disable a band, so
+    // the only width question ever asked was "how wide for THIS set". The menu makes the
+    // SEQUENCE reachable: hide SENDS, change your mind, show it again.
+    //
+    // Two checks per band of every set above, each verified by mutation to catch something the
+    // other misses:
+    //   vs oracle  - the hidden set's width still matches the stateless spec. This catches
+    //                HYSTERESIS (a remembered floor, a one-way clamp), and it is the ONLY
+    //                check here that does: a width that refuses to shrink returns the full
+    //                width for the hidden set, which round-trips exactly.
+    //   round-trip - dropping a band and restoring it returns the original width, exactly.
+    //                Catches a sum that depends on position (an ignored first or last band)
+    //                and a width that depends on band order.
+    //
+    // A third check sat here, "hiding a band never widens the module", and it was VACUOUS.
+    // The oracle pins both widths to the spec; the spec is a sum of non-negative extents
+    // through monotone clamping, so wHidden <= wFull follows arithmetically and no change to
+    // the core can fail it while the oracle check passes. Mutation agreed: it never fired
+    // alone. Deleted rather than left standing as cover.
+    for (const std::vector<FoldBand>& full : sets) {
+        const int wFull = widthHpForBands(base, full);
+        for (size_t drop = 0; drop < full.size(); ++drop) {
+            std::vector<FoldBand> hidden;
+            for (size_t k = 0; k < full.size(); ++k)
+                if (k != drop) hidden.push_back(full[k]);
+            const int wHidden = widthHpForBands(base, hidden);
+            CHECK(wHidden == oracleWidthHp(base, hidden),
+                  "a hidden band's width still matches the stateless oracle");
+            // Show it again -- appended at the END, not back at its old index, because that is
+            // what the menu does: the band list is fixed and the enabled set is a filter, so a
+            // restored band can arrive in a different order than it left.
+            std::vector<FoldBand> shown = hidden;
+            shown.push_back(full[drop]);
+            CHECK(widthHpForBands(base, shown) == wFull,
+                  "showing a band again restores the original width");
+        }
+    }
+
+    // The floor holds when everything is hidden: an empty enabled set is the base panel at
+    // kMinHp, not 0 HP and not a negative width.
+    CHECK(widthHpForBands(base, {}) >= kMinHp, "an all-hidden container still has a legal width");
+    CHECK(widthHpForBands(0.f,  {}) == kMinHp, "no base and no bands is the minimum, not zero");
+
     if (g_fail == 0) std::printf("  OK\n");
     else             std::printf("  %d FAILURE(S)\n", g_fail);
     return g_fail ? 1 : 0;

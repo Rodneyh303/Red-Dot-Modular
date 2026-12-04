@@ -23,6 +23,7 @@
 // at the call site: each band's place() calls the variadic SvgPanelKit/StoreBound helpers.
 
 #include <rack.hpp>
+#include <osdialog.h>
 #include <vector>
 #include <string>
 #include "FoldPanelWidthCore.hpp"
@@ -42,7 +43,10 @@ struct IFoldBand {
 
     // IDENTITY + LAYOUT INPUTS (pure data; the container passes these straight to the cores)
     virtual int         bandId()          const = 0;   // stable; the FoldState set stores these
-    virtual const char* title()           const = 0;   // the titled band's caption
+    // The band's caption, AND what the pop-in/out menu calls it. Until the menu existed
+    // nothing read this -- it was a contract every band honoured and no code consumed.
+    // Keep it to something a person can match to the panel in front of them.
+    virtual const char* title()           const = 0;
     virtual float       contentExtentPx() const = 0;   // feeds FoldBandSetCore::widthHpForBands
     virtual bool        isJackPanel()     const { return false; }   // edge-pin + removal guard
     // Does this band absorb slack when the module is wider than its minimum? Default NO:
@@ -65,6 +69,12 @@ struct IFoldBand {
     // A band with no ports leaves these at zero and does nothing in declarePorts.
     virtual int  inCount()  const { return 0; }
     virtual int  outCount() const { return 0; }
+
+    // A band that must always be shown says so. The host band carrying a group's editor is the
+    // case: hiding it leaves the other bands' controls with nothing to read against, and the
+    // container would still reserve its ports. Nothing stops a patch from disabling it, so this
+    // governs the MENU, not the state.
+    virtual bool alwaysOn() const { return false; }
     virtual void declarePorts(rack::engine::Module* /*m*/, int /*inBase*/, int /*outBase*/) const {}
 
     // THE TWO POSITIONED CALLS. x0Px is the band's left edge in the container's own pixel space.
@@ -437,15 +447,12 @@ struct ContainerWidget : rack::app::ModuleWidget {
     // caller's (FoldBandSetCore::removalNeedsGuard) - a jack panel with a patched cable should
     // ask before vanishing, and that is a UI decision, not this function's.
     //
-    // NOTHING CALLS THIS YET -- no pop-in/out menu is wired. The guard it depends on now asks
-    // the right question: removalNeedsGuard takes a PORT COUNT, not isJackPanel. That flag
-    // drives edge-pinning, and SandsDistributionBand is a 48.75 HP interior band with 56 mod
-    // jacks that answers it FALSE, so the old form would have let 56 cables vanish unasked the
-    // moment anything called this.
+    // The caller is requestToggleBand, which reads the cabling and runs the osdialog warning.
+    // Call THAT from UI, not this: this one asks nothing and pops the band regardless.
     //
-    // What a caller still owes, when one exists: read whether any of the band's ports is
-    // actually cabled and pass that in. The core states the condition; the widget chooses
-    // block vs warn.
+    // The guard asks a port count, not isJackPanel. isJackPanel drives edge-pinning, and
+    // SandsDistributionBand is a 48.75 HP interior band with 56 mod jacks that answers it
+    // FALSE -- keyed on that flag, the guard would have let 56 cables vanish unasked.
     bool toggleBand(int id, bool on) {
         ContainerModule* m = containerModule();
         if (!m || !m->setBandEnabled(id, on)) return false;
@@ -495,7 +502,7 @@ struct ContainerWidget : rack::app::ModuleWidget {
     // nothing so a subclass that forgets is blank rather than mislabelled.
     virtual void drawChrome(const DrawArgs& /*args*/) {}
 
-    // The width menu, from the core's allowed set. A concrete container may add band toggles.
+    // The width menu from the core's allowed set, then the show/hide list (appendBandMenu).
     void appendContextMenu(rack::ui::Menu* menu) override {
         ContainerModule* m = containerModule();
         if (!m) return;
@@ -519,7 +526,90 @@ struct ContainerWidget : rack::app::ModuleWidget {
                 [m, hp]() { return m->panelHp == hp; },
                 [this, hp]() { resizeWithHistory(hp); }));
         }
+        appendBandMenu(menu, m);
     }
+
+    // ── show/hide, which is what the fold is for ──────────────────────────────────────────
+    // The band set, the width recovery and the undo have all existed since the arc landed with
+    // nothing in front of them. This is that front: tick a band off and the container gives
+    // back its width; tick it on and the container grows to fit it.
+    void appendBandMenu(rack::ui::Menu* menu, ContainerModule* m) {
+        std::vector<IFoldBand*> bands = m->allBands();
+        int toggleable = 0;
+        for (IFoldBand* b : bands) if (b && !b->alwaysOn()) ++toggleable;
+        if (toggleable == 0) return;
+
+        menu->addChild(new rack::ui::MenuSeparator);
+        menu->addChild(rack::createMenuLabel("Show"));
+        for (IFoldBand* b : bands) {
+            if (!b) continue;
+            const int id = b->bandId();
+            std::string label = b->title();
+            if (b->alwaysOn()) {
+                // Listed, not offered: a person looking for it should see it is there and on,
+                // rather than wonder why the panel has a part the menu does not mention.
+                menu->addChild(rack::createMenuLabel(label + "  (always shown)"));
+                continue;
+            }
+            const int cabled = bandPorts(id).cabled;
+            if (cabled > 0) label += "  (" + std::to_string(cabled) +
+                                     (cabled == 1 ? " cable)" : " cables)");
+            menu->addChild(rack::createCheckMenuItem(label, "",
+                [m, id]() { return m->bandEnabled(id); },
+                [this, m, id]() { requestToggleBand(id, !m->bandEnabled(id)); }));
+        }
+    }
+
+    // How many of a band's ports have a cable in them. This is the reading
+    // FoldBandSetCore::removalNeedsGuard is owed and could not take itself -- the core states
+    // the condition, the widget knows the patch.
+    // What a band's ports are, and how many of them hold a cable. BOTH numbers come off the
+    // SAME walk of portPlan(), on purpose. Asking the band for its count (inCount+outCount)
+    // and the plan for the cabling would be two sources for one question: a band whose
+    // declared counts and planned slice disagreed would be guarded on one number and counted
+    // on the other, and in the direction that matters -- declared 0, planned 6, six cables --
+    // the guard would say "no ports, nothing to lose" and drop them unasked. The plan is what
+    // the port widgets were built from, so the plan is what gets asked.
+    struct BandPorts { int total = 0, cabled = 0; };
+    BandPorts bandPorts(int bandId) const {
+        BandPorts r;
+        ContainerModule* m = const_cast<ContainerWidget*>(this)->containerModule();
+        if (!m || !module) return r;
+        const fold::PortPlan plan = m->portPlan();
+        for (const fold::BandPortSlice& s : plan.slices) {
+            if (s.id != bandId) continue;
+            for (int i = 0; i < s.inCount; ++i) {
+                const int id = s.inBase + i;
+                if (id < 0 || id >= (int)module->inputs.size()) continue;
+                ++r.total;
+                if (module->inputs[id].isConnected()) ++r.cabled;
+            }
+            for (int o = 0; o < s.outCount; ++o) {
+                const int id = s.outBase + o;
+                if (id < 0 || id >= (int)module->outputs.size()) continue;
+                ++r.total;
+                if (module->outputs[id].isConnected()) ++r.cabled;
+            }
+        }
+        return r;
+    }
+
+    // Popping a band out hides its port widgets, and a port with no widget cannot hold a
+    // cable. So ask first, rather than dropping someone's patching silently. Warn, not block:
+    // the person may well mean it, and blocking would make a cabled band unhideable.
+    void requestToggleBand(int id, bool on) {
+        if (!on) {
+            const BandPorts bp = bandPorts(id);
+            if (fold::removalNeedsGuard(bp.total, bp.cabled > 0)) {
+                std::string msg = "Hiding this section removes " + std::to_string(bp.cabled) +
+                    (bp.cabled == 1 ? " patched cable." : " patched cables.") +
+                    "\n\nShow the section again to patch it back.";
+                if (!osdialog_message(OSDIALOG_WARNING, OSDIALOG_OK_CANCEL, msg.c_str())) return;
+            }
+        }
+        toggleBand(id, on);
+    }
+
 };
 
 // ── the history action's bodies (ContainerWidget is complete now) ──────────────────────

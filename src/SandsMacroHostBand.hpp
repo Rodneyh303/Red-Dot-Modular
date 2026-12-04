@@ -57,8 +57,12 @@ struct SandsMacroHostBand : fold::IFoldBand {
     const char* title()           const override { return "MACRO"; }
     float       contentExtentPx() const override { return fold::mmToPx(BAND_WIDTH_MM); }
     // The Macro host is the group's jack panel (GROUP_PANEL_INVENTORY.md §2 marks it JACKS),
-    // so it edge-pins and, once toggleBand has a caller, takes the cabled-removal guard.
+    // so it edge-pins.
     bool        isJackPanel()     const override { return true; }
+    // This band carries the group's lane editor and voice tabs. Hide it and the Sends and
+    // Distribution knobs have nothing to read against: a column of taps with no lanes above
+    // them. The menu lists it as always shown.
+    bool        alwaysOn()        const override { return true; }
     fold::BandEdge edge()         const override { return fold::BandEdge::Interior; }
 
     int inCount()  const override { return sandsMacro::kMacroHostIn;  }
