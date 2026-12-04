@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/FoldColumnGroupCore.hpp"
 #include "ui/SandsGrid.hpp"
 // SandsDistributionBandGeometry — the Distribution panel's stations, ORIGIN-RELATIVE.
 //
@@ -64,6 +65,86 @@ constexpr float jackXRel(int col)   { return JACK_X0 + (float)col * JACK_DX - OR
 constexpr float editorX0Rel()       { return EDITOR_X0 - ORIGIN_MM; }
 constexpr float editorWidthMm()     { return EDITOR_X1 - EDITOR_X0; }
 constexpr float rowY(int lane)      { return ROW_TOP + (float)lane * ROW_PITCH; }
+
+// ── COLUMN GROUPS: what shows and hides together ──────────────────────────────────────────
+// Rodney, 2026-12-04, naming this band specifically: "options to show/hide attenuverter
+// columns and distribution related columns". The 56 mod jacks are 64 mm of panel -- about
+// 12.6 HP -- and someone adjusting the eight parameter knobs is not patching all 56 at once.
+//
+// The ids PERSIST (the hidden set is saved state): never renumber, never reuse, append at end.
+enum ColGroup : int {
+    kColFocus    = 0,   // the 7 lane-focus dots
+    kColKnobs    = 1,   // 8 parameter knob columns, 56 store-backed knobs
+    kColModJacks = 2,   // 8 mod-jack columns, 56 inputs
+    kColEditor   = 3,   // the curve editor's reserved span -- ALWAYS ON
+    kColCount    = 4,
+};
+constexpr float COL_GROUP_X[kColCount] = { FOCUS_X, KNOB_X0, JACK_X0, EDITOR_X0 };
+
+// THE BOUND IS BAND_RIGHT_MM HERE, unlike the Macro host band's.
+// There the rightmost thing on the band is a jack COLUMN, so its centre-to-centre
+// BAND_RIGHT_MM would have given the last group zero width and the bound had to reach past it.
+// Here the rightmost thing is the editor, and EDITOR_X1 is PANEL_W_MM - 4: a real content
+// edge, not a centre. So the band's own right edge is already the right bound.
+constexpr float COL_BOUND_MM = BAND_RIGHT_MM;
+
+// A column inside a group keeps its offset from the group's leftmost, so a group moves as one
+// block and the authored spacing inside it survives.
+constexpr float colMemberXRel(float authoredMemberX, int group) {
+    return authoredMemberX - COL_GROUP_X[group];
+}
+constexpr float colGroupLastMemberRelMm(int g) {
+    return g == kColKnobs    ? (float)(NPAR - 1) * KNOB_DX      // 70
+         : g == kColModJacks ? (float)(NPAR - 1) * JACK_DX      // 58.8
+         : 0.f;
+}
+
+// Which group owns which port, written ONE WAY ONLY (id -> group); the per-group lists are
+// derived by scanning it, as on the Macro host band. All 56 mod inputs are the jack columns'.
+constexpr int MOD_IN_COUNT = LANES * NPAR;                       // 56
+constexpr int inputColGroup(int localIn) {
+    return (localIn >= 0 && localIn < MOD_IN_COUNT) ? kColModJacks : -1;
+}
+
+// ── the column algebra, asserted ──
+constexpr bool colGroupsAscending() {
+    for (int i = 1; i < kColCount; ++i)
+        if (!(COL_GROUP_X[i] > COL_GROUP_X[i - 1])) return false;
+    return true;
+}
+static_assert(colGroupsAscending(),
+              "column groups must be in ascending x -- FoldColumnGroupCore's widths are gaps to "
+              "the NEXT group, so an unsorted table would fail safe to the authored panel and "
+              "silently disable show/hide");
+static_assert(COL_GROUP_X[0] == ORIGIN_MM,
+              "the first group must start at the band's origin");
+static_assert(COL_BOUND_MM > COL_GROUP_X[kColCount - 1],
+              "the bound must be past the last group, not on it");
+
+constexpr float colGapSum() {
+    float s = 0.f;
+    for (int i = 0; i + 1 < kColCount; ++i) s += COL_GROUP_X[i + 1] - COL_GROUP_X[i];
+    return s + (COL_BOUND_MM - COL_GROUP_X[kColCount - 1]);
+}
+static_assert(colGapSum() == BAND_WIDTH_MM,
+              "the group gaps must sum to the band's width -- here they sum EXACTLY to it, "
+              "because the bound is a content edge rather than a column centre");
+
+constexpr bool colMembersInsideTheirGroups() {
+    for (int g = 0; g < kColCount; ++g) {
+        const float span = (g + 1 < kColCount) ? COL_GROUP_X[g + 1] - COL_GROUP_X[g]
+                                               : COL_BOUND_MM - COL_GROUP_X[g];
+        if (colGroupLastMemberRelMm(g) >= span) return false;
+    }
+    return true;
+}
+static_assert(colMembersInsideTheirGroups(),
+              "a group's rightmost column must sit inside its own span -- a column reaching "
+              "past it lands on whatever slides left when the next group is hidden");
+static_assert(inputColGroup(0) == kColModJacks
+              && inputColGroup(MOD_IN_COUNT - 1) == kColModJacks
+              && inputColGroup(MOD_IN_COUNT) == -1 && inputColGroup(-1) == -1,
+              "every mod input belongs to the jack columns and nothing outside the band does");
 
 // ── the algebra, asserted rather than trusted ──
 

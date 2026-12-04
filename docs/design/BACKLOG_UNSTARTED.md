@@ -32,36 +32,41 @@ Surfaced at the end of the dynamic-MO / subpanel / Cantonment weekend. The big u
 = dynamic-MO tail dependence; panel pattern = base+subpanels proven) are resolved. These three are
 designed features awaiting build — the path is implementation, not design.
 
-## Column groups: show/hide attenuverters, sends, distribution — SHAPE SETTLED, NOT BUILT
+## Column groups — BUILT 2026-12-04 (and the backlog recommended the wrong one of the two)
 Rodney, 2026-12-04: "options to show/hide attenuverter columns and distribution related columns. Eg edit
-action like edit attenuverters, sends, distributions. Optimisations to do at some point."
+action like edit attenuverters, sends, distributions." Then: "Being able to hide/show just what you need
+is a key point of this experiment."
 
-The point is width. Sands Fold with all three bands is 120 HP of content, and most of it is columns the
-user is not editing right now. Hiding a group should RECLAIM its width, not just blank it.
+Built as `src/ui/FoldColumnGroupCore.hpp` plus the `IFoldBand` column contract — **the SECOND option this
+entry listed, not the first it recommended.** Recording why, because the recommendation was wrong for a
+reason the entry did not see.
 
-What makes this cheap: **it is the band model at a finer grain.** A band already declares a width, can be
-enabled or disabled, and the container relayouts and resizes to the new min-content floor when the set
-changes. Column groups want exactly that, one level down. Two ways in:
-- Split a host band into column-group bands (jacks / attenuverters / spread+wlevel / editor / right
-  columns). Costs nothing new: ordering, width recovery, persistence and the menu all already work at band
-  granularity. Costs a longer pop-in/out menu.
-- Give IFoldBand a notion of sections, each with its own width and enabled flag. Keeps the menu grouped by
-  band, duplicates the width arithmetic one level down.
+The entry said splitting the host band into column-group bands (jacks / attenuverters / spread+wlevel /
+editor / right columns) "costs nothing new: ordering, width recovery, persistence and the menu all already
+work at band granularity". It costs the frozen port enum. `SandsMacroIds` declares the Macro host as ONE
+slice of 39 inputs and 7 outputs at base 0, and the slices are planned over the DECLARED band list. Split
+the host into five bands and there are five slices where there was one, which is a different declared list
+and so a different port map — the exact renumbering the union exists to prevent. Two more reasons:
 
-The first is the fold model as written. Prefer it unless the menu gets unusable.
+- The editor is one widget spanning 111 mm of panel. It cannot be a band whose neighbours are re-ordered
+  around it, and band ordering is a feature of the band model.
+- Edge-pinning and rank would let someone order the attenuverters away from the jacks they attenuate.
+  Meaningless for columns inside one panel.
 
-### What this depends on, in order
-1. **Nothing calls toggleBand yet.** The band set, the width recovery and the undo all exist; no pop-in/out
-   menu is wired to them. That menu is the prerequisite for any of this, at either granularity.
-2. **The cabled-port guard** — fixed 2026-12-04. It asked isJackPanel (an EDGE-PINNING flag) and so would
-   have let SandsDistributionBand's 56 cables vanish unasked. It takes a port count now. A caller still
-   owes it the "is any of this band's ports actually cabled" reading.
-3. **Knob groups and jack groups are not the same risk.** Hiding attenuverters (knobs) loses nothing — the
-   store holds the values and the widgets come back. Hiding a JACK column removes port widgets, and a port
-   with no widget cannot hold a cable. So jack groups need the guard and knob groups do not. Worth keeping
-   the two kinds of group separate in whatever shape this takes, rather than discovering it later.
+The claimed cost of the option actually taken — "duplicates the width arithmetic one level down" — is real
+and came to about 40 lines in its own tested core. Cheap next to touching the port enum.
 
-### Build the columns group-aware now
-The Macro host band's jack/atten/spread columns are unbuilt (PR #450 placed the editor and tabs only).
-Building them as NAMED GROUPS from the start — rather than one flat place() — is what makes this land
-cheaply later. Doing it afterwards means unpicking a flat placement.
+What it does: a group is a run of columns that shows and hides together, its width DEFINED as the gap to
+the next group's left edge, which is what makes the all-shown layout reproduce the panel generator's
+authored x exactly. `contentExtentPx()` reads the layout, so `minContentHp()` narrows the container with no
+further plumbing. Hidden set persists as `hiddenColumns` (hidden, not shown, so a group added later
+defaults to visible on an old patch). Hiding a column of jacks asks the same `removalNeedsGuard` the band
+menu asks.
+
+Done for the Macro host band's nine groups and the Distribution band's four (lane focus, parameter knobs,
+mod jacks, and the curve editor's reserved span, which is always on). Hiding Distribution's 56 mod jacks
+gives back 64 mm, about 12.6 HP.
+
+**Not done for the Sends band** — it answers `columnGroupCount() == 0` and shows no Columns submenu. Its
+natural groups are the 4 mix-in send columns, the 2 PRE/POST taps and the 8 distribution-parameter sends,
+which is 98 knobs in three blocks and no ports, so no cable guard applies to any of them.

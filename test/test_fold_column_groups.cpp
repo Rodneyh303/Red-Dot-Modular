@@ -15,6 +15,7 @@
 #include "ui/FoldBandSetCore.hpp"
 #include "ui/FoldPanelWidthCore.hpp"
 #include "SandsMacroHostBandGeometry.hpp"   // the REAL table, checked against the transcribed one
+#include "SandsDistributionBandGeometry.hpp"
 
 using namespace redDot::fold;
 
@@ -338,6 +339,74 @@ int main() {
         // All four hidden: nothing to draw. The editor is always-on and keeps its own recess.
         const MH::WellSpan none = span(false, false, false, false);
         CHECK(!none.any, "with all four hidden the well is not drawn at all");
+    }
+
+    // 13. THE DISTRIBUTION BAND'S COLUMNS. Four groups: lane focus, the 8 parameter knob
+    //     columns, the 8 mod-jack columns, and the curve editor's reserved span (always on).
+    //
+    //     Its bound is BAND_RIGHT_MM, unlike the Macro host band's. There the rightmost thing
+    //     is a jack COLUMN, so the centre-to-centre right edge would have made the last group
+    //     zero-width. Here it is the editor and EDITOR_X1 is PANEL_W_MM - 4: a content edge.
+    //     So the gaps sum EXACTLY to BAND_WIDTH_MM, which is checked below rather than assumed.
+    {
+        namespace DB = redDot::sandsDist;
+        auto groups = [&](bool focus, bool knobs, bool jacks) {
+            std::vector<ColumnGroup> g;
+            const bool vis[DB::kColCount] = { focus, knobs, jacks, true };
+            for (int i = 0; i < DB::kColCount; ++i)
+                g.push_back({i, DB::COL_GROUP_X[i], vis[i], i == DB::kColEditor});
+            return g;
+        };
+
+        const ColumnLayout all = layoutColumnGroups(groups(true, true, true), DB::COL_BOUND_MM);
+        CHECK(near(all.widthMm, DB::BAND_WIDTH_MM),
+              "all shown, the Distribution band is exactly its authored BAND_WIDTH_MM");
+        CHECK(near(all.widthMm, 247.66f), "which is 247.66 mm");
+        bool authored = true;
+        for (int i = 0; i < DB::kColCount; ++i)
+            if (!near(all.slots[i].xMm, DB::COL_GROUP_X[i])) authored = false;
+        CHECK(authored, "and every group lands on its authored x");
+
+        // The mod jacks are the prize: 8 columns from 100 to the editor at 164, so 64 mm.
+        const ColumnLayout noJacks = layoutColumnGroups(groups(true, true, false),
+                                                        DB::COL_BOUND_MM);
+        CHECK(near(all.widthMm - noJacks.widthMm, DB::EDITOR_X0 - DB::JACK_X0),
+              "hiding the mod jacks gives back the span from the jack columns to the editor");
+        CHECK(near(all.widthMm - noJacks.widthMm, 64.f), "which is 64 mm, about 12.6 HP");
+        CHECK(near(noJacks.slots[DB::kColEditor].xMm, DB::EDITOR_X0 - 64.f),
+              "and the editor slides left by exactly that");
+
+        // The knobs are 80 mm (20 -> 100).
+        const ColumnLayout noKnobs = layoutColumnGroups(groups(true, false, true),
+                                                        DB::COL_BOUND_MM);
+        CHECK(near(all.widthMm - noKnobs.widthMm, DB::JACK_X0 - DB::KNOB_X0),
+              "hiding the parameter knobs gives back the span to the jack columns");
+
+        // Everything hideable off: the editor's span alone, and it slides to the origin.
+        const ColumnLayout bare = layoutColumnGroups(groups(false, false, false),
+                                                     DB::COL_BOUND_MM);
+        CHECK(near(bare.widthMm, DB::COL_BOUND_MM - DB::EDITOR_X0),
+              "with focus, knobs and jacks hidden only the editor's span remains");
+        CHECK(near(bare.slots[DB::kColEditor].xMm, DB::ORIGIN_MM),
+              "and it sits at the band's origin");
+
+        // A multi-column group's last column is inside its own span, so a group moves as one
+        // block. 8 knob columns at 10 mm pitch is 70 mm inside an 80 mm span; 8 jack columns at
+        // 8.4 is 58.8 inside 64.
+        CHECK(near(DB::colGroupLastMemberRelMm(DB::kColKnobs), 70.f),
+              "the knob group's last column is 70 mm from its first");
+        CHECK(near(DB::colGroupLastMemberRelMm(DB::kColModJacks), 58.8f),
+              "the jack group's last column is 58.8 mm from its first");
+        CHECK(DB::colGroupLastMemberRelMm(DB::kColKnobs) < DB::JACK_X0 - DB::KNOB_X0,
+              "and both fit inside their own groups");
+
+        // All 56 mod inputs belong to the jack columns, so hiding that group is the one that
+        // can drop cables -- and the only one that asks the guard.
+        int inJacks = 0;
+        for (int i = 0; i < DB::MOD_IN_COUNT; ++i)
+            if (DB::inputColGroup(i) == DB::kColModJacks) ++inJacks;
+        CHECK(inJacks == DB::MOD_IN_COUNT, "all 56 mod inputs are the jack columns'");
+        CHECK(DB::inputColGroup(DB::MOD_IN_COUNT) == -1, "and nothing past them is");
     }
 
     if (g_fail == 0) std::printf("  OK\n");
