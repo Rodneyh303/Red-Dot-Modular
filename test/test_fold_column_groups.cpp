@@ -17,6 +17,7 @@
 #include "SandsMacroHostBandGeometry.hpp"   // the REAL table, checked against the transcribed one
 #include "SandsDistributionBandGeometry.hpp"
 #include "SandsEastHostBandGeometry.hpp"
+#include "SandsSendsBandGeometry.hpp"
 
 using namespace redDot::fold;
 
@@ -495,6 +496,67 @@ int main() {
         CHECK(w.any && near(w.leftMm + EH::ORIGIN_MM, 1.5f),
               "East's well starts at the generator's 1.5 mm");
         CHECK(near(w.rightMm + EH::ORIGIN_MM, 94.f), "and ends at its 94 mm");
+    }
+
+    // 15. THE SENDS BAND'S COLUMNS. Three groups: 4 mix-in sends, 2 PRE/POST taps, 8
+    //     distribution-parameter sends. 98 knobs, NO PORTS -- so this is the one band where no
+    //     column can drop a cable and the removal guard never applies.
+    //
+    //     IT IS ALSO THE ONLY BAND WITH NO ALWAYS-ON GROUP. The two hosts keep their lane
+    //     editor and the Distribution band its curve-editor span, because other bands' knobs
+    //     read against them. Nothing here is needed by another band, so all three are
+    //     hideable and this band alone can show nothing while still enabled.
+    {
+        namespace SB = redDot::sandsSends;
+        static const float SENDS_X[SB::kColCount] = { 20.f, 58.f, 78.f };
+        bool match = true;
+        for (int i = 0; i < SB::kColCount; ++i)
+            if (!near(SB::COL_GROUP_X[i], SENDS_X[i])) match = false;
+        CHECK(match, "every Sends group x matches gen_sands_macro_send.py's authored column");
+
+        auto groups = [&](bool sends, bool taps, bool dist) {
+            const bool vis[SB::kColCount] = { sends, taps, dist };
+            std::vector<ColumnGroup> g;
+            for (int i = 0; i < SB::kColCount; ++i)
+                g.push_back({i, SB::COL_GROUP_X[i], vis[i], false});   // no always-on
+            return g;
+        };
+
+        const ColumnLayout all = layoutColumnGroups(groups(true, true, true), SB::COL_BOUND_MM);
+        CHECK(near(all.widthMm, SB::BAND_WIDTH_MM),
+              "all shown, the Sends band is exactly its authored BAND_WIDTH_MM");
+        CHECK(near(all.widthMm, 127.f), "which is 127 mm");
+
+        // Each group gives back its own span: 38, 20, 69.
+        CHECK(near(all.widthMm - layoutColumnGroups(groups(false, true, true),
+                                                    SB::COL_BOUND_MM).widthMm, 38.f),
+              "hiding the mix-in sends gives back 38 mm");
+        CHECK(near(all.widthMm - layoutColumnGroups(groups(true, false, true),
+                                                    SB::COL_BOUND_MM).widthMm, 20.f),
+              "hiding the PRE/POST taps gives back 20 mm");
+        CHECK(near(all.widthMm - layoutColumnGroups(groups(true, true, false),
+                                                    SB::COL_BOUND_MM).widthMm, 69.f),
+              "hiding the distribution sends gives back 69 mm -- the biggest block");
+
+        // THE CASE NO OTHER BAND CAN REACH: everything hidden, nothing always-on.
+        const ColumnLayout none = layoutColumnGroups(groups(false, false, false),
+                                                     SB::COL_BOUND_MM);
+        CHECK(near(none.widthMm, 0.f),
+              "with all three hidden the Sends band contributes ZERO width");
+        int shown = 0;
+        for (const ColumnSlot& s : none.slots) if (s.shown) ++shown;
+        CHECK(shown == 0, "and shows nothing at all");
+        // Restoring any one group brings its span back, so zero is not a trap.
+        CHECK(near(layoutColumnGroups(groups(false, false, true), SB::COL_BOUND_MM).widthMm, 69.f),
+              "showing one group again gives that group's span, from zero");
+
+        // Multi-column groups keep their internal spacing: 4, 2 and 8 columns at 9 mm.
+        CHECK(near(SB::colGroupLastMemberRelMm(SB::kColSends), 27.f),
+              "the mix-in group's last column is 27 mm from its first");
+        CHECK(near(SB::colGroupLastMemberRelMm(SB::kColTaps), 9.f),
+              "the tap group's is 9 mm");
+        CHECK(near(SB::colGroupLastMemberRelMm(SB::kColDistSends), 63.f),
+              "the distribution group's is 63 mm");
     }
 
     if (g_fail == 0) std::printf("  OK\n");

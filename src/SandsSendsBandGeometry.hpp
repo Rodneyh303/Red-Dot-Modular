@@ -19,6 +19,7 @@
 //
 // VERTICAL IS NOT ORIGIN-RELATIVE. A band shifts horizontally only; y is panel mm throughout.
 
+#include "ui/FoldColumnGroupCore.hpp"
 #include "ui/SandsGrid.hpp"
 
 namespace redDot {
@@ -50,6 +51,44 @@ constexpr float ROW_PITCH = dotModular::SandsGrid::LANE_H;        // 13.0 (the p
 constexpr float ORIGIN_MM     = SEND_X0;
 constexpr float BAND_RIGHT_MM = DIST_X0 + (NPAR - 1) * COL_DX + 6.f;
 constexpr float BAND_WIDTH_MM = BAND_RIGHT_MM - ORIGIN_MM;
+
+// ── COLUMN GROUPS: what shows and hides together ──────────────────────────────────────────
+// Three blocks, which is how the panel already reads: the mix-in sends, the PRE/POST taps,
+// and the eight distribution-parameter sends. 98 knobs and NO PORTS, so unlike the other
+// three bands nothing here can drop a cable and no group is ever guarded.
+//
+// NO ALWAYS-ON GROUP, and that is the difference from the other bands. The Macro and East
+// hosts keep their lane editor always shown because the Sends and Distribution knobs have
+// nothing to read against without it, and the Distribution band keeps its curve editor's
+// reserved span. Nothing on THIS band is structurally required by another, so all three
+// groups are hideable -- which makes this the only band that can end up showing nothing while
+// still enabled. That case is pinned in test_fold_column_groups rather than prevented: hiding
+// all three is the same intent as hiding the band, and the band menu is right there.
+//
+// The ids PERSIST (the hidden set is saved state): never renumber, never reuse, append at end.
+enum ColGroup : int {
+    kColSends     = 0,   // 4 mix-in send columns, 28 knobs
+    kColTaps      = 1,   // 2 PRE/POST tap columns, 14 knobs
+    kColDistSends = 2,   // 8 distribution-parameter send columns, 56 knobs
+    kColCount     = 3,
+};
+constexpr float COL_GROUP_X[kColCount] = { SEND_X0, TAP_X0, DIST_X0 };
+
+// THE BOUND IS BAND_RIGHT_MM, as on the Distribution band and unlike the two hosts'.
+// BAND_RIGHT_MM here is DIST_X0 + (NPAR-1)*COL_DX + 6: the last column PLUS its knob-radius
+// margin, so it is a content edge rather than a column centre. No group comes out zero-width
+// and the gaps sum exactly to BAND_WIDTH_MM.
+constexpr float COL_BOUND_MM = BAND_RIGHT_MM;
+
+constexpr float colMemberXRel(float authoredMemberX, int group) {
+    return authoredMemberX - COL_GROUP_X[group];
+}
+constexpr float colGroupLastMemberRelMm(int g) {
+    return g == kColSends     ? (float)(NITEM - 1) * COL_DX      // 27
+         : g == kColTaps      ? (float)(NTAP  - 1) * COL_DX      // 9
+         : g == kColDistSends ? (float)(NPAR  - 1) * COL_DX      // 63
+         : 0.f;
+}
 
 // ── origin-relative stations: what place() adds to the x0 it is handed ──
 constexpr float sendXRel(int item) { return (SEND_X0 - ORIGIN_MM) + (float)item * COL_DX; }
@@ -85,6 +124,46 @@ static_assert(rowsFollowSandsGrid(),
 static_assert(rowY(LANES - 1) < dotModular::SandsGrid::LANE_TOP
                                 + dotModular::SandsGrid::polyBoxHeight(),
               "the last row must sit inside the editor's lane box");
+
+// ── the column algebra, asserted ──
+constexpr bool colGroupsAscending() {
+    for (int i = 1; i < kColCount; ++i)
+        if (!(COL_GROUP_X[i] > COL_GROUP_X[i - 1])) return false;
+    return true;
+}
+static_assert(colGroupsAscending(),
+              "column groups must be in ascending x -- FoldColumnGroupCore's widths are gaps "
+              "to the NEXT group, so an unsorted table fails safe to the authored panel and "
+              "silently disables show/hide");
+static_assert(COL_GROUP_X[0] == ORIGIN_MM,
+              "the first group must start at the band's origin");
+static_assert(COL_BOUND_MM > COL_GROUP_X[kColCount - 1],
+              "the bound must be past the last group, not on it");
+
+constexpr float colGapSum() {
+    float s = 0.f;
+    for (int i = 0; i + 1 < kColCount; ++i) s += COL_GROUP_X[i + 1] - COL_GROUP_X[i];
+    return s + (COL_BOUND_MM - COL_GROUP_X[kColCount - 1]);
+}
+static_assert(colGapSum() == BAND_WIDTH_MM,
+              "the group gaps must sum to the band's width -- EXACTLY here, because the bound "
+              "is a content edge and not a column centre");
+
+constexpr bool colMembersInsideTheirGroups() {
+    for (int g = 0; g < kColCount; ++g) {
+        const float span = (g + 1 < kColCount) ? COL_GROUP_X[g + 1] - COL_GROUP_X[g]
+                                               : COL_BOUND_MM - COL_GROUP_X[g];
+        if (colGroupLastMemberRelMm(g) >= span) return false;
+    }
+    return true;
+}
+static_assert(colMembersInsideTheirGroups(),
+              "a group's rightmost column must sit inside its own span -- a column reaching "
+              "past it lands on whatever slides left when the next group is hidden");
+static_assert(colGroupLastMemberRelMm(kColSends)     == 27.f
+              && colGroupLastMemberRelMm(kColTaps)      == 9.f
+              && colGroupLastMemberRelMm(kColDistSends) == 63.f,
+              "4, 2 and 8 columns at 9 mm pitch");
 
 }  // namespace sandsSends
 }  // namespace redDot

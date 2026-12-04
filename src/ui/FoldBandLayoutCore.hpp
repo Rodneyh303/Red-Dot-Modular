@@ -75,14 +75,31 @@ inline std::vector<BandRect> layoutBands(float totalPx, const std::vector<BandSp
 }
 
 // The interior divider positions (between adjacent bands), PIXEL-SNAPPED to integers.
-// Returns one x per interior boundary (size = bands-1). Half-pixel dividers are the
-// seam, so these are rounded; with grid-aligned widths they are already integer.
+// Half-pixel dividers are the seam, so these are rounded; with grid-aligned widths they are
+// already integer.
+//
+// DUPLICATES ARE DROPPED, so the result is no longer always bands-1 long. A band can now be
+// ZERO WIDTH: SandsSendsBand is the first with no always-on column group, so hiding all three
+// of its groups leaves it enabled and contributing nothing. Its rect then has x0 == x1 and
+// both its boundaries land on the same pixel, which drew one divider on top of another --
+// twice the alpha of every other seam, at a seam that marks nothing. One divider per distinct
+// position is what a seam between two things means.
 inline std::vector<int> dividerX(const std::vector<BandRect>& rects) {
     std::vector<int> xs;
     if (rects.size() < 2) return xs;
     xs.reserve(rects.size() - 1);
-    for (size_t i = 0; i + 1 < rects.size(); ++i)
-        xs.push_back((int)std::lround(rects[i].x1Px));
+    // Nor is a boundary that lands on the module's OUTER edge an interior one. That is only
+    // reachable with a trailing zero-width band -- the band before it then ends at the panel
+    // edge -- and a divider there is a line hugging the right rail, not a seam between two
+    // things. Unreachable today (the Sends band is the middle of three) but the function
+    // promises interior dividers, so it keeps that promise.
+    const int outerEdge = (int)std::lround(rects.back().x1Px);
+    for (size_t i = 0; i + 1 < rects.size(); ++i) {
+        const int x = (int)std::lround(rects[i].x1Px);
+        if (x >= outerEdge) continue;
+        if (!xs.empty() && xs.back() == x) continue;
+        xs.push_back(x);
+    }
     return xs;
 }
 

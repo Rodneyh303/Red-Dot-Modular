@@ -67,6 +67,7 @@ Done for the Macro host band's nine groups and the Distribution band's four (lan
 mod jacks, and the curve editor's reserved span, which is always on). Hiding Distribution's 56 mod jacks
 gives back 64 mm, about 12.6 HP.
 
-**Not done for the Sends band** — it answers `columnGroupCount() == 0` and shows no Columns submenu. Its
-natural groups are the 4 mix-in send columns, the 2 PRE/POST taps and the 8 distribution-parameter sends,
-which is 98 knobs in three blocks and no ports, so no cable guard applies to any of them.
+Done for all four bands as of 2026-12-04. The Sends band's three groups (4 mix-in sends, 2 PRE/POST taps,
+8 distribution-parameter sends) carry 98 knobs and no ports, so no cable guard applies to any of them — and
+it is the only band with NO always-on group, since nothing on it is needed by another band. That makes it
+the one band that can show nothing while still enabled, which is pinned in test_fold_column_groups §15.
