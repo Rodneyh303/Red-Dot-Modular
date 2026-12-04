@@ -1,0 +1,35 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 12,
+  "cents": [
+    0.0,
+    92.1787,
+    193.1569,
+    294.135,
+    386.3137,
+    498.045,
+    590.2237,
+    696.5784,
+    794.1337,
+    889.7353,
+    996.09,
+    1088.2687
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Kirnberger III",
+  "notes": "Kirnberger III, 1779: a quarter of the syntonic comma off each of C-G, G-D, D-A and A-E, which makes C-E a pure 5/4; the leftover schisma (1.95 cents) goes on G#-Eb. Computed from the fifth chain."
+}

@@ -1,0 +1,25 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 7,
+  "cents": [
+    0.0,
+    134.0,
+    397.0,
+    497.0,
+    634.0,
+    888.0,
+    994.0
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Dastgah Chahargah",
+  "notes": "Two near-identical tetrachords stacked at the fourth: about 134/263/100 below, 137/254/106 above. The wide second in each is Chahargah's signature. || Scale steps as printed in Table 1 of M. Abdoli, 'Iranian Traditional Music Dastgah Classification', ISMIR 2011, which credits them to Karimi's radif and to Hormoz Farhat, 'The Dastgah Concept in Persian Music' (Cambridge, 1990). ONE ANALYSIS AMONG SEVERAL: Farhat's own position is that Persian intervals are FLEXIBLE, with the neutral seconds roaming 125-145 and 150-170 cents, so no fixed number is the right one; Vaziri, Barkeshli and Talai each give different values again. A dastgah is also a repertoire and a melodic path, not a scale: these degrees are the pitch material, not the music."
+}

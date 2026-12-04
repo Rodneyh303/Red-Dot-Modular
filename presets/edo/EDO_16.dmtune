@@ -1,0 +1,43 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 16,
+  "cents": [
+    0.0,
+    75.0,
+    150.0,
+    225.0,
+    300.0,
+    375.0,
+    450.0,
+    525.0,
+    600.0,
+    675.0,
+    750.0,
+    825.0,
+    900.0,
+    975.0,
+    1050.0,
+    1125.0
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "16-EDO",
+  "notes": "16 equal divisions of the octave: every step 75.0000 cents. Computed, not measured -- degree i is exactly i*1200/16."
+}

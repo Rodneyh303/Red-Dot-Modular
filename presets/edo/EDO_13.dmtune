@@ -1,0 +1,37 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 13,
+  "cents": [
+    0.0,
+    92.3077,
+    184.6154,
+    276.9231,
+    369.2308,
+    461.5385,
+    553.8462,
+    646.1538,
+    738.4615,
+    830.7692,
+    923.0769,
+    1015.3846,
+    1107.6923
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "13-EDO",
+  "notes": "13 equal divisions of the octave: every step 92.3077 cents. Computed, not measured -- degree i is exactly i*1200/13."
+}

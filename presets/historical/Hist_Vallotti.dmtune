@@ -1,0 +1,35 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 12,
+  "cents": [
+    0.0,
+    94.135,
+    196.09,
+    298.045,
+    392.18,
+    501.955,
+    592.18,
+    698.045,
+    796.09,
+    894.135,
+    1000.0,
+    1090.225
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Vallotti",
+  "notes": "Francesco Antonio Vallotti, c.1750: the Pythagorean comma split six ways across the fifths F-C-G-D-A-E-B; the other six pure. Thomas Young's second temperament is the same idea on a different six fifths. Computed from the fifth chain."
+}
