@@ -22,6 +22,7 @@ extern rack::Model* modelStraitsLaneLEGATO;
 extern rack::Model* modelSandsMacroSendSubpanel;   // the Macro send subpanel (hop-through)
 extern rack::Model* modelMonsoonShophouseMicro;
 extern rack::Model* modelSandsDistributionExpander;   // the Sands subpanel (hop-through)
+extern rack::Model* modelSandsFold;   // the Sands fold container (hop-through — step 1b)
 
 // Forward declarations
 struct MonsoonInterchangeExpander;
@@ -291,12 +292,11 @@ struct MonsoonExpanderManager {
                             //   so the engine walk broke at it while the widget side treated it as a
                             //   suite member. Pre-existing; found by lint_chain_model_lockstep.py on
                             //   its first run. Same class as the fold models were.
-                            //   (The SandsFold / SandsEastFold hop-through arms were removed in
-                            //   CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0: the fold models are
-                            //   deleted until steps 1-4 rebuild them on ControlSite, same slugs.
-                            //   When they return they must rejoin BOTH this set and
-                            //   isSuiteChainModel -- they are LOCKSTEP, pinned by
-                            //   lint_chain_model_lockstep.py.)
+                        || curr->model == modelSandsFold   // the Sands fold container (step 1b):
+                            //   REJOINED here and in isSuiteChainModel together (LOCKSTEP). It hosts
+                            //   the Distribution band, not the Macro tier, so it is pure hop-through
+                            //   for now and sets no cache. The SandsEastFold arm is still out until
+                            //   that model returns, when it must rejoin BOTH sets at once.
                     ) {
                     // A HOP-THROUGH MODULE MAY STILL HOST THE MACRO TIER. The fold containers do:
                     // they have no cache slot of their own, but one of their bands is the Macro

@@ -1,0 +1,74 @@
+#pragma once
+// SandsDistributionBand — the Distribution panel as a fold band, expressed as ONE constexpr
+// FoldBandDescriptor (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 1b §3). There is no
+// SandsDistributionBand CLASS: the band is redDot::FoldBand holding this table. A reader
+// looking for "what the Distribution band does" finds the table here and the behaviour in
+// FoldBand + the shared builder — never a second placement implementation to drift.
+//
+// WHAT IS PLACED: the 56 store-backed distribution knobs, the 56 mod jacks, the 7 lane-focus
+// dots — the standalone's three control families, through the SAME builder, at the §3-shifted
+// origin. WHAT IS NOT: the permanent curve editor. Its column (kColEditor) is always-on so the
+// band's extent still reserves its span, but nothing is placed in it — the editor carries live
+// view state the standalone rebuilds per draw, and moving that into a band is the piece most
+// likely to go wrong silently, so it ships separately (the standalone band deferred it too).
+//
+// THE ROLE is the GROUP's: the shared builder reads it from the host container's macroRole
+// (ContainerModule), so this table is identical for the Macro group and the East group — they
+// differ only in the container's role flag and in the band id / port base the group assigns.
+//
+// Per-control coordinates come from the standalone SVG (the §3 point); only the column table and
+// the bound come from SandsDistributionBandGeometry.hpp. The name->group map is that header's
+// colGroupOfAnchor, the ONE copy test_sands_band_site also drives.
+
+#include "ui/FoldBand.hpp"
+#include "SandsDistributionBandGeometry.hpp"       // sandsDist:: column table + colGroupOfAnchor
+#include "SandsDistributionExpander.hpp"           // SandsDistributionIds (captions, lane/param counts)
+#include "ui/SandsDistributionBuild.hpp"           // buildSandsDistributionControls (the shared body)
+#include "dsp/LaneMapping.hpp"                      // dotModular::SandsLaneNames::EDITOR
+
+namespace redDot {
+
+// The four column groups' menu labels, in group-id order (sandsDist::ColGroup).
+inline constexpr const char* kDistColNames[sandsDist::kColCount] = {
+    "Lane focus",        // kColFocus
+    "Parameter knobs",   // kColKnobs
+    "Mod jacks",         // kColModJacks
+    "Curve editor",      // kColEditor — always on, reserves its span
+};
+
+// The Distribution panel's table. constexpr so a panel is data, not a type. place() is the
+// shared builder instantiated on the fold host widget + the container module (which carries the
+// role flag the builder reads); feed/draw are null — the editor and band art are deferred (§4).
+inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
+    /*title*/        "DISTRIBUTION",
+    /*isJackPanel*/  false,   // a 48.75 HP knob band with a jack column inside, not an edge strip
+    /*flexible*/     false,
+    /*alwaysOn*/     false,
+    /*edge*/         fold::BandEdge::Interior,
+    /*rank*/         0,
+    /*inCount*/      sandsDist::MOD_IN_COUNT,   // 56 mod jacks
+    /*outCount*/     0,
+
+    /*colCount*/     sandsDist::kColCount,
+    /*colGroupX*/    sandsDist::COL_GROUP_X,
+    /*colBoundMm*/   sandsDist::COL_BOUND_MM,
+    /*originMm*/     sandsDist::ORIGIN_MM,
+    /*editorGroup*/  sandsDist::kColEditor,
+    /*colNames*/     kDistColNames,
+
+    /*modInCount*/   sandsDist::MOD_IN_COUNT,
+    /*inputColGroup*/ &sandsDist::inputColGroup,
+    /*lanes*/        sandsDist::LANES,
+    /*npar*/         sandsDist::NPAR,
+    /*laneNames*/    dotModular::SandsLaneNames::EDITOR,
+    /*paramCaptions*/ SandsDistributionIds::PARAM_CAPTIONS,
+
+    /*svgPath*/      "res/panels/SandsDistribution_dark.svg",
+    /*groupOf*/      &sandsDist::colGroupOfAnchor,
+
+    /*place*/        &buildSandsDistributionControls<SandsBandHostWidget, fold::ContainerModule>,
+    /*feed*/         nullptr,
+    /*draw*/         nullptr,
+};
+
+}  // namespace redDot

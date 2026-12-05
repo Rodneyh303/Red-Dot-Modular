@@ -24,6 +24,7 @@
 
 #include <rack.hpp>
 #include <osdialog.h>
+#include <atomic>
 #include <vector>
 #include <string>
 #include "FoldPanelWidthCore.hpp"
@@ -135,6 +136,14 @@ struct ContainerModule : rack::engine::Module {
     // width itself. A saved width that disagrees with the saved set is the set's problem to win.
     std::vector<int> enabledBands;
     int panelHp = 0;                 // ALWAYS an allowed width: every write goes through the clamp
+
+    // THE GROUP'S ROLE, read by a hosted Distribution band's shared builder (mod->macroRole):
+    // true = write the GLOBAL warp row (the Macro group), false = the displayed voice's own row
+    // (the East group). It rides the container, not the band, because the role is fixed by which
+    // GROUP hosts the band (GROUP_PANEL_INVENTORY §2) — so the one shared builder resolves it
+    // from its host and the band class stays identical across both groups. A container that hosts
+    // no Distribution band leaves it at the default; the cost is one atomic.
+    std::atomic<bool> macroRole{true};
 
     // A concrete container returns its band list here, in declaration order. Called by config()
     // time for the port union and by the widget for layout, so it must be stable and cheap.

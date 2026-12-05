@@ -251,6 +251,16 @@
       ]
     },
     {
+      "slug": "SandsFold",
+      "name": "Sands Fold",
+      "description": "A runtime-resizable fold container (width saved in the patch, neighbours pushed aside, undoable) hosting the Distribution band in the Macro role: 56 warp knobs, 56 mod jacks and 7 lane-focus dots editing the same Monsoon store as the Distribution expander. Columns hide and show to give the width back.",
+      "tags": [
+        "Expander",
+        "Digital",
+        "Utility"
+      ]
+    },
+    {
       "slug": "PhaseDistortion",
       "name": "Phase Distortion",
       "description": "Standalone phase distortion: 8 phase channels, per-channel warp/tilt/gap/atom sets, the shared transform. EVERY Monsoon's phase and subphase patch from its outputs (one-sample hop by design; a direct source path desyncs by one sample).",
