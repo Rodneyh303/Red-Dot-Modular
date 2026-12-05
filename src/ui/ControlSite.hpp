@@ -22,7 +22,7 @@
 #include <functional>
 #include <string>
 
-#include "ui/FoldPanelWidthCore.hpp"   // fold::mmToPx — the one mm->px factor (15px == 5.08mm)
+#include "FoldPanelWidthCore.hpp"   // fold::mmToPx — the one mm->px factor (15px == 5.08mm)
 
 namespace redDot {
 

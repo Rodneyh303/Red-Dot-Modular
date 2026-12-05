@@ -158,7 +158,10 @@ MODULES = {
         # the module opts into the audit. 91 anchors = 7 lanes x (6 distribution
         # knobs p1/p2/tilt/level/mass/warp + 6 mod jacks — the spec's "each with
         # its own MOD JACK") + 7 lane-focus buttons + the connect mark.
-        "widget": ["src/SandsDistributionExpander.cpp"],
+        # The 3 bind families moved into the shared builder (CC_PROMPT_SANDS_ONE_
+        # COORDINATE_SOURCE step 1); the .cpp keeps the connect-mark findNamed. Both
+        # are parsed so the anchor/bind + wiring + port checks see every control.
+        "widget": ["src/SandsDistributionExpander.cpp", "src/ui/SandsDistributionBuild.hpp"],
         "panel": "res/panels/SandsDistribution_dark.svg",
         "counts": {
             "param_dexp_": 56,      # 7 lanes x 8 distribution knobs (store-backed; the gap pair appended, PHASE_DISTRIBUTION_SPEC)
