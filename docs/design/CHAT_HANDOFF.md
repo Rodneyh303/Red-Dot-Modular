@@ -338,8 +338,13 @@ the record of what the change was and why the per-voice tap forced publish-both-
 > `test/audit_anchor_bind.py`, the one check that turns a missing control into a build failure.
 > That prompt is the restart — one `ControlSite` type, the band's coordinates become a
 > transform of the panel's instead of a second copy, and the band comes back under the audit.
-> It lists what to salvage from the arc and what to delete. Work branch: `feat/sands-controlsite`,
-> cut from this arc; see §13 of that prompt for how to start and what step 0 is.
+> It lists what to salvage from the arc and what to delete.
+>
+> **Step 0 is done and merged (#460):** `ControlSite.hpp`, the wiring recorder, six goldens,
+> PAIRS parity, and the band code deleted. **Step 1 is
+> `docs/design/CC_PROMPT_SANDS_STEP1_DISTRIBUTION.md`** — read that one for the current task.
+> It splits step 1 into the shared builder plus the standalone (1a), then the band and a host
+> (1b), with a feel-test between, because step 0 removed both fold models.
 > The sections below are the arc's background; where they describe the band placement as built,
 > that part is what the prompt replaces.
 
