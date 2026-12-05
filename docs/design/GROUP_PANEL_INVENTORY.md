@@ -23,6 +23,12 @@ not fold INTO a Monsoon.)
 - **Cantonment** — likely same (multiple Monsoons); island.
 - **Lantern** — a VIEW aimed at different Monsoon / Intertropical; island.
 - **Keppel, Woodlands, the independent Phaser** — utilities, more independent; islands.
+  The Phaser is **PhaseDistortion** (there is no other phase module; `plugin.json` has exactly
+  two, this and the subpanel). It is a signal processor: `config(0, 8, 8, 0)`, 8 phase in, 8
+  phase out, `process()` distorting through `PhaseDistChannel`. Works with any source, so it is
+  not a Monsoon fold candidate. The §1 subpanel is the other half of the pair — same 8 sets, no
+  jacks, read in-process by Monsoon. Named here because "the independent Phaser" did not say
+  which module it meant.
 - **Monsoon** — the HOST, not an expander (it anchors a fold group, it is not folded into one).
 
 ### Fold groups (1:1 host association) — detailed below
@@ -42,6 +48,20 @@ Causeway (future, Straits-like poly fold).
 - Scale/tuning scene: **0/1 of {Shophouse | Shophouse Micro}** — mutually exclusive (Shophouse =
   12-TET scale-list fronts; Shophouse Micro = .dmtune fronts for the Colonnades family). Each has a
   front-select CV in + knobs. KNOBS + 1 JACK (the index CV).
+- **0/1 Phase distortion** (SandsPhaseDistSubpanel) — 73 store-backed knobs, NO ports at all
+  (`config(0, 0, 0, 0)`). KNOBS. **Candidate, not yet a band** — Rodney 2026-12-05: *"if it goes
+  to a fold group it would be monsoon."* The association is 1:1 and runs to Monsoon, not to
+  Sands: the panel OWNS the eight-set `PhaseDistStore` (`Monsoon.hpp:685`) and **Monsoon reads
+  it** (`Monsoon.cpp:1885`, `snapshotSet` per block). Phase distortion modifies TRANSPORT, and
+  transport is Monsoon's. Where several subpanels exist the lowest module id wins — one store,
+  one reading.
+  The "Sands" prefix is a leftover: the panel borrows the Sands Distribution GRID layout, and
+  its own header is explicit that Distribution modifies probabilities while phase distortion
+  modifies transport, and that sharing a module was a surprise dependency between two things
+  that share only the maths. Worth renaming if this folds into Monsoon; see the open question.
+  Costs nothing to defer: this group has NO frozen union port enum yet (only
+  `SandsMacroIds.hpp` and `SandsEastIds.hpp` exist), and the panel declares no ports, so it can
+  join at any time without moving a base or renumbering anything.
 - REVERSE: NOT an expander (Rodney 2026-11-22, superseding the earlier Direction/Reverse-expander idea).
   Reverse direction lives on MONSOON ITSELF as a new GATE 4 input (output gates shift one column right;
   G4 next to G3, assignable like G3, only target = reverse toggle; phrase-boundary cadence). See
@@ -88,6 +108,14 @@ Causeway (future, Straits-like poly fold).
   (2? 4?), since each set multiplies the port enum and must be frozen up front.
 
 ## Open questions (resolve before the port freeze)
+- PHASE DISTORTION: does it fold at all? Group placement is settled (Monsoon, §1 — Monsoon reads
+  the store it owns) but whether it becomes a band or stays a snapped subpanel is not. This
+  document was previously SILENT on it — listed neither as a fold group member nor as an island —
+  which is how it came to read as an unclassified Sands panel. It needs no decision before the
+  port freeze: the Monsoon group has no frozen union enum yet, and the panel declares no ports.
+  If it does fold, rename it off the "Sands" prefix at that point: the name records a borrowed
+  grid, and a Monsoon-group band called Sands-anything will mislead the next reader exactly as it
+  misled this one.
 - SANDS FAMILY: TWO groups FOR NOW (Macro + Sends + Distribution; East + Distribution) — Rodney
   2026-11-22. With a known FUTURE SIMPLIFICATION to ONE group, pursued AFTER the fold proves out on
   Straits (do not block the fold on an engine refactor; do the refactor against the characterization
