@@ -303,6 +303,17 @@ the record of what the change was and why the per-voice tap forced publish-both-
   nothing reads is the raw material for the next lying abstraction.
 
 ## NEXT MAIN FOCUS — THE FOLD MODEL: SANDS FIRST, THEN STRAITS (revised 2026-12-02 evening)
+
+> **START HERE, 2026-12-05: `docs/design/CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE.md`.**
+> The Sands bands were built by re-deriving each panel's control placement in mm. Four bugs
+> followed, all the same cause: a band has no SVG anchors, so it sits outside
+> `test/audit_anchor_bind.py`, the one check that turns a missing control into a build failure.
+> That prompt is the restart — one `ControlSite` type, the band's coordinates become a
+> transform of the panel's instead of a second copy, and the band comes back under the audit.
+> It lists what to salvage from the arc and what to delete. Branch: `feat/sands-lift-and-shift`.
+> The sections below are the arc's background; where they describe the band placement as built,
+> that part is what the prompt replaces.
+
 Rodney, 2026-12-02: *"lets agree engine stable and complete enough fold model can be next main focus
 not tonight, starting with straits."* So the engine arc closes here and panel/container work is the
 next focus.
