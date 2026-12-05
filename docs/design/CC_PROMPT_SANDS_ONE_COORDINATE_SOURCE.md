@@ -1,0 +1,263 @@
+# CC PROMPT — Sands lift and shift: one coordinate source per panel
+
+Target branch: `feat/sands-lift-and-shift`, cut from `feat/fold-panel-arc`.
+PRs target `feat/fold-panel-arc` (CLAUDE.md: the fold/panel arc is the one exception to
+master-is-default).
+
+Build and test:
+```
+RACK_DIR=/home/claude/rack-sdk/Rack-SDK CPATH=/home/claude/simde bash test/run_all.sh
+```
+`test/run_all.sh` contains non-UTF-8 bytes. Edit it with Python in **bytes mode** only.
+
+---
+
+## 1. What went wrong, in one sentence
+
+`test/audit_anchor_bind.py` asserts that every anchor a generated panel emits has a bind in
+its widget, and that every bind resolves to an anchor, with per-family counts pinned (28
+`input_cv_`, 28 `param_atten_`, 7 `output_prob_`, 7 `param_dir_`, 3 `input_vlor_cv_`, …).
+Its own header says it turns "a control is missing" into a build failure instead of a
+hover-discovery. It passes today across 14 modules, and it is already counting the panels
+this migration starts with: `sands_distribution` 120 anchors all bound, `sands_macro` 99,
+`sands_macro_send` 99, `sands_east` 116. That is the control enumeration, already written
+down and already enforced — for the standalones.
+
+The bands place controls by mm arithmetic, so they have no anchors, so they
+are invisible to that audit — and every bug the human found in Rack was an omission the
+audit would have caught: an editor placed but never fed, `onLorCommit` never wired, the
+curve editor never placed, the fold never registered as the Macro visual.
+
+The bands did not only re-derive the panels. They left the one check that catches an
+omission. Fixing the four bugs one at a time does not fix that.
+
+## 2. The target shape, and the budget
+
+**One new type for the whole migration.** Not one per panel, not an interface hierarchy.
+
+Every `bind*` in `src/ui/SvgPanelKit.hpp` (`bindParam` :156, `bindWidget` :168, `bindInput`
+:179, `bindOutput` :186, `bindLight` :193) does the same three things: `findNamed(name)` →
+`NSVGshape*`, `centerOf(shape)` → px, then `mw()->addParam/addInput/addChild`. The first
+two are the only seam. Make them pluggable and nothing else in a bind has to change.
+
+```cpp
+// src/ui/ControlSite.hpp — the ONLY new type in this migration.
+namespace redDot {
+struct ControlSite {
+    // name -> centre in px. false means "this panel does not show that control",
+    // which is how a hidden column group places nothing.
+    std::function<bool(const std::string&, rack::math::Vec&)> locate;
+    int inBase  = 0;   // 0 for a standalone; the band's slice base for a band
+    int outBase = 0;
+};
+
+ControlSite siteFromPanel(/* the SvgPanelKit self */);        // wraps findNamed + centerOf
+ControlSite siteFromBand(const BandColumns&, float originMm); // see §5
+}
+```
+
+Budget, and it is a hard limit for this branch: **one new header, one new struct, two
+factory functions.** No `IPlacement`, no `AnchorPlacement`/`BandPlacement` pair, no builder
+class, no per-panel class. If you find yourself adding a second type, stop and write down
+why in the PR instead of adding it.
+
+Per panel, the builder is **one free function** holding the body that already exists in the
+standalone:
+
+```cpp
+void buildSandsMacro(ModuleWidget* host, Monsoon* mon, Module* m,
+                     const ControlSite& site, std::vector<Widget*>& placed);
+```
+
+`src/ui/SandsEditorFeed.hpp` is already this shape — free functions over host-owned state,
+no engine pointer, no polling. Copy that pattern; do not invent another.
+
+## 3. The band's coordinates are a transform of the panel's, not a second copy
+
+This is the part that must not be got wrong, because getting it wrong is what produced two
+sets of coordinates.
+
+A band must **not** carry per-control coordinates. The band's `locate` looks the name up in
+the same panel SVG the standalone uses, then shifts it:
+
+```
+px_band(name) = centerOf(svg[name])
+                + mm2px( gx(group(name)) - authoredGroupLeft(group(name)) )
+                + bandOriginMm
+```
+
+`colMemberXRel(authoredX, group)` in the existing geometry headers already computes
+`authoredX - authoredGroupLeft(group)`. The y is unchanged: both sides sit on SandsGrid's
+ladder, which `test/test_sands_band_ladder.cpp` pins.
+
+So a band needs two things and nothing else:
+
+- a **name → column group** map (prefix-matched: `input_cv_*` → `kColCv`, `param_dir_*` →
+  `kColDir`, …), and
+- the group-x arithmetic that already exists.
+
+Everything in the geometry headers that restates a control's authored x or y is deleted.
+That is what makes "all groups shown reproduces the authored panel" true by construction
+rather than by two tables agreeing.
+
+## 4. SALVAGE — already on `feat/fold-panel-arc`, keep untouched
+
+None of this re-derives a panel. Do not refactor it on this branch.
+
+| Keep | Why |
+|---|---|
+| `src/ui/FoldContainer.hpp` | fold state, width, port union, JSON, menus — the container, not the panel |
+| `src/ui/FoldPlacementCore.hpp` + `test_fold_placement.cpp` | places *bands* in the container. Different problem from placing controls. Do not confuse the two. |
+| `src/ui/FoldColumnGroupCore.hpp` + `test_fold_column_groups.cpp` | show/hide maths. A group's width is DEFINED as the gap to the next group's left edge; last → the bound. Keep that definition. |
+| `src/ui/FoldBandSetCore.hpp`, `FoldBandLayoutCore.hpp`, `FoldPanelWidthCore.hpp`, `FoldPortPlanCore.hpp` | the rest of the container cores, each with an oracle test |
+| `src/ui/FoldViewportCore.hpp`, `FoldViewport.hpp`, `test_fold_viewport.cpp` | built, tested, **no consumer yet** — for the Straits fold. Leave parked. |
+| `src/SandsMacroIds.hpp`, `src/SandsEastIds.hpp` + `*IdsCheck.cpp` | the frozen union enums. These are what make §2's `inBase` a single integer. |
+| `src/ui/SandsEditorFeed.hpp` | the feed, already in the target shape |
+| `src/dsp/MacroTierSurface.hpp` | the Macro tier publish path. Independent fix. Its recorded note that `EastTierSurface` is **not** done stays true — see §9. |
+| `src/ui/StoreParamQuantity.hpp`, `StoreParamProbeCore.hpp` | the Rack Pro automation-slot fix |
+| `src/ui/DexpFocusButton.hpp` | a widget moved out of a .cpp so both hosts draw the same dot. This is the pattern this branch generalises. |
+| `src/ui/MonsoonDiscovery.hpp` + `MonsoonExpanderManager` scan set | the `} else break;` lockstep fix |
+| `src/SandsSendsBandGeometry.hpp` — the **ladder** only | `ROW_TOP = laneRowY(0)`, `ROW_PITCH = LANE_H`. Keep. Its station coordinates go (§5). |
+| every `test/lint_*.py` and `test/test_fold_*`, `test_sands_*_ports`, `test_sands_band_ladder`, `test_store_param_probe` | all of it. `lint_chain_model_lockstep.py` found a sixth occurrence of its bug class on first run. |
+
+## 5. KILL — delete on this branch
+
+**The band control-placement bodies.** 24 point-based call sites in four files:
+
+| File | lines | point-based calls |
+|---|---|---|
+| `src/SandsMacroHostBand.hpp` | 633 | 8 |
+| `src/SandsEastHostBand.hpp` | 523 | 8 |
+| `src/SandsDistributionBand.hpp` | 324 | 3 |
+| `src/SandsSendsBand.hpp` | 250 | 5 |
+
+Each band keeps its `IFoldBand` plumbing (`bandId`, `title`, `alwaysOn`, the column
+contract, `declarePorts`, `step`) and loses its placement body. A band becomes: build a
+`ControlSite` from its column table, call the shared builder, call the shared feed.
+
+**The per-control station tables.** In `SandsMacroHostBandGeometry.hpp` (504),
+`SandsEastHostBandGeometry.hpp` (424), `SandsDistributionBandGeometry.hpp` (187),
+`SandsSendsBandGeometry.hpp` (169): delete `inputStation`, `outputStation`, `PortStation`,
+and every constant that restates an authored x or y. Keep the column-group table, the bound
+(`COL_BOUND_MM`), the group arithmetic (`gx`, `colMemberXRel`, `wellSpan`), the ladder
+constants, and the `static_assert`s that still have a subject.
+
+**The duplicated 8-case getter.** `src/SandsDistributionBand.hpp:215` and `:249` are a
+second copy of `src/SandsDistributionExpander.cpp:495` and `:531`. One copy survives, in
+the shared builder.
+
+**The point-based entry points, for band code.** `placeStoreKnob` (`src/ui/StoreBound.hpp:334`)
+and raw `create{Input,Output,Param,Widget,Light}Centered` must stop being reachable from a
+band. This is the gate — see §7.
+
+**Nothing to delete in `docs/`.** An earlier plan,
+`docs/design/CC_PROMPT_SANDS_BAND_LIFT_AND_SHIFT.md`, exists only on the abandoned branch
+`feat/sands-macro-host-lane-display` and was never merged to the arc. If you see it, you are
+on the wrong branch. This file supersedes it.
+
+## 6. The jacks are one integer, not a remapping
+
+The human's worry was that folding moves jacks. Checked against `src/SandsMacroIds.hpp`:
+
+- `kMacroHostInBase = 0`, `kMacroHostOutBase = 0` — the Macro host band's ids **are** the
+  standalone's ids. Nothing moves.
+- `kSendsIn = 0`, `kSendsOut = 0` — no jacks, so nothing moves. A jackless band must not
+  consume an id, and that is asserted.
+- `kDistInBase = 39` — Distribution is the only one that shifts.
+
+`SandsMacroHostBand.hpp:67` already takes `(int inBase, int outBase)` and uses `inBase + li`
+(`:254`–`:273`). The standalone passes `0, 0`. That is the whole of the port difference, and
+it is already a field on `ControlSite`.
+
+## 7. The gate: what makes a second copy impossible
+
+Three things, all in step 0, before any panel moves.
+
+1. **Delete the point-based path from band reach.** A band that cannot call
+   `placeStoreKnob(point, …)` cannot place a control the audit can't see. This is stronger
+   than a lint, because it is a compile error rather than a check someone can forget to run.
+2. **Extend `test/audit_anchor_bind.py` to accept a band as a module.** A band's "panel" is
+   the same SVG; its binds are the builder's names. Once a band is in `MODULES`, a missing
+   control is a suite failure. Add each band to `UNMIGRATED` with a reason until its step
+   lands, which is the convention that file already uses.
+3. **One implementation per panel, enforced by the type.** The builder takes
+   `const ControlSite&` by reference and there is no default. A caller must supply one, so a
+   panel cannot be built "the other way" by accident.
+
+## 8. Order
+
+Step 0 is the gate (§7) plus `ControlSite`. No panel moves until the suite is green with the
+point-based path gone and the audit extended.
+
+Then, per panel: move the standalone's body into the shared builder, point the standalone at
+it with `siteFromPanel`, run the suite, **stop and let the human feel-test the standalone**.
+Then point the band at it with `siteFromBand` and let the human feel-test the band.
+
+Panel order: **Distribution, Macro, East, Sends.**
+
+Distribution first — not because it is lowest-risk but because it is the only panel where
+the two consumers differ in both dimensions at once: anchor vs transform, and `inBase` 0 vs
+39. Macro's band base is 0, so doing Macro first would leave the offset path untested
+against a real value.
+
+Stop after Distribution and report. Do not start Macro until the human has said the
+Distribution standalone and the Distribution band both feel right.
+
+## 9. Not in scope on this branch
+
+- **`EastTierSurface`.** A fold-hosted East still registers as nothing. The not-done note in
+  `src/dsp/MacroTierSurface.hpp` stays. A previous attempt at this retype was scoped by
+  grepping three variable names, broke five files on port families and three `lorGesture*`
+  members the grep missed, and was reverted. If you take it on, enumerate by compiling, not
+  by grepping.
+- **The container chrome collision.** `docs/design/CC_FIX_FOLD_CONTAINER_CHROME_COLLIDES_WITH_BAND_ART.md`
+  has three measured overlaps and four options. It is a layout call only the human makes.
+- **The Straits fold** (§4 of `GROUP_PANEL_INVENTORY.md`). Build it on this shape afterwards,
+  not by re-deriving it.
+- **Regenerating the Distribution and Sends panels** onto the shared ladder to drop both
+  `PANEL_LADDER_DRIFT_MM` pins to 0.
+
+## 10. Traps that already cost this project time
+
+- **A vertical constant used as a horizontal pitch.** `LANE_H` is 13mm of row pitch. It was
+  used as a column pitch in the well's right edge. It compiled and was wrong. Any new mm
+  arithmetic gets a test before it gets a draw call.
+- **A test that covers two of three things is how the third keeps its bug.** The Sends band
+  stayed on the old 27.0/12.6 ladder because its constants lived behind `#include <rack.hpp>`
+  where the ladder test could not reach them.
+- **Two sources for one question.** `bandPortCount` asked the band while `cabledPortCount`
+  asked the plan. The silent direction was "declared 0, planned 6, six cables". One question,
+  one source.
+- **A second name for one thing.** A `bandName()` was added beside the pure-virtual `title()`
+  that had no consumer. Give the existing name its consumer instead of adding a name.
+- **Mutate every new oracle check.** A `wHidden <= wFull` check was written and deleted
+  because it was implied arithmetically and never fired alone. An `xs.front()`/`xs.back()`
+  mutation in the divider dedup survived every case because every empty band sat right after
+  the first.
+
+## 11. Non-negotiables from CLAUDE.md that bear on this
+
+- Verify against code and tests, never a plausible narrative. If you fix behaviour, prove it
+  with a test that FAILS before and PASSES after. When in doubt, read the code.
+- You cannot verify Rack or behavioural things. Give yourself tested, mechanical tasks and
+  say "needs Rack feel-test" for anything you cannot run. The human feel-tests in Rack.
+- No backward compatibility for saved patches, and never shape a design around one.
+- Plain, direct writing. No "load-bearing", "delve", "crucial", "underscore", "navigate",
+  "landscape", "foster", "pivotal". No construction metaphors for abstract ideas. No
+  "it's not X — it's Y". Short sentences.
+
+Commits end with:
+```
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NwkuvtoLbVAZwRhFfNo5t5
+```
+
+## 12. Open decision for the human
+
+Distribution's standalone has been feel-tested and works. Migrating it buys nothing visible
+and can break it. What makes it worth doing is that the extended audit proves every control
+survived the move.
+
+If you would rather not touch a working standalone at all, the alternative is to point only
+the bands at the shared builder and leave the standalones as they are. That risks nothing
+today and leaves two copies, which is how today happened. §8 assumes both migrate.
