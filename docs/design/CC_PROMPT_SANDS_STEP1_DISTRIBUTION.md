@@ -19,6 +19,15 @@ RACK_DIR=/home/claude/rack-sdk/Rack-SDK CPATH=/home/claude/simde bash test/run_a
 ```
 `test/run_all.sh` contains non-UTF-8 bytes. Edit it with Python in **bytes mode** only.
 
+**Handing off: commit and push, then stop. Do not try to open the PR.** You have no `gh`
+here and the push credentials are not yours, so opening one costs a round trip and produces
+a script nobody runs. Push the branch and write your report; the PR is opened from the Claude
+session that gave you this prompt. Your report is what goes in the PR body, so put in it what
+a reviewer needs: what landed, which gate held and how you checked it, what surprised you,
+and anything you decided that the prompt did not settle. If the push itself fails on
+credentials, say so plainly in the report and leave the commit local — do not write a helper
+script for it.
+
 ---
 
 ## 1. Where things stand
