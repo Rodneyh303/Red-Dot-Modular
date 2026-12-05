@@ -273,6 +273,10 @@ for a in "$@"; do
 done
 
 pass=0; fail=0; failed_names=()
+# Every lint that failed, by name. A lint registers itself where it fails, so
+# adding one touches only its own block -- there is no shared condition to merge.
+fails=()
+note_fail() { case " ${fails[*]} " in *" $1 "*) ;; *) fails+=("$1");; esac; }
 
 # ── Parallel execution ────────────────────────────────────────────────────────
 # Each test (compile + run) is independent, so fan them out across cores. Set
@@ -396,13 +400,12 @@ echo "suites: $((pass+fail))  passed: $pass  failed: $fail  (test_MeloDicer excl
 # Every generated panel anchor must have a widget bind and vice-versa; catches the
 # "control is missing / panel and widget drifted" bug class as a suite failure.
 # Skipped by the name filter unless the filter matches "audit".
-audit_fail=0
 if [ -z "$filter" ] || [[ "audit" == *"$filter"* ]]; then
   echo "anchor/bind audit:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  anchor/bind audit SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/audit_anchor_bind.py"; then
-    audit_fail=1
+    note_fail "anchor/bind audit"
   fi
   echo "-----"
 fi
@@ -472,7 +475,7 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
       if [ -f "$workdir/smoke_$i.bad" ]; then
         printf "  \033[31m✗\033[0m  %s\n" "$(cat "$workdir/smoke_$i.bad")"
         grep -m 2 -E "error:" "$workdir/smoke_$i.err" | sed 's/^/       /'
-        smoke_fail=$((smoke_fail+1))
+        smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
       fi
     done
     if [ $smoke_fail -eq 0 ]; then
@@ -509,7 +512,7 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
         fi
       done
       if [ "$obj_bad" -ne 0 ]; then
-        smoke_fail=$((smoke_fail+1))
+        smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
       else
         # DEFINED: every symbol any object provides.  WANTED: every symbol any object needs.
         #
@@ -534,7 +537,7 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
         if [ -n "$missing" ]; then
           printf "  \033[31m✗\033[0m  declared but never DEFINED (this is what fails the CI link):\n"
           printf '%s\n' "$missing" | sed 's/^/       /'
-          smoke_fail=$((smoke_fail+1))
+          smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
         else
           printf "  \033[32m✓\033[0m  link-shape sweep: every symbol our %d TUs need is defined by one of them\n" "$obj_i"
         fi
@@ -561,11 +564,10 @@ fi
 # everywhere the suite runs — including the Windows runner, which is where the weak-symbol
 # bug it pins was the only one to show up.
 # Skipped by the name filter unless it matches "link".
-linkfilter_fail=0
 if [ -z "$filter" ] || [[ "link_shape_filter" == *"$filter"* ]]; then
   echo "link-shape filter:"
   if ! bash "$here/test_link_shape_filter.sh"; then
-    linkfilter_fail=1
+    note_fail "link-shape filter"
   fi
   echo "-----"
 fi
@@ -588,7 +590,6 @@ fi
 # Deliberately its own block, not folded into the smoke above: it has its own SDK
 # guard and its own skip, so neither one's wiring depends on the other's.
 # Skipped by the name filter unless it matches "port".
-portgate_fail=0
 if [ -z "$filter" ] || [[ "port_counts" == *"$filter"* ]]; then
   echo "declared-vs-bound ports:"
   if [ -z "$PYBIN" ]; then
@@ -600,7 +601,7 @@ if [ -z "$filter" ] || [[ "port_counts" == *"$filter"* ]]; then
     pg_src="$pg_dir/port_gate.cpp"
     if ! "$PYBIN" "$here/audit_anchor_bind.py" --emit-port-gate "$pg_src" >/dev/null; then
       printf "  \033[31m✗\033[0m  port gate: could not emit the TU\n"
-      portgate_fail=1
+      note_fail "declared-vs-bound ports"
     elif g++ -std=c++20 -march=nehalem -I"$here/../src" -I"$here/../dep/include" \
              -isystem "${RACK_DIR}/include" -isystem "${RACK_DIR}/dep/include" \
              -fsyntax-only "$pg_src" 2>"$pg_dir/err"; then
@@ -609,7 +610,7 @@ if [ -z "$filter" ] || [[ "port_counts" == *"$filter"* ]]; then
     else
       printf "  \033[31m✗\033[0m  declared port count != jacks bound:\n"
       grep -oE 'static assertion failed: [^\n]+' "$pg_dir/err" | sed 's/static assertion failed: /       /' | head -8
-      portgate_fail=1
+      note_fail "declared-vs-bound ports"
     fi
     rm -rf "$pg_dir"
   fi
@@ -619,134 +620,123 @@ fi
 # CA6 chokepoint: only SandsProbView composes a probability in the module layer, so a
 # strip and its OUT jack cannot report different numbers for one cell.
 # Skipped by the name filter unless it matches "prob".
-probview_fail=0
 if [ -z "$filter" ] || [[ "prob" == *"$filter"* ]]; then
   echo "prob-view chokepoint:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  prob-view chokepoint SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_prob_view_chokepoint.py"; then
-    probview_fail=1
+    note_fail "prob-view chokepoint"
   fi
   echo "-----"
 fi
 
-deparam_fail=0
 if [ -z "$filter" ] || [[ "deparam" == *"$filter"* ]]; then
   echo "de-param store law:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  de-param store law SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_deparam_store_law.py"; then
-    deparam_fail=1
+    note_fail "de-param store law"
   fi
   echo "-----"
 fi
 
-probmod_fail=0
 if [ -z "$filter" ] || [[ "probmod" == *"$filter"* ]]; then
   echo "probmod vocabulary:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  probmod vocabulary SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_probmod_vocabulary.py"; then
-    probmod_fail=1
+    note_fail "probmod vocabulary lint"
   fi
   echo "-----"
 fi
 
-storeaxis_fail=0
 if [ -z "$filter" ] || [[ "storeaxis" == *"$filter"* ]]; then
   echo "store-axis width:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  store-axis width SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_store_axis_width.py"; then
-    storeaxis_fail=1
+    note_fail "store-axis width lint"
   fi
   echo "-----"
 fi
 
-guard_fail=0
 if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "array-guard (P-E):"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  array-guard SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_array_guard.py"; then
-    guard_fail=1
+    note_fail "array-guard (P-E)"
   fi
   echo "-----"
 fi
 
-bandcontent_fail=0
 if [ -z "$filter" ] || [[ "bandcontent" == *"$filter"* ]]; then
   echo "band-content measure:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  band-content measure SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/test_band_content_measure.py"; then
-    bandcontent_fail=1
+    note_fail "band-content measure"
   fi
   echo "-----"
 fi
 
-edwidth_fail=0
 if [ -z "$filter" ] || [[ "edwidth" == *"$filter"* ]]; then
   echo "editor width authority:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  editor width authority SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_editor_width_authority.py"; then
-    edwidth_fail=1
+    note_fail "editor width authority"
   fi
   echo "-----"
 fi
 
-folddpi_fail=0
 if [ -z "$filter" ] || [[ "folddpi" == *"$filter"* ]]; then
   echo "fold dpi vs SDK:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  fold dpi vs SDK SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_fold_dpi.py"; then
-    folddpi_fail=1
+    note_fail "fold dpi vs SDK"
   fi
   echo "-----"
 fi
 
-monparam_fail=0
 if [ -z "$filter" ] || [[ "monparam" == *"$filter"* ]]; then
   echo "monsoon param export:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  monsoon param export SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_monsoon_param_export.py"; then
-    monparam_fail=1
+    note_fail "monsoon param export"
   fi
   echo "-----"
 fi
 
-tunepresets_fail=0
 if [ -z "$filter" ] || [[ "tunepresets" == *"$filter"* ]]; then
   echo "tuning presets:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  tuning presets SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/test_tuning_presets.py"; then
-    tunepresets_fail=1
+    note_fail "tuning presets"
   fi
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $monparam_fail -ne 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ] || [ $tunepresets_fail -ne 0 ]; then
+if [ -z "$filter" ] || [[ "runallgates" == *"$filter"* ]]; then
+  echo "run_all gate registration:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  run_all gate registration SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_run_all_gates.py"; then
+    note_fail "run_all gate registration"
+  fi
+  echo "-----"
+fi
+
+if [ $fail -gt 0 ] || [ ${#fails[@]} -gt 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
-  [ $monparam_fail -ne 0 ] && echo "FAILED: monsoon param export"
-  [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
-  [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
-  [ $probview_fail -ne 0 ] && echo "FAILED: prob-view chokepoint"
-  [ $smoke_fail -ne 0 ] && echo "FAILED: plugin-TU syntax smoke"
-  [ $linkfilter_fail -ne 0 ] && echo "FAILED: link-shape filter"
-  [ $portgate_fail -ne 0 ] && echo "FAILED: declared-vs-bound ports"
-  # These three were in the exit condition above with no line here, so a failing
-  # store-axis, probmod or de-param lint failed the suite WITHOUT NAMING ITSELF.
-  [ $storeaxis_fail -ne 0 ] && echo "FAILED: store-axis width lint"
-  [ $probmod_fail -ne 0 ] && echo "FAILED: probmod vocabulary lint"
-  [ $deparam_fail -ne 0 ] && echo "FAILED: de-param store law"
-  [ $bandcontent_fail -ne 0 ] && echo "FAILED: band-content measure"
-  [ $folddpi_fail -ne 0 ] && echo "FAILED: fold dpi vs SDK"
-  [ $tunepresets_fail -ne 0 ] && echo "FAILED: tuning presets"
-  [ $edwidth_fail -ne 0 ] && echo "FAILED: editor width authority"
+  for f in "${fails[@]}"; do echo "FAILED: $f"; done
+  # A lint used to be able to fail the suite without naming itself: it had a term
+  # in the exit condition and no line here. store-axis, probmod and de-param all
+  # did. The loop above makes that impossible -- a lint registers its own name at
+  # the point it fails, so there is no second place to forget.
   exit 1
 fi
 echo "all green"
