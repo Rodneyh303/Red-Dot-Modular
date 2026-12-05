@@ -1,0 +1,21 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 5,
+  "cents": [
+    0.0,
+    228.0,
+    484.0,
+    728.0,
+    960.0
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Slendro, observed Javanese (Helmholtz/Ellis)",
+  "notes": "The archive credits this one: Helmholtz/Ellis, 'On the Sensations of Tone', p.518 no.94. || Cents via the Scala scale archive (Manuel Op de Coul, Huygens-Fokker Foundation), from that archive's file slendro.scl. These are MEASUREMENTS OF ONE INSTRUMENT, not a theory of the laras: no two gamelans are tuned alike, and the spread between these files is the point, not noise. Degrees are given relative to the file's own 1/1."
+}

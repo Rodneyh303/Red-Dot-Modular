@@ -1,0 +1,29 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 9,
+  "cents": [
+    0.0,
+    133.3333,
+    266.6667,
+    400.0,
+    533.3333,
+    666.6667,
+    800.0,
+    933.3333,
+    1066.6667
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "9-EDO",
+  "notes": "9 equal divisions of the octave: every step 133.3333 cents. Computed, not measured -- degree i is exactly i*1200/9."
+}

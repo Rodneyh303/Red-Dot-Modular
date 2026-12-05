@@ -1,0 +1,41 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 15,
+  "cents": [
+    0.0,
+    80.0,
+    160.0,
+    240.0,
+    320.0,
+    400.0,
+    480.0,
+    560.0,
+    640.0,
+    720.0,
+    800.0,
+    880.0,
+    960.0,
+    1040.0,
+    1120.0
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "15-EDO (three interleaved 5-EDOs)",
+  "notes": "15 equal divisions of the octave: every step 80.0000 cents. Computed, not measured -- degree i is exactly i*1200/15."
+}

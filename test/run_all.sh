@@ -718,7 +718,18 @@ if [ -z "$filter" ] || [[ "monparam" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $fail -gt 0 ] || [ $monparam_fail -ne 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ]; then
+tunepresets_fail=0
+if [ -z "$filter" ] || [[ "tunepresets" == *"$filter"* ]]; then
+  echo "tuning presets:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  tuning presets SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/test_tuning_presets.py"; then
+    tunepresets_fail=1
+  fi
+  echo "-----"
+fi
+
+if [ $fail -gt 0 ] || [ $monparam_fail -ne 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ] || [ $tunepresets_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
   [ $monparam_fail -ne 0 ] && echo "FAILED: monsoon param export"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
@@ -734,6 +745,7 @@ if [ $fail -gt 0 ] || [ $monparam_fail -ne 0 ] || [ $audit_fail -ne 0 ] || [ $gu
   [ $deparam_fail -ne 0 ] && echo "FAILED: de-param store law"
   [ $bandcontent_fail -ne 0 ] && echo "FAILED: band-content measure"
   [ $folddpi_fail -ne 0 ] && echo "FAILED: fold dpi vs SDK"
+  [ $tunepresets_fail -ne 0 ] && echo "FAILED: tuning presets"
   [ $edwidth_fail -ne 0 ] && echo "FAILED: editor width authority"
   exit 1
 fi
