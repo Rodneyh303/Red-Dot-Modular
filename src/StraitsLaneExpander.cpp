@@ -10,6 +10,7 @@
 #include <tuple>
 #include <cmath>
 #include "Monsoon.hpp"
+#include "MonsoonStraitsExpander.hpp"   // StraitsIds: the BASE slots the sync writes
 #include "StraitsLaneExpander.hpp"
 #include "ui/ModuleLookup.hpp"   // THE module-lookup authority: lookupMonsoon — memoized, event-driven (CC_PROMPT_MODULE_LOOKUP_AUTHORITY_START)
 #include "ui/SvgPanelKit.hpp"
@@ -46,23 +47,28 @@ using namespace MonsoonIds;
 // ── Lane descriptors — read off existing Straits bank differences ────────────
 static const LaneDescriptor QMIX_DESCRIPTOR = {
     "StraitsLaneQMIX", "param_qmix_", "Q-MIX",
-    MonsoonIds::QMIX_LEVEL_PARAM, MonsoonIds::POLY_QMIX_PARAM_1, 2, "qmix"
+    StraitsIds::MONO_QMIX_PARAM, StraitsIds::POLY_QMIX_PARAM_1,
+    MonsoonIds::QMIX_LEVEL_PARAM, 2, "qmix"
 };
 static const LaneDescriptor REST_DESCRIPTOR = {
     "StraitsLaneREST", "param_rest_", "Rest",
-    MonsoonIds::REST_PARAM, MonsoonIds::POLY_REST_PARAM_1, 0, "rest"
+    StraitsIds::MONO_REST_PARAM, StraitsIds::POLY_REST_PARAM_1,
+    MonsoonIds::REST_PARAM, 0, "rest"
 };
 static const LaneDescriptor ACCENT_DESCRIPTOR = {
     "StraitsLaneACCENT", "param_accent_", "Accent",
-    MonsoonIds::ACCENT_KNOB, MonsoonIds::POLY_ACCENT_PARAM_1, 1, "accent"
+    StraitsIds::MONO_ACCENT_PARAM, StraitsIds::POLY_ACCENT_PARAM_1,
+    MonsoonIds::ACCENT_KNOB, 1, "accent"
 };
 static const LaneDescriptor VARIATION_DESCRIPTOR = {
     "StraitsLaneVARIATION", "param_variation_", "Variation",
-    MonsoonIds::VARIATION_PARAM, MonsoonIds::POLY_VARIATION_PARAM_1, 5, "variation"
+    StraitsIds::MONO_VARIATION_PARAM, StraitsIds::POLY_VARIATION_PARAM_1,
+    MonsoonIds::VARIATION_PARAM, 5, "variation"
 };
 static const LaneDescriptor LEGATO_DESCRIPTOR = {
     "StraitsLaneLEGATO", "param_legato_", "Legato",
-    MonsoonIds::LEGATO_PARAM, MonsoonIds::POLY_LEGATO_PARAM_1, 6, "legato"
+    StraitsIds::MONO_LEGATO_PARAM, StraitsIds::POLY_LEGATO_PARAM_1,
+    MonsoonIds::LEGATO_PARAM, 6, "legato"
 };
 
 struct StraitsLaneExpanderWidget : ModuleWidget,
@@ -210,7 +216,7 @@ struct StraitsLaneExpanderWidget : ModuleWidget,
                 k->lockWhen = [](){ return true; };
                 k->displayValueFn = [this]() -> float {
                     Monsoon* m = redDot::lookupMonsoon(module);
-                    return m ? m->params[desc->monoParamId].getValue() : NAN;
+                    return m ? m->params[desc->monsoonMonoParamId].getValue() : NAN;
                 };
                 queueArc(k, -1, desc->arcLane);
             }));

@@ -57,8 +57,15 @@ struct LaneDescriptor {
     // The BASE-side slots the base's step() sync WRITES (the engine reads the base
     // via cachedPolyVoiceExpander) — NOT the lane's own param ids (those are the
     // StraitsLaneIds locals now).
-    int monoParamId;            // e.g. MonsoonIds::QMIX_LEVEL_PARAM (a BASE slot)
-    int polyParamIdBase;        // e.g. MonsoonIds::POLY_QMIX_PARAM_1 (BASE slots)
+    //
+    // THESE WERE ONE FIELD, and it indexed TWO DIFFERENT MODULES' arrays: StraitsBase's
+    // sync wrote module->params[monoParamId] on the STRAITS BASE, while this expander's
+    // displayValueFn read m->params[monoParamId] on the PARENT MONSOON. That was only ever
+    // coherent because Straits borrowed Monsoon's param ids. Straits has its own contiguous
+    // space now, so the two readings are different numbers and each needs its own field.
+    int baseMonoParamId;        // StraitsIds::MONO_*_PARAM  — a slot on the STRAITS BASE
+    int basePolyParamIdBase;    // StraitsIds::POLY_*_PARAM_1 — slots on the STRAITS BASE
+    int monsoonMonoParamId;     // MonsoonIds::*             — the PARENT's own knob, read-only
     int arcLane;                // 0=REST, 1=ACCENT, 2=QMIX (mod-arc lane index)
     // Colour keys in the panel theme (matched to gen_straits_lane.py)
     const char* tintKey;        // e.g. "qmix"

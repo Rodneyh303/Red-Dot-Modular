@@ -1,0 +1,27 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 8,
+  "cents": [
+    0.0,
+    150.0,
+    300.0,
+    450.0,
+    600.0,
+    750.0,
+    900.0,
+    1050.0
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "8-EDO",
+  "notes": "8 equal divisions of the octave: every step 150.0000 cents. Computed, not measured -- degree i is exactly i*1200/8."
+}

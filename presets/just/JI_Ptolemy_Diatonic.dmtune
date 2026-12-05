@@ -1,0 +1,25 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 7,
+  "cents": [
+    0.0,
+    203.91,
+    386.3137,
+    498.045,
+    701.955,
+    884.3587,
+    1088.2687
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Ptolemy's intense diatonic (7 tones)",
+  "notes": "Ptolemy's intense diatonic syntonon, also Zarlino's scale: the just major scale, steps 9/8 10/9 16/15. Pure thirds and fifths on the tonic. Each degree is a ratio."
+}

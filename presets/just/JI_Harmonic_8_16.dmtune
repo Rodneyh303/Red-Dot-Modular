@@ -1,0 +1,27 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 8,
+  "cents": [
+    0.0,
+    203.91,
+    386.3137,
+    551.3179,
+    701.955,
+    840.5277,
+    968.8259,
+    1088.2687
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Harmonic series 8:16 (8 tones)",
+  "notes": "Harmonics 8 through 15 folded into one octave -- the overtones of a single fundamental, in order. The 11th and 13th sit between the piano's keys. Computed as i/8 for i = 8..15."
+}

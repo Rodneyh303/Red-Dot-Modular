@@ -1,0 +1,21 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 5,
+  "cents": [
+    0.0,
+    227.965,
+    449.275,
+    697.675,
+    952.259
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Slendro, gamelan kodok ngorek (Java)",
+  "notes": "This gamelan's measured octave is 1196.79 cents, not 1200. The period is dropped on import, so the octave here is a true 1200 and the five degrees keep their measured spacing. || Cents via the Scala scale archive (Manuel Op de Coul, Huygens-Fokker Foundation), from that archive's file slendro3.scl. These are MEASUREMENTS OF ONE INSTRUMENT, not a theory of the laras: no two gamelans are tuned alike, and the spread between these files is the point, not noise. Degrees are given relative to the file's own 1/1."
+}

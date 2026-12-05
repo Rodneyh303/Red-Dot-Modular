@@ -1,0 +1,35 @@
+{
+  "format": "dotmodular.tuning",
+  "version": 2,
+  "n": 12,
+  "cents": [
+    0.0,
+    119.4428,
+    203.91,
+    266.8709,
+    386.3137,
+    498.045,
+    590.2237,
+    701.955,
+    821.3978,
+    884.3587,
+    968.8259,
+    1088.2687
+  ],
+  "enabled": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "name": "Fokker 7-limit (12 tones)",
+  "notes": "Adriaan Fokker's 7-limit 12-tone just scale: the Duodene's 5-limit frame with septimal degrees (7/6, 7/4, 15/14, 45/28) in place of four of its notes. The 7/4 is the barbershop seventh. Each degree is a ratio."
+}

@@ -731,10 +731,10 @@ struct StraitsBaseWidget : ModuleWidget,
                 // lane's LOCAL ids, WRITE the base's MonsoonIds slots — the engine's
                 // read target is the base (unchanged), so the values arrive
                 // bit-identically; only the lane-side addressing moved.
-                module->params[lane->desc->monoParamId].setValue(
+                module->params[lane->desc->baseMonoParamId].setValue(
                     right->params[StraitsLaneIds::MONO_MIRROR_PARAM].getValue());
-                for (int i = 0; i < 15; i++) {
-                    module->params[lane->desc->polyParamIdBase + i].setValue(
+                for (int i = 0; i < StraitsIds::POLY_VOICES; i++) {
+                    module->params[lane->desc->basePolyParamIdBase + i].setValue(
                         right->params[StraitsLaneIds::POLY_PARAM_1 + i].getValue());
                 }
                 right = right->rightExpander.module;

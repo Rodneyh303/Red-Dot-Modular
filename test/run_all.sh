@@ -726,6 +726,17 @@ if [ -z "$filter" ] || [[ "portcfg" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+monparam_fail=0
+if [ -z "$filter" ] || [[ "monparam" == *"$filter"* ]]; then
+  echo "monsoon param export:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  monsoon param export SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_monsoon_param_export.py"; then
+    monparam_fail=1
+  fi
+  echo "-----"
+fi
+
 feedlint_fail=0
 if [ -z "$filter" ] || [[ "feedlint" == *"$filter"* ]]; then
   echo "band editor feed:"
@@ -733,6 +744,17 @@ if [ -z "$filter" ] || [[ "feedlint" == *"$filter"* ]]; then
     printf "  \033[33m?\033[0m  band editor feed SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_band_editor_feed.py"; then
     feedlint_fail=1
+  fi
+  echo "-----"
+fi
+
+tunepresets_fail=0
+if [ -z "$filter" ] || [[ "tunepresets" == *"$filter"* ]]; then
+  echo "tuning presets:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  tuning presets SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/test_tuning_presets.py"; then
+    tunepresets_fail=1
   fi
   echo "-----"
 fi
@@ -770,8 +792,9 @@ if [ -z "$filter" ] || [[ "sendsgeom" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ $lockstep_fail -ne 0 ] || [ $feedlint_fail -ne 0 ] || [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ] || [ $portcfg_fail -ne 0 ] || [ $sendsgeom_fail -ne 0 ] || [ $distgeom_fail -ne 0 ]; then
+if [ $lockstep_fail -ne 0 ] || [ $monparam_fail -ne 0 ] || [ $tunepresets_fail -ne 0 ] || [ $feedlint_fail -ne 0 ] || [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ] || [ $portcfg_fail -ne 0 ] || [ $sendsgeom_fail -ne 0 ] || [ $distgeom_fail -ne 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
+  [ $monparam_fail -ne 0 ] && echo "FAILED: monsoon param export"
   [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
   [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
   [ $probview_fail -ne 0 ] && echo "FAILED: prob-view chokepoint"
@@ -790,6 +813,7 @@ if [ $lockstep_fail -ne 0 ] || [ $feedlint_fail -ne 0 ] || [ $fail -gt 0 ] || [ 
   [ $feedlint_fail -ne 0 ] && echo "FAILED: band editor feed"
   [ $lockstep_fail -ne 0 ] && echo "FAILED: chain model lockstep"
   [ $distgeom_fail -ne 0 ] && echo "FAILED: dist band geometry"
+  [ $tunepresets_fail -ne 0 ] && echo "FAILED: tuning presets"
   [ $edwidth_fail -ne 0 ] && echo "FAILED: editor width authority"
   exit 1
 fi
