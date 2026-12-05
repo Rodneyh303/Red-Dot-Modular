@@ -216,6 +216,43 @@ The human's worry was that folding moves jacks. Checked against `src/SandsMacroI
 (`:254`–`:273`). The standalone passes `0, 0`. That is the whole of the port difference, and
 it is already a field on `ControlSite`.
 
+## The phase-distortion pair — the same problem, and the intent is on record
+
+Rodney 2026-12-05: *"The two were meant to be thin wrappers over the same thing so we need to
+maintain that."* They are not thin wrappers today. `PhaseDistortion` (the standalone signal
+processor, `config(0, 8, 8, 0)`) and `SandsPhaseDistSubpanel` (the authoring surface,
+`config(0, 0, 0, 0)`) duplicate the same 8-set grid at **five** layers:
+
+1. **The generator.** Two scripts: `panel_src/gen_sands_phase_distortion.py` and
+   `panel_src/gen_sands_phase_dist.py`.
+2. **The anchor names.** `param_pd_<set>_<p>` / `param_pdfocus_<set>` against
+   `param_pds_<set>_<p>` / `param_pdsfocus_<set>`. The prefix is the whole difference.
+3. **The id header.** `PARAM_CAPTIONS` appears in `PhaseDistortion.hpp:54` and
+   `SandsPhaseDistSubpanel.hpp:54`.
+4. **The widget.** `PdFocusButton` (`PhaseDistortion.cpp:63`) and `PdsFocusButton`
+   (`SandsPhaseDistSubpanel.cpp:63`) differ in three lines: the class name, `int ch` vs
+   `int set`, and `*selected = ch` vs `*selected = set`.
+5. **The bind body.** The same 8-case switch over `PhaseDistSet`, the same `WarpCurveEditor` at
+   the same `EDITOR_X0/Y0/W/H`, the same `mm2px(Vec(5.4f, 5.4f))`, and the same duplicated
+   comment about the audit's bind matcher.
+
+The matching line numbers in 3 and 4 are what they look like: one file was copied from the
+other. Nothing in the divergence is semantic — `ch` and `set` are the same index into
+`PhaseDistStore::sets_`, and both already read one shared store and one shared
+`PhaseDistCore`. What is duplicated is the front, not the maths.
+
+**The fix is this branch's shape applied to a second pair.** One builder over `PhaseDistStore`,
+two `ControlSite`s: the standalone's adds the 16 jacks, the subpanel's adds
+`light_pd_connect`. Along the way: one anchor prefix (`pd_`, dropping `pds_`), one
+`PARAM_CAPTIONS`, one focus-button class with one index name, and **one generator emitting both
+panels** with the jack column or the connect light as its only variant. Two generators is how
+the anchors drifted; one makes a divergence impossible rather than detectable.
+
+Keep both modules. Each does something the other cannot: the standalone distorts phase from any
+source through cables, the subpanel authors with no cable at all and is read in-process by
+Monsoon (`Monsoon.cpp:1885`), which is why it exists. Collapsing the front is what makes
+keeping both nearly free.
+
 ## 7. The gate: what makes a second copy impossible
 
 Three things, all in step 0, before any panel moves.
@@ -230,6 +267,17 @@ Three things, all in step 0, before any panel moves.
 3. **One implementation per panel, enforced by the type.** The builder takes
    `const ControlSite&` by reference and there is no default. A caller must supply one, so a
    panel cannot be built "the other way" by accident.
+4. **Parity between declared wrapper pairs.** Two fronts over one store must carry the same
+   controls, and the audit as it stands cannot say so: `MODULES` checks each module against its
+   own panel, so a control missing from BOTH a front and its SVG passes. Add a `PAIRS` concept —
+   two module keys plus an explicit allowed-difference list — and assert the control families
+   match outside that list. Declare: `phase_distortion` ↔ `sands_phase_dist` (difference: 16
+   jacks vs `light_pd_connect`). The Sands bands need no `PAIRS` entry once they read their
+   standalone's SVG, because sharing one panel gives parity by construction; add one for any
+   pair that keeps two SVGs.
+
+   Where a pair can share **one generator**, do that instead and skip the lint for it. A check
+   finds a divergence; one generator prevents it.
 
 ## 8. Order
 
@@ -249,6 +297,11 @@ against a real value.
 
 Stop after Distribution and report. Do not start Macro until the human has said the
 Distribution standalone and the Distribution band both feel right.
+
+**Step 5, after the four panels: the phase pair** (its own section above). It has no band and no
+fold group work — it is two standalone fronts over one store, collapsed onto the same
+`ControlSite` unit. Listed last because it is independent of the fold container: if the branch
+is getting long, it can move to its own PR against master without blocking anything here.
 
 ## 9. Not in scope on this branch
 
