@@ -23,6 +23,12 @@ not fold INTO a Monsoon.)
 - **Cantonment** — likely same (multiple Monsoons); island.
 - **Lantern** — a VIEW aimed at different Monsoon / Intertropical; island.
 - **Keppel, Woodlands, the independent Phaser** — utilities, more independent; islands.
+  The Phaser is **PhaseDistortion** (there is no other phase module; `plugin.json` has exactly
+  two, this and the subpanel). It is a signal processor: `config(0, 8, 8, 0)`, 8 phase in, 8
+  phase out, `process()` distorting through `PhaseDistChannel`. Works with any source, so it is
+  not a Monsoon fold candidate. The §1 subpanel is the other half of the pair — same 8 sets, no
+  jacks, read in-process by Monsoon. Named here because "the independent Phaser" did not say
+  which module it meant.
 - **Monsoon** — the HOST, not an expander (it anchors a fold group, it is not folded into one).
 
 ### Fold groups (1:1 host association) — detailed below
