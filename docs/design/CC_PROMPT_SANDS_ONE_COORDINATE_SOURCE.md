@@ -433,12 +433,55 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01NwkuvtoLbVAZwRhFfNo5t5
 ```
 
-## 12. Open decision for the human
+## 12. Decided, 2026-12-05
 
-Distribution's standalone has been feel-tested and works. Migrating it buys nothing visible
-and can break it. What makes it worth doing is that the extended audit proves every control
-survived the move.
+**The standalones migrate too, not only the bands.** Rodney: *"Assuming we migrate standalone
+too."* Pointing only the bands at the shared unit would risk nothing today and leave two
+copies, which is how this happened.
 
-If you would rather not touch a working standalone at all, the alternative is to point only
-the bands at the shared builder and leave the standalones as they are. That risks nothing
-today and leaves two copies, which is how today happened. §8 assumes both migrate.
+**And every such migration is gated on proving no impact** — see the RULE section near the top.
+That is what makes migrating a working, feel-tested standalone acceptable: not care, a golden.
+
+Nothing in this prompt is waiting on a decision. Start at step 0.
+
+## 13. How to start — step 0, and nothing past it
+
+```
+git checkout feat/sands-lift-and-shift
+git checkout -b feat/sands-controlsite
+```
+
+Cut from this branch, not from the arc: the arc does not carry this prompt yet (PR #456 is
+open). Read `CLAUDE.md`, then `docs/design/CHAT_HANDOFF.md`, then this file end to end before
+writing anything.
+
+Step 0 is five things and no panel changes:
+
+1. **`src/ui/ControlSite.hpp`** — the one struct and the two factories (§2). `siteFromBand`
+   needs the name → column-group map and the group-x transform (§3); take the group tables from
+   the existing geometry headers and leave those headers alone for now.
+2. **The no-impact recorder** — a new output mode on `test/audit_anchor_bind.py` emitting the
+   per-control inventory described in the RULE section. Model it on `emit_port_gate()`; reuse
+   `read_binds()`, do not write a second parser.
+3. **Record and commit the goldens** for the modules the later steps touch, taken from this
+   branch's untouched source: `sands_distribution`, `sands_macro`, `sands_east`,
+   `sands_macro_send`, `phase_distortion`, `sands_phase_dist`. These describe the panels as they
+   ship. They are the gate for every step after this one.
+4. **The `PAIRS` parity concept** in the audit (§7 item 4), with the one entry
+   `phase_distortion` ↔ `sands_phase_dist` and its allowed-difference list.
+5. **Take the point-based path out of band reach** (§7 item 1) so a band cannot place a control
+   by raw mm. Expect this to break the four band files; that is the point. Leave them broken
+   behind `#if 0` or delete their bodies — their replacement is step 1 onward and they are
+   unreleased, so nothing shipping regresses.
+
+Then: `RACK_DIR=/home/claude/rack-sdk/Rack-SDK CPATH=/home/claude/simde bash test/run_all.sh`
+green, open a PR into `feat/fold-panel-arc`, and **stop**.
+
+Do not start Distribution. Do not touch any standalone's placement. Do not add a class per
+panel. Do not migrate the phase-distortion modules yet — that is step 5. Report what step 0
+cost and what surprised you, and wait.
+
+Two things to flag rather than solve, if you hit them: whether a band's `locate` can resolve
+names from the panel SVG without the band owning an SVG handle of its own, and whether the
+recorder can extract the store field from every accessor or only most of them. Both change the
+shape of later steps and both are cheaper to settle before step 1 than during it.
