@@ -615,10 +615,303 @@ def emit_port_gate(dest):
     return len([k for k in PORT_DECLS if k in MODULES])
 
 
+# ── The no-impact wiring recorder (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE §RULE) ─
+# audit() proves the panel's anchors and the widget's binds agree. It says nothing
+# about WHAT each control is or what data it touches — so a refactor that keeps the
+# anchor set but repoints a knob's accessor, or swaps its widget type, passes the
+# audit unchanged. That is exactly the no-impact gate this records: one line per
+# bound control, so a before/after diff shows a wiring change the audit cannot.
+#
+# Per control, the line carries (§RULE "what the golden records"):
+#   anchor-name  kind  widget-type  id-expr  | store-fields
+# where
+#   anchor-name  the first string token (a literal, or the prefix of a "x_"+i /
+#                "x_%d" family — the SAME normalisation read_binds uses, so one
+#                family is ONE line, not one per index).
+#   kind         the bind method (bindParam/bindInput/.../bindStoreKnob/...).
+#   widget-type  the template argument text, { } if none (StoreKnob's <M, Tag>).
+#   id-expr      for a PORT/param bind, the id argument's source text, normalised
+#                (whitespace collapsed); "-" where there is no id (StoreKnob,
+#                Widget). This is what moves when a jack is repointed.
+#   store-fields the SORTED SET of get*/set* accessor names reachable in the call's
+#                argument text (m.getWarpTilt, m.setGlobalWarpW, ...), joined by
+#                ",". §RULE: record the FIELD, not the whole lambda — the field is
+#                the behaviour, the variable name around it is not, which is what
+#                lets the phase pair's ch->set rename pass. A switch-based bind that
+#                touches eight fields lists all eight (honest: the bind does).
+#                "-" when the accessor cannot be pinned (a port bind has no store
+#                field; a widget config that writes through no get*/set*).
+#
+# NOT full coverage, stated so nobody claims it (the §13 flag to settle before
+# step 1): the store field is extracted where a get*/set* call appears in the
+# argument text. A bind whose accessor goes through a free function or a member
+# that is not get*/set* records "-" for the field — the line still pins anchor +
+# kind + widget + id, which is most of a no-impact change's surface. Across the
+# six step-0 modules every store-backed knob uses get*/set*, so the field column
+# is populated for all of them; the recorder prints a one-line coverage summary.
+
+# The store field a bind's accessor touches, two shapes:
+#   1. a get*/set* call on a Monsoon-like ref — m.getWarpTilt( , mm.setWarpW( .
+#      The Sands host/send panels and Distribution go through these.
+#   2. a DIRECT member read of a store aggregate indexed by a set/lane — the phase
+#      pair reads o.phaseDistStore.sets_[set].tilt / .atomLevel / .w / .gapLoc,
+#      no getter. Capture the trailing ".<field>" after a "]" (the subscript),
+#      recorded as "sets_.<field>" so it is comparable and names the field, which
+#      is the point: a .tilt -> .atomLevel repoint moves the line.
+# Both are get*/set*-equivalent for the no-impact gate: they name the datum, and
+# the variable/index spelling around them does not appear.
+_STORE_FIELD_RE   = re.compile(r'\b(get[A-Z][A-Za-z0-9]*|set[A-Z][A-Za-z0-9]*)\s*\(')
+_STORE_MEMBER_RE  = re.compile(r'\]\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\b')
+# A template-argument blob after a bind method, one level of nesting allowed.
+_TEMPLATE_RE = re.compile(r'^<([^<>]*(?:<[^<>]*>[^<>]*)*)>')
+_WS_RE = re.compile(r'\s+')
+
+
+def _norm_name(name, plus):
+    """The anchor name as the audit counts it: a "x_"+i or "x_%d" family -> prefix."""
+    if "%" in name and name.index("%") > 0:
+        return name[:name.index("%")]
+    return name   # a literal, or a concat prefix (the caller knows from `plus`)
+
+
+def _first_arg_after_name(args):
+    """The source text of the SECOND top-level argument (the first after the name),
+    for a port/param bind that is name, id, ... — whitespace-collapsed. The name
+    itself may be a concat ("x_" + a + b), so skip past it by finding the first
+    top-level comma AFTER the opening name string."""
+    # find the end of the leading string-started expression: scan to the first
+    # top-level comma.
+    depth = 0
+    start = None
+    for i, c in enumerate(args):
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == ',' and depth == 0:
+            start = i + 1
+            break
+    if start is None:
+        return "-"
+    # the id arg runs to the next top-level comma (or the end).
+    depth = 0
+    end = len(args)
+    for i in range(start, len(args)):
+        c = args[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == ',' and depth == 0:
+            end = i
+            break
+    expr = args[start:end].strip()
+    expr = _WS_RE.sub(" ", expr)
+    return expr if expr else "-"
+
+
+# Which binds carry an id argument (port/param) vs none (widget/store/light-widget).
+_ID_BEARING = {"bindParam", "bindInput", "bindOutput", "bindLight", "bindLightParam",
+               "bindInputs", "bindOutputs", "bindParams", "bindLights",
+               "bindInputsN", "bindOutputsN", "bindParamsN"}
+
+
+# Strip // line comments and /* */ block comments, keeping newlines so line-based
+# reasoning elsewhere is unaffected. read_binds tolerates a bind-name in a comment
+# (a spurious prefix still resolves to real anchors), but the wiring recorder
+# cannot: a "// ... bindStoreKnob (the de-param law)" comment matched as a call
+# site and captured "the de-param law" as the args. Comments are not code.
+_LINE_COMMENT_RE  = re.compile(r'//[^\n]*')
+_BLOCK_COMMENT_RE = re.compile(r'/\*.*?\*/', re.DOTALL)
+
+
+def _strip_comments(text):
+    text = _BLOCK_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    text = _LINE_COMMENT_RE.sub("", text)
+    return text
+
+
+def read_wiring(widget_paths):
+    """Return a sorted list of wiring lines (one per bound control family)."""
+    rows = {}   # anchor-name -> (kind, widget, id_expr, store_fields)
+    field_hits = 0
+    field_misses = 0
+    for wp in widget_paths:
+        with open(p(wp), encoding="utf-8") as f:
+            text = _strip_comments(f.read())
+        for m in _BIND_SITE_RE.finditer(text):
+            method = m.group(1)
+            # the template args sit between the method and the '(' — re-read them
+            # from the matched span (the regex consumed them up to the paren).
+            span = text[m.start():m.end()]
+            tm = _TEMPLATE_RE.search(span[len(method):].lstrip())
+            widget = _WS_RE.sub(" ", tm.group(1)).strip() if tm else "{}"
+            args = _args_after(text, m.end() - 1)
+            fm = _FIRST_STR_RE.search(args)
+            if not fm:
+                continue
+            name, plus = fm.group(1), fm.group(2)
+            family_is_prefix = method in _PREFIX_FAMILIES
+            if "%" in name and name.index("%") > 0:
+                anchor = name[:name.index("%")]
+            elif plus == "+" or family_is_prefix:
+                anchor = name
+            else:
+                anchor = name
+            id_expr = _first_arg_after_name(args) if method in _ID_BEARING else "-"
+            fields = set(_STORE_FIELD_RE.findall(args))
+            # the direct ".field" after a "]" subscript (the phase pair's
+            # sets_[set].tilt shape) — prefixed so it reads as a field, not a
+            # method, and does not collide with a same-named getter.
+            fields |= {"." + f for f in _STORE_MEMBER_RE.findall(args)}
+            fields = sorted(fields)
+            if fields:
+                field_hits += 1
+            else:
+                field_misses += 1
+            store = ",".join(fields) if fields else "-"
+            rows[anchor] = (method, widget, id_expr, store)
+    lines = []
+    for anchor in sorted(rows):
+        method, widget, id_expr, store = rows[anchor]
+        lines.append(f"{anchor}\t{method}\t{widget}\t{id_expr}\t{store}")
+    return lines, field_hits, field_misses
+
+
+def wiring_golden_path(name):
+    return p("test", "goldens", f"wiring_{name}.txt")
+
+
+def emit_wiring(name):
+    """Write (record) the wiring golden for one module. Returns the line count."""
+    cfg = MODULES[name]
+    lines, hits, misses = read_wiring(cfg["widget"])
+    dest = wiring_golden_path(name)
+    header = [
+        f"# wiring golden for {name} — GENERATED by audit_anchor_bind.py --emit-wiring.",
+        "# One line per bound control: anchor  kind  widget-type  id-expr  store-fields.",
+        "# The no-impact gate (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE): a refactor must",
+        "# leave this UNCHANGED, or its commit names every line that moved and why.",
+        f"# store-field coverage at record time: {hits} bound family lines with a field, "
+        f"{misses} without.",
+    ]
+    with open(dest, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(header + lines) + "\n")
+    return len(lines), hits, misses
+
+
+def check_wiring(name):
+    """Compare the live wiring against the committed golden. Returns an error list."""
+    gp = wiring_golden_path(name)
+    if not os.path.isfile(gp):
+        return [f"{name}: no wiring golden at {os.path.relpath(gp, ROOT)} — record it "
+                f"with: python3 test/audit_anchor_bind.py --emit-wiring {name}"]
+    cfg = MODULES[name]
+    live, _, _ = read_wiring(cfg["widget"])
+    with open(gp, encoding="utf-8") as f:
+        golden = [ln.rstrip("\n") for ln in f if not ln.startswith("#")]
+    golden = [ln for ln in golden if ln]
+    if live == golden:
+        return []
+    errs = [f"{name}: WIRING CHANGED vs the committed golden (no-impact gate)."]
+    gset, lset = set(golden), set(live)
+    for ln in sorted(gset - lset):
+        errs.append(f"  - gone:    {ln}")
+    for ln in sorted(lset - gset):
+        errs.append(f"  + new:     {ln}")
+    errs.append(f"  If this change is intended, re-record ({name}) in its own commit "
+                f"naming every moved line.")
+    return errs
+
+
+# ── PAIRS: two fronts over one store must carry the same controls (§7 item 4) ──
+# MODULES checks each module against its OWN panel, so a control missing from BOTH
+# a front and its SVG passes. A declared wrapper pair (two modules over one store)
+# must carry the same control FAMILIES outside an explicit allowed-difference list.
+# The Sands bands need no entry once they read their standalone's SVG (one panel =
+# parity by construction); a pair that keeps two SVGs gets one here.
+PAIRS = {
+    # The phase-distortion pair (the prompt's §"phase-distortion pair"): the
+    # standalone signal processor and the authoring subpanel are two fronts over
+    # one PhaseDistStore. Their control families must match except: the standalone
+    # adds 16 jacks (8 phase-in + 8 phase-out), the subpanel adds light_pd_connect.
+    # Anchor prefixes compared family-wise (the index tail dropped).
+    "phase_distortion <-> sands_phase_dist": {
+        "a": "phase_distortion",
+        "b": "sands_phase_dist",
+        # families allowed on A but not B, and vice-versa (prefix form).
+        "a_only": ["input_pdin_", "output_pdout_"],
+        "b_only": ["light_pd_connect"],
+        # the param axis differs only in prefix (param_pd_ vs param_pds_, focus
+        # likewise) — mapped so the comparison is over the shared store axis.
+        "prefix_map": {"param_pd_": "param_pds_", "param_pdfocus_": "param_pdsfocus_"},
+    },
+}
+
+
+def _anchor_families(anchors):
+    """Collapse an anchor set to its family prefixes (strip a trailing _<digits>
+    run, repeatedly: param_pd_3_7 -> param_pd_). A name with no digit tail is its
+    own family."""
+    fams = set()
+    for a in anchors:
+        f = re.sub(r'(_\d+)+$', '_', a)
+        fams.add(f if f.endswith("_") else a)
+    return fams
+
+
+def check_pairs():
+    errs = []
+    for label, spec in PAIRS.items():
+        ca, cb = MODULES[spec["a"]], MODULES[spec["b"]]
+        fa = _anchor_families(read_anchors(p(ca["panel"])))
+        fb = _anchor_families(read_anchors(p(cb["panel"])))
+        # apply A->B prefix map so the shared store axis lines up.
+        pm = spec.get("prefix_map", {})
+        fa_mapped = {pm.get(f, f) for f in fa}
+        a_only = set(spec.get("a_only", []))
+        b_only = set(spec.get("b_only", []))
+        # families on A (mapped) but not B, minus the allowed A-only set.
+        extra_a = {f for f in (fa_mapped - fb) if f not in a_only}
+        extra_b = {f for f in (fb - fa_mapped) if f not in b_only}
+        for f in sorted(extra_a):
+            errs.append(f"PAIR {label}: {spec['a']} has family \"{f}\" that {spec['b']} "
+                        f"lacks and it is not in the allowed-difference list")
+        for f in sorted(extra_b):
+            errs.append(f"PAIR {label}: {spec['b']} has family \"{f}\" that {spec['a']} "
+                        f"lacks and it is not in the allowed-difference list")
+    return errs
+
+
 def main(argv):
     if len(argv) > 2 and argv[1] == "--emit-port-gate":
         n = emit_port_gate(argv[2])
         print("port gate: %d module(s) written to %s" % (n, argv[2]))
+        return 0
+    if len(argv) > 2 and argv[1] == "--emit-wiring":
+        total_misses = 0
+        for name in argv[2:]:
+            if name not in MODULES:
+                print(f"--emit-wiring: unknown module {name}")
+                return 1
+            n, hits, misses = emit_wiring(name)
+            total_misses += misses
+            print("wiring golden: %s — %d control line(s), store-field on %d, absent on %d"
+                  % (name, n, hits, misses))
+        return 0
+    if len(argv) > 1 and argv[1] == "--check-wiring":
+        names = argv[2:] if len(argv) > 2 else sorted(
+            n for n in MODULES if os.path.isfile(wiring_golden_path(n)))
+        errs = []
+        for name in names:
+            errs += check_wiring(name)
+        errs += check_pairs()
+        for e in errs:
+            print(e)
+        if errs:
+            print(f"wiring/pairs: {len(errs)} problem(s)")
+            return 1
+        print(f"wiring/pairs: {len(names)} golden(s) unchanged, {len(PAIRS)} pair(s) consistent")
         return 0
     flt = argv[1] if len(argv) > 1 else ""
     all_errs = []

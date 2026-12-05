@@ -78,14 +78,13 @@ def main() -> int:
     # The reverse is NOT an error in general: the scan recognises cache-slot models (Straits,
     # East visual, ...) that are not hop-through. But a model the scan lists as hop-through
     # MUST be in isSuiteChainModel. The hop-through branch is the one whose body has no cache
-    # assignment, which is hard to attribute per-model by regex -- so instead we pin the two
-    # FOLD models explicitly, since they are the ones this class keeps catching.
-    for m in ("modelSandsFold", "modelSandsEastFold"):
-        if m not in scan:
-            fails.append(f"{m} is not named in the expander scan -- it would be a foreign boundary")
-        if m not in suite:
-            fails.append(f"{m} is not in isSuiteChainModel -- the widget side would not treat "
-                         f"it as part of the suite")
+    # assignment, which is hard to attribute per-model by regex -- so the class is pinned by the
+    # suite-subset-of-scan check above, which fires if either set drops a model the other keeps.
+    #
+    # The two FOLD models (modelSandsFold, modelSandsEastFold) were pinned here explicitly until
+    # CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0 deleted them (they are rebuilt on ControlSite
+    # in steps 1-4, same slugs). When they return they must rejoin BOTH sets; re-add the explicit
+    # pin here at that point, since the fold models are the ones this bug class keeps catching.
 
     if fails:
         print(f"FAIL: {len(fails)} problem(s) with the chain-model sets")
@@ -94,7 +93,7 @@ def main() -> int:
         return 1
 
     print(f"PASS: isSuiteChainModel's {len(suite)} model(s) are all recognised by the expander "
-          f"scan ({len(scan)} named there); both fold models are in both sets")
+          f"scan ({len(scan)} named there)")
     return 0
 
 

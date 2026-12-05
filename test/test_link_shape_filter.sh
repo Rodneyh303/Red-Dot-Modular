@@ -31,7 +31,7 @@ cat <<'EOF'
                  U redDot::fold::ContainerWidget::neverDefined()
                  U vtable for Impl
                  U typeinfo for Impl
-                 U vtable for redDot::fold::SandsSendsBand
+                 U vtable for redDot::fold::FoldViewportWidget
                  U rack::engine::Module::onReset()
                  U vtable for rack::app::ModuleWidget
                  U typeinfo for rack::widget::Widget
@@ -63,7 +63,7 @@ want="$(printf '%s\n' \
     'UIManager::noBody()' \
     'plainMissing(int)' \
     'redDot::fold::ContainerWidget::neverDefined()' \
-    'redDot::fold::SandsSendsBand' | sort -u)"
+    'redDot::fold::FoldViewportWidget' | sort -u)"
 check "full result" "$want" "$got"
 
 # ---- and each rule on its own, so a failure says WHICH rule broke --------
