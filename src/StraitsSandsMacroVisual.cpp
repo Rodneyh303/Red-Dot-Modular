@@ -1097,26 +1097,12 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
     // now draw on the SandsMacroSendSubpanel. The CRV header stays here.)
     void draw(const DrawArgs& args) override {
         ModuleWidget::draw(args);
-        NVGcontext* vg = args.vg;
-
         // (P1/G1 no-hide: the old V1 atten-masking rectangle was removed — Macro's left
         // attenuverters are always visible, including on the V1 tab.)
-
-        bool isLight = false;
-        if (auto* mon = getMonsoon()) isLight = mon->lightTheme;
-
-        auto font = APP->window->loadFont(rack::asset::system("res/fonts/DejaVuSans-Bold.ttf"));
-        if (!font) font = APP->window->uiFont;
-        if (!font) return;
-        nvgFontFaceId(vg, font->handle);
-
-        NVGcolor head = isLight ? nvgRGB(40,44,52) : nvgRGB(210,214,222);
-
-        auto anchorMM = [&](const std::string& name, bool& ok) -> Vec {
-            if (NSVGshape* s = findNamed(name)) { ok = true; return centerOf(s); }   // px
-            ok = false; return Vec(0, 0);
-        };
-
+        // (the mix-in SEND grid labels + the CRV header MOVED with the send strip onto the
+        // SandsMacroSendSubpanel, so this override now draws nothing of its own beyond the
+        // base. The theme colour + anchor-lookup scaffolding it used were removed with the
+        // last label; the kit-bound controls carry the rest.)
     }
 };
 
