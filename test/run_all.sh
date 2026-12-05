@@ -609,7 +609,7 @@ if [ -z "$filter" ] || [[ "port_counts" == *"$filter"* ]]; then
     if ! "$PYBIN" "$here/audit_anchor_bind.py" --emit-port-gate "$pg_src" >/dev/null; then
       printf "  \033[31m✗\033[0m  port gate: could not emit the TU\n"
       note_fail "declared-vs-bound ports"
-    elif g++ -std=c++20 -march=nehalem -I"$here/../src" -I"$here/../dep/include" \
+    elif g++ -std=c++20 -march=nehalem -D_USE_MATH_DEFINES -I"$here/../src" -I"$here/../dep/include" \
              -isystem "${RACK_DIR}/include" -isystem "${RACK_DIR}/dep/include" \
              -fsyntax-only "$pg_src" 2>"$pg_dir/err"; then
       printf "  \033[32m✓\033[0m  port gate: %d module(s) reserve exactly the jacks they bind\n" \
