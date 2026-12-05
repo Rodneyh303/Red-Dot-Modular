@@ -757,6 +757,16 @@ if [ -z "$filter" ] || [[ "wiring" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+if [ -z "$filter" ] || [[ "asmodule" == *"$filter"* ]]; then
+  echo "asModule null safety:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  asModule null safety SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_as_module_null.py"; then
+    note_fail "asModule null safety"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "testreg" == *"$filter"* ]]; then
   echo "test registration:"
   if [ -z "$PYBIN" ]; then

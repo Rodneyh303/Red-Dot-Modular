@@ -128,7 +128,7 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
     // hand-rolled once-per-call memos (perf round 2) which still re-walked every
     // control tick on a static rack. Same pointers (the same segment-rule walk),
     // BIT-IDENTICAL to the per-site walks both replaced.
-    Monsoon* const macroHost = macroVis ? redDot::lookupMonsoon(macroVis->asModule()) : nullptr;
+    Monsoon* const macroHost = redDot::lookupMonsoon(redDot::asModuleOrNull(macroVis));
     Monsoon* const eastHost  = expanderManager.cachedEastSandsVisual
                              ? redDot::lookupMonsoon(expanderManager.cachedEastSandsVisual) : nullptr;
     Monsoon* gMon = nullptr;
@@ -689,7 +689,7 @@ void MonsoonSandsManager::publishGlobalProduce_(Monsoon& ownerMon) {
     // gMon — the store owner, recomputed exactly as processDNA's head resolves it
     // (the memoized walk first, the owner back-pointer as the null-walk rescue; the
     // produce only runs with macroVis present).
-    Monsoon* gMon = redDot::lookupMonsoon(macroVis->asModule());
+    Monsoon* gMon = redDot::lookupMonsoon(redDot::asModuleOrNull(macroVis));
     if (!gMon && expanderManager.owner) gMon = expanderManager.owner;
     // (applyMacroCV was copied VERBATIM from processDNA's local helper; CA3 extracted the
     // duplicated span arithmetic into redDot::cvSpanOffset. Same reads: the
@@ -792,7 +792,7 @@ void MonsoonSandsManager::publishGlobalProduce_(Monsoon& ownerMon) {
 bool MonsoonSandsManager::publishGlobalCompare_(Monsoon& ownerMon) {
     auto& expanderManager = ownerMon.expanderManager;
     auto* macroVis = expanderManager.cachedMacroSandsVisual;
-    Monsoon* gMon = macroVis ? redDot::lookupMonsoon(macroVis->asModule()) : nullptr;
+    Monsoon* gMon = redDot::lookupMonsoon(redDot::asModuleOrNull(macroVis));
     if (!gMon && macroVis && expanderManager.owner) gMon = expanderManager.owner;
     if ((uint64_t)(uintptr_t)macroVis != publishSig_.macroVis) return true;
     if ((uint64_t)(uintptr_t)gMon     != publishSig_.gMon)     return true;
@@ -834,7 +834,7 @@ bool MonsoonSandsManager::publishGlobalCompare_(Monsoon& ownerMon) {
 void MonsoonSandsManager::publishGlobalCapture_(Monsoon& ownerMon) {
     auto& expanderManager = ownerMon.expanderManager;
     auto* macroVis = expanderManager.cachedMacroSandsVisual;
-    Monsoon* gMon = macroVis ? redDot::lookupMonsoon(macroVis->asModule()) : nullptr;
+    Monsoon* gMon = redDot::lookupMonsoon(redDot::asModuleOrNull(macroVis));
     if (!gMon && macroVis && expanderManager.owner) gMon = expanderManager.owner;
     PublishSig img{};
     img.macroVis = (uint64_t)(uintptr_t)macroVis;

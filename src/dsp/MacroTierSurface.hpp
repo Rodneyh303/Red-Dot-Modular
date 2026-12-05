@@ -97,6 +97,29 @@ struct MacroTierSurface {
     std::array<bool, 3> lorGestureItems = {};
 };
 
+// THE ONLY WAY TO CALL asModule() ON A CACHED SURFACE. Use this, never `p->asModule()`;
+// test/lint_as_module_null.py fails the suite on the bare form.
+//
+// WHY: cachedMacroSandsVisual is null whenever no Macro is in the chain, and asModule() is
+// PURE VIRTUAL, so `p->asModule()` on null dereferences the vtable and segfaults AT THE CALL
+// SITE -- before the callee's own null check can run. Every consumer here already handles a
+// null Module* (macroSpreadModulatesLane opens with `if (!macro ...) return false;`), so
+// passing null is the correct, pre-existing behaviour and crashing is not.
+//
+// This is not hypothetical. Before the MacroTierSurface retype these sites passed the
+// concrete pointer straight through as a Module*, where null was harmless. The retype
+// mechanically rewrote them to `macroVis->asModule()`, which compiles, passes all 211
+// suites, and kills Rack the moment someone drops an East Sands Visual with no Macro
+// attached: StraitsEastSandsVisual's isActive lambda ran it every frame from
+// ModArcOverlay::draw. The guard one line above it read `macroVis && !eastOwnsLane(lane)`,
+// which looks like a null check and guards only that expression.
+inline rack::engine::Module* asModuleOrNull(MacroTierSurface* s) {
+    return s ? s->asModule() : nullptr;
+}
+inline rack::engine::Module* asModuleOrNull(const MacroTierSurface* s) {
+    return s ? const_cast<MacroTierSurface*>(s)->asModule() : nullptr;
+}
+
 // NOT DONE: the EAST tier needs the same treatment -- cachedEastSandsVisual is still typed
 // StraitsEastSandsVisual*, so an East tier hosted in a fold sets nothing and everything keyed
 // on "is there an East?" answers no for it. I started it and backed it out: scoping it by
