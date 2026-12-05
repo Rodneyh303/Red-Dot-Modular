@@ -252,13 +252,16 @@ Distribution standalone and the Distribution band both feel right.
 
 ## 9. Not in scope on this branch
 
-- **Phase distortion.** `SandsPhaseDistSubpanel` (audit key `sands_phase_dist`, 73 anchors) is
-  a **candidate** band of the Sands Macro group, not a band today — Rodney 2026-12-05, recorded
-  in `GROUP_PANEL_INVENTORY.md` §2. It is in no band enum and the expander walk has it as
-  "hop-only (never a boundary, never a host)". **Do not migrate it and do not add it to a band
-  list on this branch.** It declares no ports at all (`config(0, 0, 0, 0)`), and a jackless band
-  consumes no port id, so it can be appended to `BandId` later without moving a base or
-  renumbering anything. Nothing about it needs to happen before or during this work.
+- **Phase distortion is not a Sands panel, despite the name.** `SandsPhaseDistSubpanel` (audit
+  key `sands_phase_dist`, 73 anchors) belongs to the **Monsoon** group if it ever folds — Rodney
+  2026-12-05, recorded in `GROUP_PANEL_INVENTORY.md` §1. The association is 1:1 and runs to
+  Monsoon: the panel owns the eight-set `PhaseDistStore` (`Monsoon.hpp:685`) and Monsoon reads it
+  (`Monsoon.cpp:1885`). Phase distortion modifies transport, and transport is Monsoon's. The
+  "Sands" prefix only records that the panel borrows the Sands Distribution grid layout.
+  It is a candidate, not a band today — in no band enum, "hop-only (never a boundary, never a
+  host)" in the expander walk. **Do not migrate it, do not add it to any Sands band list, and do
+  not read `sands_phase_dist` as one of the Sands panels.** A rename is queued against the
+  decision to fold it, not against this branch.
 
 - **`EastTierSurface`.** A fold-hosted East still registers as nothing. The not-done note in
   `src/dsp/MacroTierSurface.hpp` stays. A previous attempt at this retype was scoped by
