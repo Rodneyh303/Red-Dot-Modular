@@ -61,6 +61,54 @@ factory functions.** No `IPlacement`, no `AnchorPlacement`/`BandPlacement` pair,
 class, no per-panel class. If you find yourself adding a second type, stop and write down
 why in the PR instead of adding it.
 
+### The four band classes go entirely
+
+Not hollowed out — deleted. `IFoldBand` has 17 virtuals and every one of them is data or a
+function pointer, checked one at a time:
+
+- **15 are pure data**: `bandId`, `title`, `contentExtentPx`, `isJackPanel`, `flexible`,
+  `edge`, `rank`, `inCount`, `outCount`, `alwaysOn`, and the six column-group accessors.
+- **`step()` is two fields.** The Macro and East bodies are the same code; they differ only
+  in which member they read (`m->macroViewVoice` vs `m->eastViewVoice`) and which feed they
+  call (`feedMacroEditor` vs `feedEastEditor`). Distribution and Sends define no `step()`.
+  So: `int Monsoon::*viewVoice` plus a feed function pointer.
+- **`draw()` is the art** — see below.
+
+So: **one `FoldBand` class holding a descriptor, and four `constexpr` descriptors.** The
+descriptor carries identity and layout flags, port counts, the column table, the name →
+column-group map, a builder function pointer, and `step`'s two fields. A new panel becomes a
+table, not a class. That is also what stops the next band from re-deriving anything: there is
+no subclass to put a second implementation in.
+
+### The art is a third copy, and probably should not exist either
+
+`src/SandsMacroHostBand.hpp` makes 55 nvg calls, `SandsEastHostBand.hpp` 45,
+`SandsSendsBand.hpp` 11, `SandsDistributionBand.hpp` 0. The control well, the editor recess,
+the owner block. The standalone gets all of it from its panel SVG background — 12 rects and
+19 paths in `StraitsSandsMacroVisual_48HP.svg`, unnamed, since only anchors need ids.
+
+So the art is a second set of coordinates beside the control stations, and deleting the
+station tables while keeping hand-drawn art leaves the duplication half-fixed.
+
+**Preferred approach, needs a Rack feel-test.** Draw the panel's own art, clipped per visible
+column group and shifted by the same transform the controls use. `svgDraw(NVGcontext*,
+NSVGimage*)` is in the SDK (`include/window/Svg.hpp:62`) and `nvgIntersectScissor` does the
+clip, so the mechanism exists. Per visible group: scissor to the group's authored x-span,
+translate by `gx(group) - authoredGroupLeft(group)`, `svgDraw`. Hiding a group then removes
+its art with no extra code.
+
+What I cannot check without Rack is whether that looks right — in particular how the panel's
+own outer border behaves once it is clipped to interior spans. **Try it on Distribution
+first, which hand-draws nothing, then on Sends, which draws 11.** Show the human before
+touching Macro or East.
+
+**Fallback if the clipped art looks wrong.** Keep the art hand-drawn, but as one shared
+function over a per-band art table in the descriptor, not four `draw()` overrides. That still
+removes the four classes. It does not remove the duplicate coordinates, so record it as a
+known second source rather than calling the job done.
+
+### Per panel
+
 Per panel, the builder is **one free function** holding the body that already exists in the
 standalone:
 
@@ -131,9 +179,8 @@ None of this re-derives a panel. Do not refactor it on this branch.
 | `src/SandsDistributionBand.hpp` | 324 | 3 |
 | `src/SandsSendsBand.hpp` | 250 | 5 |
 
-Each band keeps its `IFoldBand` plumbing (`bandId`, `title`, `alwaysOn`, the column
-contract, `declarePorts`, `step`) and loses its placement body. A band becomes: build a
-`ControlSite` from its column table, call the shared builder, call the shared feed.
+All four files go. Their content becomes one `constexpr` descriptor each, consumed by the
+single `FoldBand` class (§2). Nothing in them survives as a class.
 
 **The per-control station tables.** In `SandsMacroHostBandGeometry.hpp` (504),
 `SandsEastHostBandGeometry.hpp` (424), `SandsDistributionBandGeometry.hpp` (187),
@@ -204,6 +251,17 @@ Stop after Distribution and report. Do not start Macro until the human has said 
 Distribution standalone and the Distribution band both feel right.
 
 ## 9. Not in scope on this branch
+
+- **Phase distortion is not a Sands panel, despite the name.** `SandsPhaseDistSubpanel`
+  (audit key `sands_phase_dist`, 73 anchors) is **not** in the Sands Macro group or the Sands
+  East group — check `GROUP_PANEL_INVENTORY.md` §2 and §3, which list host + Sends +
+  Distribution and host + Distribution. It is in no band enum, and the expander walk has it
+  as "hop-only (never a boundary, never a host)". Its own header says why: Distribution
+  modifies probabilities, phase distortion modifies transport, and sharing a module was a
+  surprise dependency between two things that share only the maths. The "Sands" prefix
+  records that the panel borrows the Distribution grid layout, nothing more. **Do not migrate
+  it, do not add it to a band list, and do not read `sands_phase_dist` as one of the Sands
+  panels.** A rename is queued separately, on master.
 
 - **`EastTierSurface`.** A fold-hosted East still registers as nothing. The not-done note in
   `src/dsp/MacroTierSurface.hpp` stays. A previous attempt at this retype was scoped by
