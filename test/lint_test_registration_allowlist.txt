@@ -1,0 +1,15 @@
+# Test files deliberately NOT in run_all.sh's TESTS[] registry.
+#
+# One line per file: <stem>: <reason>
+# A stem with no reason fails the lint. So does a stem that is also registered, or whose
+# file no longer exists, so this file cannot quietly accumulate stale exemptions.
+#
+# Files named diag_* or _probe* are skipped by the lint without an entry here: they are
+# hand-run diagnostics, not gates.
+#
+# Before adding a line, ask whether the test should simply be registered. An entry here
+# means the test does not run, and a test that does not run looks exactly like a passing
+# one. That is the whole reason lint_test_registration.py exists.
+
+MeloDicer_unit_tests: orphaned. MeloDicer was removed from src/, so there is nothing to test, and this file needs catch.hpp which this repo does not vendor. Delete along with test_MeloDicer when someone confirms no revival is planned.
+test_MeloDicer: orphaned. Same as MeloDicer_unit_tests — no src/MeloDicer* exists. Its header documents a standalone g++ line against a Rack include path, from before run_all.sh was the registry.

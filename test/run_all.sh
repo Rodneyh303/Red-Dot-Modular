@@ -263,6 +263,12 @@ TESTS=(
   "test_warp_mirror|$PE $SE $GS"   # CC_PROMPT_03: the warp mirror + consumer routing (STEP 4 adds the SequencerEngine accessor)
   "test_warp_all_lanes|$PE $SE $GS"   # CC_PROMPT_05: ONE uniform source (warpRow) for every lane × voice — default no-op, warp-reaches, no-raw-leak
   "test_warp_voice_isolation|$PE $SE $GS"   # CC_PROMPT_07: per-voice warp isolation + the delegation-SOURCE contract (manager fills owner rows; no Macro→East leak; V1/V2 distinguished)
+  "test_fold_placement|"   # ui/FoldPlacementCore.hpp -- the composition ContainerWidget used to do inline: order the enabled bands, tile them, offset by the chrome, hand each band its absolute x. INDEPENDENT ORACLES. S1 pins the shape of the bug that landed: ids read as indices, so a one-band container placed nothing and SandsFold drew with none of its 98 knobs. UNREGISTERED until 2026-12-05 -- it compiled and passed by hand for weeks while guarding nothing
+  "test_fold_port_plan|"   # FOLD_CONTAINER_ARCHITECTURE.md build order step 3, "freeze the union port enum (per group)". Pure core (ui/FoldPortPlanCore.hpp), independent oracles only. UNREGISTERED until 2026-12-05
+  "test_fold_band_origin|"   # the three defects the 2026-12-02 screenshot showed: SandsFold rendered with NONE of its 98 knobs, at 42 HP instead of 40, with "42 HP" listed twice in the width menu. UNREGISTERED until 2026-12-05 -- a regression test for a bug the human found, that the suite was not running
+  "test_sands_macro_ports|"   # the Sands Macro group's FROZEN union port enum. SandsMacroIds.hpp declares the union by accumulating per-band counts; this checks it against FoldPortPlanCore::planPorts computing the same slices independently. A jackless band must consume no port id. UNREGISTERED until 2026-12-05
+  "test_sands_east_ports|"   # the Sands EAST group's frozen union port enum: same shape as test_sands_macro_ports, different numbers, plus the checks that exist only because there are TWO groups -- that their port maps are independent. UNREGISTERED until 2026-12-05
+  "test_store_param_probe|"   # the automation probe's verdict. Pins the regression where the readout painted green whenever StoreParamQuantity::bypassed() was false. UNREGISTERED until 2026-12-05
 )
 
 verbose=0; filter=""
@@ -747,6 +753,16 @@ if [ -z "$filter" ] || [[ "wiring" == *"$filter"* ]]; then
     printf "  \033[33m?\033[0m  panel wiring goldens SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/audit_anchor_bind.py" --check-wiring; then
     note_fail "panel wiring goldens + pairs"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "testreg" == *"$filter"* ]]; then
+  echo "test registration:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  test registration SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_test_registration.py"; then
+    note_fail "test registration"
   fi
   echo "-----"
 fi
