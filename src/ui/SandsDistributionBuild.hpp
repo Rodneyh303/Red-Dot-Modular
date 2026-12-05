@@ -1,0 +1,179 @@
+#pragma once
+// SandsDistributionBuild.hpp — the ONE builder for the Distribution control grid.
+//
+// CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 1 (Distribution). The three control
+// families the panel places — 56 store knobs, 56 mod jacks, 7 lane-focus buttons —
+// moved out of SandsDistributionExpander.cpp's widget ctor VERBATIM. Nothing about
+// what each control is or what store field it touches changed; the no-impact wiring
+// golden (test/goldens/wiring_sands_distribution.txt) pins that.
+//
+// WHY A SHARED BUILDER. The standalone and the fold band must place the SAME
+// controls from ONE body, so a band can never re-derive a panel's placement (the
+// bug class this arc exists to end). The builder is a free function over the kit:
+// it calls the widget's OWN bind* (so the call sites are byte-identical and the
+// golden is unchanged) after pointing the kit at a ControlSite. The standalone
+// passes siteFromPanel (findNamed+centerOf verbatim — bit-identical placement); the
+// band will pass siteFromBand (the §3 transform) in step 1b.
+//
+// W is the kit-composed ModuleWidget (SandsDistributionExpanderWidget): templated so
+// the builder reaches the widget's knob registry (knobs_) and lane-focus state
+// (editorLane_/themeLight_) and calls its kit bind* without a second type. Mod is the
+// module that carries the macro-role flag the setter/getter read live.
+
+#include <functional>
+#include <string>
+
+// src/ui/ headers reach siblings plain and other dirs with ../, the convention
+// SandsEditorFeed.hpp uses (the plugin build has no -Isrc; includes resolve
+// relative to this file's directory).
+#include "ControlSite.hpp"
+#include "ModuleLookup.hpp"          // redDot::lookupMonsoon
+#include "StoreBound.hpp"            // bindStoreKnob (the de-param law)
+#include "Controls.hpp"             // Tag_Grey_Trim_Bar (the popup's knob face)
+#include "DexpFocusButton.hpp"       // the lane-focus dot
+#include "WarpCurvePopup.hpp"        // paramValue/withParam/warpParamSpec
+#include "../SandsDistributionExpander.hpp"  // SandsDistributionIds + Monsoon accessors
+#include "../dsp/LaneMapping.hpp"    // dotModular::SandsLaneNames::EDITOR
+#include "../dsp/WarpStages.hpp"     // kTiltMax / kAtomMassMax / kAtomLevelDefault
+
+namespace redDot {
+
+template <class W, class Mod>
+void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site) {
+    using namespace rack;
+    using namespace dotModular;   // WarpF / WarpCurvePopup / warpEffKind / SandsLaneNames,
+                                  // the same names the .cpp's anon namespace pulled in
+    namespace warpStages = dotModular::warpStages;
+
+    // Point every bind* below at the site (§2 seam). siteFromPanel wraps the kit's
+    // own findNamed+centerOf, so the standalone places bit-identically; a band's
+    // siteFromBand shifts the same names by the §3 transform.
+    w->kitBindSite(site);
+
+    constexpr int LANES = SandsDistributionIds::LANES;
+    constexpr int NPAR  = SandsDistributionIds::PARAMS_PER_LANE;
+
+    auto resolveMon = [w]() -> Monsoon* { return redDot::lookupMonsoon(w->module); };
+    static const char* const* laneNames = dotModular::SandsLaneNames::EDITOR;
+
+    // ── the 56 store-backed distribution controls (7 lanes x 8 params) ────
+    // SETTER LIFETIME LAW: setters may be replayed by Rack history, so they
+    // capture ONLY the module pointer (the anchor Rack validates — the same
+    // class of capture Rack's own history entries hold) + by-value indices;
+    // role and the shared slot resolve at CALL time. The widget never rides
+    // a setter (it dies with the module; a replay window would dangle).
+    for (int l = 0; l < LANES; ++l) {
+        for (int p = 0; p < NPAR; ++p) {
+            float lo = 0.f, hi = 1.f, def = 0.f;
+            if (p == 2) { lo = -(float)warpStages::kTiltMax; hi = (float)warpStages::kTiltMax; def = 0.f; }
+            if (p == 3) { lo = 0.f; hi = 1.f; def = (float)warpStages::kAtomLevelDefault; }
+            if (p == 4) { lo = 0.f; hi = (float)warpStages::kAtomMassMax; def = 0.f; }
+            // 5 WARP — THE BIDIRECTIONAL DEPTH: a SIGNED axis [-1,+1], 0 = no warp,
+            // the sign IS the reading (+ the member's quantile, - the dual's).
+            if (p == 5) { lo = -1.f; hi = 1.f; def = 0.f; }
+            if (p == 6) { lo = 0.f; hi = 1.f; def = (float)warpStages::kGapLocDefault; }   // GAPLOC
+            if (p == 7) { lo = 0.f; hi = 1.f; def = (float)warpStages::kGapSizeDefault; }  // GAPSIZE
+            auto* k = redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(
+                w, "param_dexp_" + std::to_string(l) + "_" + std::to_string(p),
+                resolveMon, lo, hi, def,
+                std::string(laneNames[l]) + " " + SandsDistributionIds::PARAM_CAPTIONS[p],
+                // getValue — NULLARY (StoreKnob calls it at draw/drag time;
+                // role + shared slot resolve LIVE).
+                [mod, l, p](Monsoon& m) -> float {
+                    const bool role = mod && mod->macroRole.load(std::memory_order_relaxed);
+                    const int slot = W::slotLiveFrom(&m);
+                    switch (p) {
+                        case 0: case 1: {
+                            const WarpF f = role ? m.getGlobalWarpF(l) : m.getWarpF(slot, l);
+                            return (float)WarpCurvePopup::paramValue(f, p);
+                        }
+                        case 2: return role ? m.getGlobalWarpTilt(l)      : m.getWarpTilt(slot, l);
+                        case 3: return role ? m.getGlobalWarpAtomLevel(l) : m.getWarpAtomLevel(slot, l);
+                        case 4: return role ? m.getGlobalWarpAtomMass(l)  : m.getWarpAtomMass(slot, l);
+                        case 5: return role ? m.getGlobalWarpW(l)         : m.getWarpW(slot, l);
+                        case 6: return role ? m.getGlobalWarpGapLoc(l)    : m.getWarpGapLoc(slot, l);
+                        case 7: return role ? m.getGlobalWarpGapSize(l)   : m.getWarpGapSize(slot, l);
+                        default: return role ? m.getGlobalWarpW(l)        : m.getWarpW(slot, l);
+                    }
+                },
+                [mod, l, p](Monsoon& m, float v) {
+                    if (!mod) return;
+                    const bool role = mod->macroRole.load(std::memory_order_relaxed);
+                    const int slot = W::slotLiveFrom(&m);
+                    switch (p) {
+                        case 0: case 1: {
+                            const WarpF f = role ? m.getGlobalWarpF(l) : m.getWarpF(slot, l);
+                            WarpF nf = WarpCurvePopup::withParam(f, p, (double)v, m.editor.warp);
+                            if (role) { m.setGlobalWarpF(l, nf); m.requestWarpRebuildLaneDelegating(l); }
+                            else      { m.setWarpF(slot, l, nf);  m.requestWarpRebuildVoiceLane(slot, l); }
+                            break;
+                        }
+                        case 2:
+                            if (role) { m.setGlobalWarpTilt(l, v);      m.requestWarpRebuildLaneDelegating(l); }
+                            else      { m.setWarpTilt(slot, l, v);      m.requestWarpRebuildVoiceLane(slot, l); }
+                            break;
+                        case 3:
+                            if (role) { m.setGlobalWarpAtomLevel(l, v); m.requestWarpRebuildLaneDelegating(l); }
+                            else      { m.setWarpAtomLevel(slot, l, v); m.requestWarpRebuildVoiceLane(slot, l); }
+                            break;
+                        case 4:
+                            if (role) { m.setGlobalWarpAtomMass(l, v);  m.requestWarpRebuildLaneDelegating(l); }
+                            else      { m.setWarpAtomMass(slot, l, v);  m.requestWarpRebuildVoiceLane(slot, l); }
+                            break;
+                        case 5:
+                            if (role) { m.setGlobalWarpW(l, v);         m.requestWarpRebuildLaneDelegating(l); }
+                            else      { m.setWarpW(slot, l, v);         m.requestWarpRebuildVoiceLane(slot, l); }
+                            break;
+                        case 6:
+                            if (role) { m.setGlobalWarpGapLoc(l, v);    m.requestWarpRebuildLaneDelegating(l); }
+                            else      { m.setWarpGapLoc(slot, l, v);    m.requestWarpRebuildVoiceLane(slot, l); }
+                            break;
+                        case 7:
+                            if (role) { m.setGlobalWarpGapSize(l, v);   m.requestWarpRebuildLaneDelegating(l); }
+                            else      { m.setWarpGapSize(slot, l, v);   m.requestWarpRebuildVoiceLane(slot, l); }
+                            break;
+                        default:
+                            if (role) { m.setGlobalWarpW(l, v);         m.requestWarpRebuildLaneDelegating(l); }
+                            else      { m.setWarpW(slot, l, v);         m.requestWarpRebuildVoiceLane(slot, l); }
+                            break;
+                    }
+                });
+            w->knobs_[l][p] = k;
+            // P1/P2: the kind window + the absent-param lock refresh in step()
+            // (the spec's unused-param law: absent -> a locked, harmless control).
+            if (p <= 1) {
+                k->lockWhen = [mod, l, p]() -> bool {
+                    if (!mod) return true;
+                    Monsoon* m = redDot::lookupMonsoon(mod);
+                    if (!m) return true;
+                    const bool role = mod->macroRole.load(std::memory_order_relaxed);
+                    const WarpF& f = role ? m->getGlobalWarpF(l) : m->getWarpF(W::slotLiveFrom(m), l);
+                    return !WarpCurvePopup::warpParamSpec(dotModular::warpEffKind(f), p).present;
+                };
+            }
+        }
+    }
+
+    // ── the 56 mod jacks (one per param per lane — the spec's patchable
+    // dynamic-MO surface; inert until the send-bus commit; the gap jacks are
+    // APPENDED at input ids 42..55, the pre-gap 42 keep their ids) ──────────
+    for (int l = 0; l < LANES; ++l)
+        for (int p = 0; p < NPAR; ++p)
+            w->template bindInput<PJ301MPort>(
+                "input_dexpmod_" + std::to_string(l) + "_" + std::to_string(p),
+                SandsDistributionIds::modInputId(l, p));
+
+    // ── the 7 lane-focus buttons (which lane the editor shows) ────────────
+    for (int l = 0; l < LANES; ++l) {
+        w->template bindWidget<DexpFocusButton>(
+            "param_dfocus_" + std::to_string(l),
+            std::function<void(DexpFocusButton*)>([w, l](DexpFocusButton* b) {
+                b->lane = l;
+                b->selected = &w->editorLane_;
+                b->isLight = [w]() { return w->themeLight_; };
+                b->box.size = mm2px(Vec(5.4f, 5.4f));
+            }));
+    }
+}
+
+}  // namespace redDot

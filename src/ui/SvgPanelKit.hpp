@@ -58,6 +58,7 @@ compared to standard CRTP mixins, allowing for clean feature opt-ins and variadi
 #include <functional>
 #include "rack.hpp"
 #include <type_traits> // <--- MAKE SURE THIS IS HERE
+#include "ControlSite.hpp"   // redDot::ControlSite — the pluggable findNamed+centerOf seam
 
 namespace dotModular {
 
@@ -72,6 +73,15 @@ struct SvgKitState {
     bool devMode = false, pollMode = false;
     double prevPoll = 0.0;
     struct stat prevStat = {};
+
+    // ── the ControlSite seam (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE §2) ──────────
+    // When siteActive, bind* resolve a name's centre through `site.locate` instead
+    // of findNamed+centerOf, and port ids gain site.inBase/outBase. siteActive=false
+    // (the default) is findNamed+centerOf verbatim — every existing module is
+    // unchanged. A standalone sets siteFromPanel (which wraps findNamed+centerOf, so
+    // placement is bit-identical); a fold band sets siteFromBand (the §3 transform).
+    redDot::ControlSite site;
+    bool siteActive = false;
 };
 
 // CRTP access helpers: Holds common utilities. Inherited non-virtually via Compose.
@@ -152,12 +162,38 @@ template <class T>
 struct Bind {
     T* self() { return static_cast<T*>(this); }
 
+    // ── the ONE coordinate seam every bind* resolves through ────────────────────
+    // findNamed+centerOf when no site is set (every existing module, unchanged), or
+    // site.locate when a ControlSite is active. false = the panel does not show that
+    // control (a band hiding a column group), which a bind* turns into a skip +
+    // WARN, exactly as a missing shape already did.
+    bool kitResolve(const std::string& n, Vec& out) {
+        auto& st = this->self()->state();
+        if (st.siteActive) {
+            redDot::Px px;
+            if (!st.site.locate(n, px)) return false;
+            out = Vec(px.x, px.y);
+            return true;
+        }
+        if (auto* s = this->self()->findNamed(n)) { out = this->self()->centerOf(s); return true; }
+        return false;
+    }
+    // Point this kit's placement at a ControlSite (the standalone: siteFromPanel;
+    // the band: siteFromBand). Call before the bind* run.
+    void kitBindSite(const redDot::ControlSite& s) {
+        this->self()->state().site = s;
+        this->self()->state().siteActive = true;
+    }
+    int kitInBase()  { return this->self()->state().site.inBase; }
+    int kitOutBase() { return this->self()->state().site.outBase; }
+
     // Core binding logic with optional configuration lambda
     template <class W> void bindParam(const std::string& n, int id, std::function<void(W*)> config = nullptr) {
-        if (auto* s = this->self()->findNamed(n)) { 
-            auto* w = createParamCentered<W>(this->self()->centerOf(s), this->self()->mw()->module, id); 
+        Vec pos;
+        if (this->kitResolve(n, pos)) {
+            auto* w = createParamCentered<W>(pos, this->self()->mw()->module, id);
             if (config) config(w);
-            this->self()->mw()->addParam(w); this->self()->state().bound[s->id] = w; 
+            this->self()->mw()->addParam(w); this->self()->state().bound[n] = w;
         } else WARN("[SvgKit] param shape not found: %s", n.c_str());
     }
     // Bind a NON-PARAM widget (e.g. redDot::StoreKnob) to a named panel shape.
@@ -166,53 +202,58 @@ struct Bind {
     // then centres it on the shape and addChild()s it. Returns the widget so the caller can
     // finish wiring it. See PARAM_CLASSIFICATION.md.
     template <class W> W* bindWidget(const std::string& n, std::function<void(W*)> config = nullptr) {
-        auto* s = this->self()->findNamed(n);
-        if (!s) { WARN("[SvgKit] widget shape not found: %s", n.c_str()); return nullptr; }
+        Vec pos;
+        if (!this->kitResolve(n, pos)) { WARN("[SvgKit] widget shape not found: %s", n.c_str()); return nullptr; }
         auto* w = createWidget<W>(rack::math::Vec(0, 0));
         if (config) config(w);                       // must precede centring: sets box.size
-        w->box.pos = this->self()->centerOf(s).minus(w->box.size.div(2));
+        w->box.pos = pos.minus(w->box.size.div(2));
         this->self()->mw()->addChild(w);
-        this->self()->state().bound[s->id] = w;
+        this->self()->state().bound[n] = w;
         return w;
     }
 
     template <class W> void bindInput(const std::string& n, int id, std::function<void(W*)> config = nullptr) {
-        if (auto* s = this->self()->findNamed(n)) { 
-            auto* w = createInputCentered<W>(this->self()->centerOf(s), this->self()->mw()->module, id); 
+        Vec pos;
+        if (this->kitResolve(n, pos)) {
+            auto* w = createInputCentered<W>(pos, this->self()->mw()->module, id + this->kitInBase());
             if (config) config(w);
-            this->self()->mw()->addInput(w); this->self()->state().bound[s->id] = w; 
+            this->self()->mw()->addInput(w); this->self()->state().bound[n] = w;
         } else WARN("[SvgKit] input shape not found: %s", n.c_str());
     }
     template <class W> void bindOutput(const std::string& n, int id, std::function<void(W*)> config = nullptr) {
-        if (auto* s = this->self()->findNamed(n)) { 
-            auto* w = createOutputCentered<W>(this->self()->centerOf(s), this->self()->mw()->module, id); 
+        Vec pos;
+        if (this->kitResolve(n, pos)) {
+            auto* w = createOutputCentered<W>(pos, this->self()->mw()->module, id + this->kitOutBase());
             if (config) config(w);
-            this->self()->mw()->addOutput(w); this->self()->state().bound[s->id] = w; 
+            this->self()->mw()->addOutput(w); this->self()->state().bound[n] = w;
         } else WARN("[SvgKit] output shape not found: %s", n.c_str());
     }
     template <class W> void bindLight(const std::string& n, int id, std::function<void(W*)> config = nullptr) {
-        if (auto* s = this->self()->findNamed(n)) {
-            auto* w = createLightCentered<W>(this->self()->centerOf(s), this->self()->mw()->module, id);
+        Vec pos;
+        if (this->kitResolve(n, pos)) {
+            auto* w = createLightCentered<W>(pos, this->self()->mw()->module, id);
             if (config) config(w);
-            this->self()->mw()->addChild(w); this->self()->state().bound[s->id] = w;
+            this->self()->mw()->addChild(w); this->self()->state().bound[n] = w;
         } else WARN("[SvgKit] light shape not found: %s", n.c_str());
     }
 
     // Support for widgets with integrated lights (e.g. LightSliders)
     template <class W> void bindLightParam(const std::string& n, int paramId, int lightId, std::function<void(W*)> config = nullptr) {
-        if (auto* s = this->self()->findNamed(n)) {
-            auto* w = createLightParamCentered<W>(this->self()->centerOf(s), this->self()->mw()->module, paramId, lightId);
+        Vec pos;
+        if (this->kitResolve(n, pos)) {
+            auto* w = createLightParamCentered<W>(pos, this->self()->mw()->module, paramId, lightId);
             if (config) config(w);
-            this->self()->mw()->addParam(w); this->self()->state().bound[s->id] = w;
+            this->self()->mw()->addParam(w); this->self()->state().bound[n] = w;
         } else WARN("[SvgKit] lightParam shape not found: %s", n.c_str());
     }
 
     // Bind an arbitrary Widget (e.g. a custom Sands lane display) to a named
     template <class W> W* bindChild(const std::string& n, std::function<void(W*)> config = nullptr) {
-        if (auto* s = this->self()->findNamed(n)) {
-            auto* w = createWidgetCentered<W>(this->self()->centerOf(s));
+        Vec pos;
+        if (this->kitResolve(n, pos)) {
+            auto* w = createWidgetCentered<W>(pos);
             if (config) config(w);
-            this->self()->mw()->addChild(w); this->self()->state().bound[s->id] = w;
+            this->self()->mw()->addChild(w); this->self()->state().bound[n] = w;
             return w;
         }
         WARN("[SvgKit] child shape not found: %s", n.c_str());
