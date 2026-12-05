@@ -340,11 +340,15 @@ the record of what the change was and why the per-voice tap forced publish-both-
 > transform of the panel's instead of a second copy, and the band comes back under the audit.
 > It lists what to salvage from the arc and what to delete.
 >
-> **Step 0 is done and merged (#460):** `ControlSite.hpp`, the wiring recorder, six goldens,
-> PAIRS parity, and the band code deleted. **Step 1 is
-> `docs/design/CC_PROMPT_SANDS_STEP1_DISTRIBUTION.md`** — read that one for the current task.
-> It splits step 1 into the shared builder plus the standalone (1a), then the band and a host
-> (1b), with a feel-test between, because step 0 removed both fold models.
+> **Steps 0 (#460) and 1a (#462) are done and merged.** Step 0 added `ControlSite.hpp`, the
+> wiring recorder and six goldens, and deleted the band code and both fold models. Step 1a
+> added `src/ui/SandsDistributionBuild.hpp` and the `kitResolve` seam in `SvgPanelKit.hpp`,
+> and the Distribution standalone now runs on it, feel-tested.
+>
+> **The current task is `docs/design/CC_PROMPT_SANDS_STEP1B_FOLDBAND.md`** — the `FoldBand`
+> class, the Distribution descriptor, and restoring one fold model to host it. Step 1 was
+> split in two because step 0 removed both fold models, so "point the band at it" needed a
+> band and a host built first. `CC_PROMPT_SANDS_STEP1_DISTRIBUTION.md` is 1a, now history.
 > The sections below are the arc's background; where they describe the band placement as built,
 > that part is what the prompt replaces.
 
