@@ -70,16 +70,8 @@ TESTS=(
   "test_fold_resize_adjacency|$GS"   # fold resize keeps the row flush for grow AND shrink (the chain-break + shrink-gap feel-test): simulates setModulePosForce's contract and proves resizeNeighbourOrder/resizeSelfFirst land every push on empty space; G3 shows the legacy getModuleIds-order plan RED (grow cascades, shrink gaps)
   "test_subgate_mod_route|"   # dsp/SubgateModRouteCore.hpp: the 8 SG_MOD jacks on StraitsBase read TWO WAYS (Rodney 2026-12-02) - 1 channel drives the GLOBAL row exactly as before, 2+ drives channel == voice into the PER-VOICE plane. That plane (SubgateBank::ownDelta) was already built, resolved by subgateDisplayThreshold and watchdogged, but setSubgateOwnDelta had ZERO callers: the per-voice subgate knobs live on spawned panels and a spawned panel owns no ports, so nothing could feed it. The tail is SILENT, not a broadcast of ch0 - deliberately unlike Monsoon.cpp:362's quantiser-CV helper, because a delta is not a pitch and shifting the unsent voices would be invisible to the player. S6 pins EXCLUSIVITY (no channel count ever writes both planes), which the caller depends on since subgateDisplayThreshold ADDS the two. Independent double-precision oracle compared at float tolerance (a 1e-9 tolerance failed correct code on the first run); mutation-tested seven ways
   "test_fold_band_set|"   # SEAMLESS_FOLD_PLAN 2026-11-22 rulings (FoldBandSetCore.hpp): width DERIVED from the popped-out bands (sum of extents, order-independent, junk/negative extents are no-ops), snapped UP to the even HP grid anchored at kMinHp (the grid-anchor bug: clampHp(hp,hp) leaves odd HP odd — caught by an INDEPENDENT even-from-12 oracle), kMaxHp cap + bandWouldExceedCap pop-out refusal, edge-pinned ordering (jack panels outside, interior re-orderable, no jack between interiors — oracle = Left/Interior/Right stable partition), and removalNeedsGuard (block/warn iff cabled jack panel)
-  "test_fold_column_groups|"   # show/hide WITHIN a band (FoldColumnGroupCore.hpp): a group's width is the gap to the NEXT group, which is what makes the all-shown layout reproduce gen_macro_mono.py's authored column x exactly; hiding a group narrows the band by that span, leaves everything to its left put and slides everything right of it left by it; always-on survives visible=false; all-off leaves only the editor; the hidden set is a set not a sequence; a malformed table (unsorted, duplicate x, or a group ON the bound, which would be zero-width) fails safe to the authored panel; the REAL geometry table is checked against the transcribed one; and the left control well's span (one recess over four groups) reproduces gen_macro_mono.py's 1.5 -> 94 mm rect with all four showing and closes one pad past whichever column is last otherwise -- the check that catches a right edge computed from LANE_H, a vertical used as a column pitch, which compiled and shipped into draw() once; and the Distribution band's four groups, whose gaps sum EXACTLY to BAND_WIDTH_MM because its bound is a content edge (EDITOR_X1) rather than a column centre -- hiding its 56 mod jacks gives back 64 mm, about 12.6 HP; and the East host band's ten groups, which are NOT Macro's with different numbers -- East has a delegation-mod column Macro lacks, real OwnerCell widgets where Macro paints a block, dir-mod and prob-out 8 and 6 mm further right because of the delegation column, and a Direction group spanning 17 mm rather than 8 because the reserved-and-undrawn CRV column falls inside it; and the Sends band's three groups, the only band with NO always-on group -- nothing on it is needed by another band -- so it is the one that can show nothing while still enabled, which is pinned here and is what made the zero-width divider case in test_fold_band_layout reachable
-  "test_fold_port_plan|"   # FOLD_CONTAINER_ARCHITECTURE build order step 3 (FoldPortPlanCore.hpp): the FROZEN union port enum. Rack config() runs ONCE per module, so a container reserves the union of every band's jacks up front and a band popping out cannot resize them. THE LAW the core exists for: a slice is planned over the DECLARED band list, never the ENABLED subset - S4 shows the failure it prevents by planning the subset and watching a later band's jacks move, which at patch load would silently land every cable on that band on a different jack. S5 pins the other side: appending a band is free, inserting mid-list or swapping renumbers everything after it, so the frozen-order cost is visible rather than discovered. Plus independent-oracle running sums, exact coverage over the ids (not the same sum twice), empty bands legitimately sharing a base, duplicate ids refused rather than resolved (FoldState persists those ids), negative counts clamped, and the local->global map refusing an out-of-range or undeclared lookup
-  "test_sands_macro_ports|"   # FOLD_CONTAINER_ARCHITECTURE build order step 3: the FROZEN union port enum for the Sands Macro group (SandsMacroIds.hpp), 95 in / 7 out = 39 host + 0 sends + 56 distribution per GROUP_PANEL_INVENTORY.md §2. Checked with planPorts, which computes the same slices from the band specs by a DIFFERENT route, because the obvious assertion (kNumInputs == the sum of the counts) restates kNumInputs' own definition and cannot fail — the #430 shape. Pins: the slices tile the union with no gap or overlap (walked as coverage, so an overlap shows as a cell claimed twice); a JACKLESS band consumes no id (Sends is 98 store-backed knobs and no jacks, so Distribution starts at 39); local->global is a bijection onto each band's run and rejects one-past-the-end, negatives and unknown bands; planning over the ENABLED SUBSET puts Distribution at base 0 instead of 39, which is WHY slices are planned over the declared list — do it the other way and a saved patch's cables move to different jacks; a duplicate band id is refused and reserves nothing. The mirrored per-panel counts are tied to the real enums by src/SandsMacroIdsCheck.cpp (compiled against Rack by the plugin-TU smoke). Mutated: wrong union total, reordered declared list, drifted panel count, dropped range guard — and a jackless band consuming an id is caught at COMPILE time by the header static_assert
-  "test_sands_east_ports|"   # the SECOND Sands group's FROZEN union port enum (SandsEastIds.hpp): 103 in / 7 out = 47 host + 56 distribution, per GROUP_PANEL_INVENTORY.md §3. Same checks as test_sands_macro_ports (planPorts vs the declared bases, tiling, local->global, duplicate refusal) PLUS the ones that only exist once there are TWO groups: Distribution's band id differs (East 1, Macro 2), its input base differs (47 vs 39), its jack COUNT is the same 56 because it is the same panel, and the two unions differ (103 vs 95). Those four are why the band takes its id and base as CONSTRUCTOR ARGUMENTS: it hardcoded sandsMacro::kDistribution and sandsMacro::inputBase until building this group exposed that it was reusable in name only. Mutated: host count drift, the two groups' bases made to collide (caught at COMPILE time by the header static_assert), wrong union total, band ids made to collide
-  "test_fold_placement|"   # ui/FoldPlacementCore.hpp - the composition ContainerWidget used to do INLINE (order the enabled bands, tile them, offset by the chrome, hand each its absolute x). It was the only fold decision with no core and no test, and it is exactly where the bug landed: the loop read layoutOrder's band IDS as INDICES into the spec vector, so a one-band container indexed specs[1] past the end and placed nothing - SandsFold drew with none of its 98 knobs while claiming to be the behaviour-identical regression pin. S1 pins that shape (ids 1, 97, 1203 all place correctly); S3 pins the chrome offset applied exactly ONCE (the widget applied it zero times and SandsFold cancelled that with an absolute extent); S6 pins NaN and negative widths staying finite; S8 proves placementsConsistent actually rejects a ghost id, a repeated id, a gap, and a run that ignores basePx - a checker that cannot fail is worth nothing
-  "test_fold_band_origin|"   # the three defects Rodney's 2026-12-02 screenshot showed: SandsFold drew with NONE of its 98 knobs, at 42 HP instead of 40, with "42 HP" listed twice in the width menu. S1: ContainerWidget did `for (int k : layoutOrder(specs)) specs[k]` - layoutOrder returns band IDS, so one band with id 1 in a one-element vector read specs[1], past the end; the garbage title id meant bandById found nothing and place() never ran. orderedBands returns the bands themselves so the confusion is unrepresentable, and layoutOrder is defined in terms of it. S2: the band reported BAND_RIGHT_MM, an ABSOLUTE right edge that already contains the 20mm left inset, and the container added basePx on top - pinned at the shipped combination (16mm + 147mm = 42 HP) plus the general property that an edge never understates. S3/S4: a band's x0 is relative to the band AREA which starts at basePx, so one band lands back on the subpanel's own 20mm station and TWO bands stop cancelling the missing offset. S5: every width choice is clamped UP to the content floor, so a floor above the default collapsed two entries onto one value, both ticked
   "test_fold_band_layout|"   # CC_PROMPT_FOLD_SEAMLESS_DRAW §1-2 (FoldBandLayoutCore.hpp): bands TILE [0,totalPx] exactly (x0==0, x1==next.x0, last==total — no gap/overlap), the single flexible band absorbs the remainder (0-flexible -> last band absorbs; >1 -> first absorbs), interior dividers PIXEL-SNAPPED integer, titleFits conservative (no two titles overlap at min HP, a fitting title never passes its band), degenerate totals (zero/negative) defined no-crash. INDEPENDENT oracle (accumulate mins, remainder to flexible — never layoutBands). Mutation-proven: dropping the flexible remainder -> 429 failures
   "test_fold_viewport|"   # Straits group viewport (FoldViewportCore.hpp): show N subpanels (1/2/4/6), scroll across the rest. maxScroll=max(0,total-visible), clampScroll in [0,maxScroll], visibleRange covers the tail at the end, arrow enablement matches the clamped position, viewport HP snapped to the even grid, reclamp on visible-change keeps the left edge stable. Independent oracles; the forgot-minus-visible mutant fails 606 checks
-  "test_store_param_probe|"   # the automation probe's verdict (StoreParamProbeCore.hpp): four states, not two. Pins the Bitwig run of 2026-12-03 -- Monsoon attached, lane at -0.59, store 0, setValue never called -- which the old readout painted GREEN because bypassed() returns false whenever wrote_ is false. Also pins why the comparison is against lastWrote and not the store (a quantising slot is not a bypass) and the NoStore guard. Mutation-proven: restoring the old rule, dropping the NoStore guard, comparing against the store, and widening eps each fail.
-  "test_sands_band_ladder|"   # the bands of one Sands container share a lane ladder. Each band geometry already static_asserts against SandsGrid, so this is the SECOND place a drift has to be defeated: proven by reverting Distribution to its own panel ladder (27 / 12.6) AND deleting the guarding assert, which this then catches at 1.5mm on lane 0 and 1.1mm on lane 1 -- the original bug, worst in the middle and nearly level at the ends.
   "test_sands_fold_width|"   # CC_PROMPT_FOLD_RESIZE_SPIKE (the WIDGET HALF) — the core EXTENSIONS the fold module needs + the saved-width law, INDEPENDENT ORACLES ONLY (never isAllowedHp — the doc's circularity note; the oracle recomputes the SPEC: a multiple of 2 inside [12,120] from the prompt's own constants): mmToPx (Rack's factor via the HP IDENTITY: 5.08mm == 15px, i.e. 75dpi per window/Svg.hpp; the old oracle asserted 96dpi and so restated the bug), contentMinHp (the min-content rule: hp*15px >= rightMm*15/5.08 px and two HP less never fits — the band's floor), the saved-width round trip (every allowed width decodes to itself), the garbage set (absent/NaN/inf/+/-huge/off-grid/below-min/over-cap -> every result SPEC-allowed, never a crash), and the min-content floor honoured through decode (with a band floor of 30 nothing decodes below it). RED FIRST: the suite did not compile before the core extension landed (mmToPx/contentMinHp absent) — the G2 compile-failure precedent. The MODEL (SandsFold.hpp) is a 1:1 delegation onto decodeSavedHp; the widget half (SandsFold.cpp) is the Rodney feel-test list
   "test_fold_undo_restore|"   # CC_FIX_FOLD_UNDO_EXACT — the exact-restore undo's PURE half: undo restores STATE, not the operation. The action records {id, oldX, newX} per moved neighbour (newX READ BACK after setModulePosForce — Rack rounds/snaps; a refused push records newX == oldX), and a recorded neighbour is restored only if STILL at the position the action left it — shouldRestoreNeighbour(currentX, expectedX, 1px), NaN/missing = skip, never a crash. The doc's mandated cases (exact restore, a user-moved module left alone, a missing module skipped, an empty list a no-op, the tolerance edge) + the MUTATION CHECK: the gate swept against an INDEPENDENT closed-interval oracle (cur in [exp-1, exp+1], finite-only — never the function under test's |difference| form) + the record shape pin (aggregate {id, oldX, newX}; the refused-push convention). RED FIRST: the suite did not compile before the core helper landed
   "test_scrub_offset|"   # CC_PROMPT_SCRUB32_BIDIR (ScrubOffsetCore.hpp): the pure +/-32 draw-offset math — FLOOR-safe split (s=-3.25 -> f=-4,frac=0.75; frac always [0,1); integer s -> frac exactly 0; the truncation bug fails 450 checks), exact k/32 representability + round trip, snapToIntegerPosition (nearest, idempotent, exact output), bridge-key indices (hi-lo==1 both directions, f<0 reads AHEAD N+|f|, f=0 = current draw), mix-CV clamp, cache half-span = K+SCRUB_K+margin; the depth-detent law (nearest stop, ties to the LARGER K, idempotent, output always a detent); and the DEPTH READ PATH - depthFromParam, which is what ParameterManager::get*Depth does with the knob, swept over the whole continuous range in 0.025 steps incl. out-of-range: every reachable position resolves to a detent, stays in bounds, spends the pool exactly and is a fixed point, and an off-detent value never reaches the engine as itself (3652 checks die against the unsnapped read master had). Independent oracles
@@ -281,6 +273,10 @@ for a in "$@"; do
 done
 
 pass=0; fail=0; failed_names=()
+# Every lint that failed, by name. A lint registers itself where it fails, so
+# adding one touches only its own block -- there is no shared condition to merge.
+fails=()
+note_fail() { case " ${fails[*]} " in *" $1 "*) ;; *) fails+=("$1");; esac; }
 
 # ── Parallel execution ────────────────────────────────────────────────────────
 # Each test (compile + run) is independent, so fan them out across cores. Set
@@ -404,13 +400,12 @@ echo "suites: $((pass+fail))  passed: $pass  failed: $fail  (test_MeloDicer excl
 # Every generated panel anchor must have a widget bind and vice-versa; catches the
 # "control is missing / panel and widget drifted" bug class as a suite failure.
 # Skipped by the name filter unless the filter matches "audit".
-audit_fail=0
 if [ -z "$filter" ] || [[ "audit" == *"$filter"* ]]; then
   echo "anchor/bind audit:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  anchor/bind audit SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/audit_anchor_bind.py"; then
-    audit_fail=1
+    note_fail "anchor/bind audit"
   fi
   echo "-----"
 fi
@@ -480,7 +475,7 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
       if [ -f "$workdir/smoke_$i.bad" ]; then
         printf "  \033[31m✗\033[0m  %s\n" "$(cat "$workdir/smoke_$i.bad")"
         grep -m 2 -E "error:" "$workdir/smoke_$i.err" | sed 's/^/       /'
-        smoke_fail=$((smoke_fail+1))
+        smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
       fi
     done
     if [ $smoke_fail -eq 0 ]; then
@@ -517,7 +512,7 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
         fi
       done
       if [ "$obj_bad" -ne 0 ]; then
-        smoke_fail=$((smoke_fail+1))
+        smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
       else
         # DEFINED: every symbol any object provides.  WANTED: every symbol any object needs.
         #
@@ -542,7 +537,7 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
         if [ -n "$missing" ]; then
           printf "  \033[31m✗\033[0m  declared but never DEFINED (this is what fails the CI link):\n"
           printf '%s\n' "$missing" | sed 's/^/       /'
-          smoke_fail=$((smoke_fail+1))
+          smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
         else
           printf "  \033[32m✓\033[0m  link-shape sweep: every symbol our %d TUs need is defined by one of them\n" "$obj_i"
         fi
@@ -569,11 +564,10 @@ fi
 # everywhere the suite runs — including the Windows runner, which is where the weak-symbol
 # bug it pins was the only one to show up.
 # Skipped by the name filter unless it matches "link".
-linkfilter_fail=0
 if [ -z "$filter" ] || [[ "link_shape_filter" == *"$filter"* ]]; then
   echo "link-shape filter:"
   if ! bash "$here/test_link_shape_filter.sh"; then
-    linkfilter_fail=1
+    note_fail "link-shape filter"
   fi
   echo "-----"
 fi
@@ -596,7 +590,6 @@ fi
 # Deliberately its own block, not folded into the smoke above: it has its own SDK
 # guard and its own skip, so neither one's wiring depends on the other's.
 # Skipped by the name filter unless it matches "port".
-portgate_fail=0
 if [ -z "$filter" ] || [[ "port_counts" == *"$filter"* ]]; then
   echo "declared-vs-bound ports:"
   if [ -z "$PYBIN" ]; then
@@ -608,7 +601,7 @@ if [ -z "$filter" ] || [[ "port_counts" == *"$filter"* ]]; then
     pg_src="$pg_dir/port_gate.cpp"
     if ! "$PYBIN" "$here/audit_anchor_bind.py" --emit-port-gate "$pg_src" >/dev/null; then
       printf "  \033[31m✗\033[0m  port gate: could not emit the TU\n"
-      portgate_fail=1
+      note_fail "declared-vs-bound ports"
     elif g++ -std=c++20 -march=nehalem -I"$here/../src" -I"$here/../dep/include" \
              -isystem "${RACK_DIR}/include" -isystem "${RACK_DIR}/dep/include" \
              -fsyntax-only "$pg_src" 2>"$pg_dir/err"; then
@@ -617,7 +610,7 @@ if [ -z "$filter" ] || [[ "port_counts" == *"$filter"* ]]; then
     else
       printf "  \033[31m✗\033[0m  declared port count != jacks bound:\n"
       grep -oE 'static assertion failed: [^\n]+' "$pg_dir/err" | sed 's/static assertion failed: /       /' | head -8
-      portgate_fail=1
+      note_fail "declared-vs-bound ports"
     fi
     rm -rf "$pg_dir"
   fi
@@ -627,194 +620,173 @@ fi
 # CA6 chokepoint: only SandsProbView composes a probability in the module layer, so a
 # strip and its OUT jack cannot report different numbers for one cell.
 # Skipped by the name filter unless it matches "prob".
-probview_fail=0
 if [ -z "$filter" ] || [[ "prob" == *"$filter"* ]]; then
   echo "prob-view chokepoint:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  prob-view chokepoint SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_prob_view_chokepoint.py"; then
-    probview_fail=1
+    note_fail "prob-view chokepoint"
   fi
   echo "-----"
 fi
 
-deparam_fail=0
 if [ -z "$filter" ] || [[ "deparam" == *"$filter"* ]]; then
   echo "de-param store law:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  de-param store law SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_deparam_store_law.py"; then
-    deparam_fail=1
+    note_fail "de-param store law"
   fi
   echo "-----"
 fi
 
-probmod_fail=0
 if [ -z "$filter" ] || [[ "probmod" == *"$filter"* ]]; then
   echo "probmod vocabulary:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  probmod vocabulary SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_probmod_vocabulary.py"; then
-    probmod_fail=1
+    note_fail "probmod vocabulary lint"
   fi
   echo "-----"
 fi
 
-storeaxis_fail=0
 if [ -z "$filter" ] || [[ "storeaxis" == *"$filter"* ]]; then
   echo "store-axis width:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  store-axis width SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_store_axis_width.py"; then
-    storeaxis_fail=1
+    note_fail "store-axis width lint"
   fi
   echo "-----"
 fi
 
-guard_fail=0
 if [ -z "$filter" ] || [[ "array" == *"$filter"* ]]; then
   echo "array-guard (P-E):"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  array-guard SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_array_guard.py"; then
-    guard_fail=1
+    note_fail "array-guard (P-E)"
   fi
   echo "-----"
 fi
 
-bandcontent_fail=0
 if [ -z "$filter" ] || [[ "bandcontent" == *"$filter"* ]]; then
   echo "band-content measure:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  band-content measure SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/test_band_content_measure.py"; then
-    bandcontent_fail=1
+    note_fail "band-content measure"
   fi
   echo "-----"
 fi
 
-edwidth_fail=0
 if [ -z "$filter" ] || [[ "edwidth" == *"$filter"* ]]; then
   echo "editor width authority:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  editor width authority SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_editor_width_authority.py"; then
-    edwidth_fail=1
+    note_fail "editor width authority"
   fi
   echo "-----"
 fi
 
-folddpi_fail=0
 if [ -z "$filter" ] || [[ "folddpi" == *"$filter"* ]]; then
   echo "fold dpi vs SDK:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  fold dpi vs SDK SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_fold_dpi.py"; then
-    folddpi_fail=1
+    note_fail "fold dpi vs SDK"
   fi
   echo "-----"
 fi
 
-portcfg_fail=0
-if [ -z "$filter" ] || [[ "portcfg" == *"$filter"* ]]; then
-  echo "container port config:"
-  if [ -z "$PYBIN" ]; then
-    printf "  \033[33m?\033[0m  container port config SKIPPED (no python found)\n"
-  elif ! "$PYBIN" "$here/lint_container_port_config.py"; then
-    portcfg_fail=1
-  fi
-  echo "-----"
-fi
-
-monparam_fail=0
 if [ -z "$filter" ] || [[ "monparam" == *"$filter"* ]]; then
   echo "monsoon param export:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  monsoon param export SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_monsoon_param_export.py"; then
-    monparam_fail=1
+    note_fail "monsoon param export"
   fi
   echo "-----"
 fi
 
-feedlint_fail=0
-if [ -z "$filter" ] || [[ "feedlint" == *"$filter"* ]]; then
-  echo "band editor feed:"
-  if [ -z "$PYBIN" ]; then
-    printf "  \033[33m?\033[0m  band editor feed SKIPPED (no python found)\n"
-  elif ! "$PYBIN" "$here/lint_band_editor_feed.py"; then
-    feedlint_fail=1
-  fi
-  echo "-----"
-fi
-
-tunepresets_fail=0
 if [ -z "$filter" ] || [[ "tunepresets" == *"$filter"* ]]; then
   echo "tuning presets:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  tuning presets SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/test_tuning_presets.py"; then
-    tunepresets_fail=1
+    note_fail "tuning presets"
   fi
   echo "-----"
 fi
 
-lockstep_fail=0
+if [ -z "$filter" ] || [[ "portcfg" == *"$filter"* ]]; then
+  echo "container port config:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  container port config SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_container_port_config.py"; then
+    note_fail "container port config"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "feedlint" == *"$filter"* ]]; then
+  echo "band editor feed:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  band editor feed SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_band_editor_feed.py"; then
+    note_fail "band editor feed"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "lockstep" == *"$filter"* ]]; then
   echo "chain model lockstep:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  chain model lockstep SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_chain_model_lockstep.py"; then
-    lockstep_fail=1
+    note_fail "chain model lockstep"
   fi
   echo "-----"
 fi
 
-distgeom_fail=0
 if [ -z "$filter" ] || [[ "distgeom" == *"$filter"* ]]; then
   echo "dist band geometry:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  dist band geometry SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_dist_band_geometry.py"; then
-    distgeom_fail=1
+    note_fail "dist band geometry"
   fi
   echo "-----"
 fi
 
-sendsgeom_fail=0
 if [ -z "$filter" ] || [[ "sendsgeom" == *"$filter"* ]]; then
   echo "sends band geometry:"
   if [ -z "$PYBIN" ]; then
     printf "  \033[33m?\033[0m  sends band geometry SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_sends_band_geometry.py"; then
-    sendsgeom_fail=1
+    note_fail "sends band geometry"
   fi
   echo "-----"
 fi
 
-if [ $lockstep_fail -ne 0 ] || [ $monparam_fail -ne 0 ] || [ $tunepresets_fail -ne 0 ] || [ $feedlint_fail -ne 0 ] || [ $fail -gt 0 ] || [ $audit_fail -ne 0 ] || [ $guard_fail -ne 0 ] || [ $smoke_fail -ne 0 ] || [ $probview_fail -ne 0 ] || [ $storeaxis_fail -ne 0 ] || [ $probmod_fail -ne 0 ] || [ $deparam_fail -ne 0 ] || [ $linkfilter_fail -ne 0 ] || [ $portgate_fail -ne 0 ] || [ $bandcontent_fail -ne 0 ] || [ $edwidth_fail -ne 0 ] || [ $folddpi_fail -ne 0 ] || [ $portcfg_fail -ne 0 ] || [ $sendsgeom_fail -ne 0 ] || [ $distgeom_fail -ne 0 ]; then
+if [ -z "$filter" ] || [[ "runallgates" == *"$filter"* ]]; then
+  echo "run_all gate registration:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  run_all gate registration SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_run_all_gates.py"; then
+    note_fail "run_all gate registration"
+  fi
+  echo "-----"
+fi
+
+if [ $fail -gt 0 ] || [ ${#fails[@]} -gt 0 ]; then
   [ $fail -gt 0 ] && echo "FAILED: ${failed_names[*]}"
-  [ $monparam_fail -ne 0 ] && echo "FAILED: monsoon param export"
-  [ $audit_fail -ne 0 ] && echo "FAILED: anchor/bind audit"
-  [ $guard_fail -ne 0 ] && echo "FAILED: array-guard (P-E)"
-  [ $probview_fail -ne 0 ] && echo "FAILED: prob-view chokepoint"
-  [ $smoke_fail -ne 0 ] && echo "FAILED: plugin-TU syntax smoke"
-  [ $linkfilter_fail -ne 0 ] && echo "FAILED: link-shape filter"
-  [ $portgate_fail -ne 0 ] && echo "FAILED: declared-vs-bound ports"
-  # These three were in the exit condition above with no line here, so a failing
-  # store-axis, probmod or de-param lint failed the suite WITHOUT NAMING ITSELF.
-  [ $storeaxis_fail -ne 0 ] && echo "FAILED: store-axis width lint"
-  [ $probmod_fail -ne 0 ] && echo "FAILED: probmod vocabulary lint"
-  [ $deparam_fail -ne 0 ] && echo "FAILED: de-param store law"
-  [ $bandcontent_fail -ne 0 ] && echo "FAILED: band-content measure"
-  [ $folddpi_fail -ne 0 ] && echo "FAILED: fold dpi vs SDK"
-  [ $portcfg_fail -ne 0 ] && echo "FAILED: container port config"
-  [ $sendsgeom_fail -ne 0 ] && echo "FAILED: sends band geometry"
-  [ $feedlint_fail -ne 0 ] && echo "FAILED: band editor feed"
-  [ $lockstep_fail -ne 0 ] && echo "FAILED: chain model lockstep"
-  [ $distgeom_fail -ne 0 ] && echo "FAILED: dist band geometry"
-  [ $tunepresets_fail -ne 0 ] && echo "FAILED: tuning presets"
-  [ $edwidth_fail -ne 0 ] && echo "FAILED: editor width authority"
+  for f in "${fails[@]}"; do echo "FAILED: $f"; done
+  # A lint used to be able to fail the suite without naming itself: it had a term
+  # in the exit condition and no line here. store-axis, probmod and de-param all
+  # did. The loop above makes that impossible -- a lint registers its own name at
+  # the point it fails, so there is no second place to forget.
   exit 1
 fi
 echo "all green"
