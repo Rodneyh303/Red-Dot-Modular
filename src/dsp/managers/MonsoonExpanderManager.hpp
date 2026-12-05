@@ -19,8 +19,6 @@ extern rack::Model* modelStraitsLaneREST;
 extern rack::Model* modelStraitsLaneACCENT;
 extern rack::Model* modelStraitsLaneVARIATION;
 extern rack::Model* modelStraitsLaneLEGATO;
-extern rack::Model* modelSandsFold;   // fold spike (hop-through in the scan; LOCKSTEP with isSuiteChainModel)
-extern rack::Model* modelSandsEastFold;   // the East fold group (same hop-through, same LOCKSTEP)
 extern rack::Model* modelSandsMacroSendSubpanel;   // the Macro send subpanel (hop-through)
 extern rack::Model* modelMonsoonShophouseMicro;
 extern rack::Model* modelSandsDistributionExpander;   // the Sands subpanel (hop-through)
@@ -288,20 +286,17 @@ struct MonsoonExpanderManager {
                         || curr->model == modelSandsDistributionExpander
                         || curr->model == modelMonsoonShophouseMicro
                         || curr->model == modelSandsPhaseDistSubpanel
-                        || curr->model == modelSandsFold   // fold spike: hop-through (LOCKSTEP with isSuiteChainModel)
                         || curr->model == modelSandsMacroSendSubpanel   // the Macro SEND subpanel:
                             //   hop-through on the widget side (isSuiteChainModel) and MISSING here,
                             //   so the engine walk broke at it while the widget side treated it as a
                             //   suite member. Pre-existing; found by lint_chain_model_lockstep.py on
-                            //   its first run. Same class as the East fold below.
-                        || curr->model == modelSandsEastFold   // the EAST fold group -- the SAME
-                            //   hop-through, and it was MISSING: added 2026-12-04 the day after the
-                            //   model landed. Without it the walk's `} else break;` made an East fold
-                            //   a FOREIGN BOUNDARY that un-bound everything past it, so a standalone
-                            //   Macro beyond it was never found and the whole Macro tier went inert.
-                            //   The CONNECTION_UI_MODEL §4 bug class, FIFTH occurrence (ChangiT2, IT,
-                            //   Dist, SandsFold). A new model must join BOTH this set and
-                            //   isSuiteChainModel -- they are LOCKSTEP and nothing enforced it.
+                            //   its first run. Same class as the fold models were.
+                            //   (The SandsFold / SandsEastFold hop-through arms were removed in
+                            //   CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0: the fold models are
+                            //   deleted until steps 1-4 rebuild them on ControlSite, same slugs.
+                            //   When they return they must rejoin BOTH this set and
+                            //   isSuiteChainModel -- they are LOCKSTEP, pinned by
+                            //   lint_chain_model_lockstep.py.)
                     ) {
                     // A HOP-THROUGH MODULE MAY STILL HOST THE MACRO TIER. The fold containers do:
                     // they have no cache slot of their own, but one of their bands is the Macro

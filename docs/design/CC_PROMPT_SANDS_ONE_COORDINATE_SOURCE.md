@@ -489,10 +489,22 @@ Step 0 is five things and no panel changes:
    ship. They are the gate for every step after this one.
 4. **The `PAIRS` parity concept** in the audit (§7 item 4), with the one entry
    `phase_distortion` ↔ `sands_phase_dist` and its allowed-difference list.
-5. **Take the point-based path out of band reach** (§7 item 1) so a band cannot place a control
-   by raw mm. Expect this to break the four band files; that is the point. Leave them broken
-   behind `#if 0` or delete their bodies — their replacement is step 1 onward and they are
-   unreleased, so nothing shipping regresses.
+5. **Delete the band code outright** (Rodney, 2026-12-05, superseding the earlier `#if 0`/stub
+   answer). No allowlist, no stub: the gate against a second copy is a compile error by removal,
+   not a lint. Delete the four band headers (`SandsMacroHostBand.hpp`, `SandsEastHostBand.hpp`,
+   `SandsDistributionBand.hpp`, `SandsSendsBand.hpp`), their four `*BandGeometry.hpp` headers (the
+   geometry is band placement too — it rebuilds in steps 1-4 with the bands), and the two fold
+   models that composed them (`SandsFold.{hpp,cpp}`, `SandsEastFold.{hpp,cpp}`). The blast radius
+   is wider than "5 includes": the fold models are woven into the expander triad, so also drop
+   their `addModel` lines (`plugin.cpp`), `plugin.json` slug blocks, externs (`Monsoon.hpp`,
+   `MonsoonExpanderManager.hpp`, `MonsoonDiscovery.hpp`), the scan/`isSuiteChainModel` arms, the
+   `lint_chain_model_lockstep.py` fold-model pin, the `*IdsCheck.cpp` geometry includes + asserts
+   (keep the frozen-enum union asserts, §4), and the tests/lints whose only subject was the band
+   code: `test_sands_band_ladder.cpp`, `test_fold_column_groups.cpp`, `lint_dist_band_geometry.py`,
+   `lint_sends_band_geometry.py`, and the `band editor feed` + `container port config` gates in
+   `run_all.sh` (both lose their only subject until the containers return). The slugs come back
+   unchanged in steps 1-4 rebuilt on `ControlSite`; CI stays green because nothing references the
+   deleted code.
 
 Then: `RACK_DIR=/home/claude/rack-sdk/Rack-SDK CPATH=/home/claude/simde bash test/run_all.sh`
 green, open a PR into `feat/fold-panel-arc`, and **stop**.
@@ -505,3 +517,12 @@ Two things to flag rather than solve, if you hit them: whether a band's `locate`
 names from the panel SVG without the band owning an SVG handle of its own, and whether the
 recorder can extract the store field from every accessor or only most of them. Both change the
 shape of later steps and both are cheaper to settle before step 1 than during it.
+
+**Both settled in step 0 (2026-12-05).** (a) `siteFromBand` takes a `panelSite` `ControlSite`
+and wraps its `locate` — the band resolves names through the standalone's `siteFromPanel`, so it
+needs no SVG handle of its own; the band transform is purely additive on top (`+ mmToPx(groupShift
++ originMm)`). (b) The recorder extracts the store field from `get*`/`set*` accessor calls and
+from `].field` subscript reads, which covers most controls honestly; it records `-` for the
+remaining case — a local-alias read (`const Set& s = ...; s.tilt`), which is exactly the phase
+pair. That `-` is not a hole: the phase pair's coverage is carried by the `PAIRS` entry instead,
+which is why both mechanisms exist.

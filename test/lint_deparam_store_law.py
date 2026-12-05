@@ -80,10 +80,10 @@ MEMBERS = [
 
     ("StraitsSandsMacroVisual",     "host", "Sands Macro"),
     ("SandsMacroSendSubpanel",      "band", "Sands Macro"),
-    # The two fold CONTAINERS. Reclassified from "band" on 2026-12-03: SandsFold is the thing
-    # bands are hosted IN, so the law's "(or container-owned)" clause is about these two.
-    ("SandsFold",                   "container", "Sands Macro"),
-    ("SandsEastFold",               "container", "Sands East"),
+    # The two fold CONTAINERS (SandsFold "Sands Macro" container, SandsEastFold "Sands East"
+    # container) were listed here until CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0 deleted
+    # both models — they are rebuilt on ControlSite in steps 1-4 and their MEMBERS entries
+    # (role "container", every param store-backed) return with them.
 
     ("StraitsEastSandsVisual",      "host", "Sands East"),
     ("SandsDistributionExpander",   "band", "Sands East"),

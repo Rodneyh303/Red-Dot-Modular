@@ -81,6 +81,7 @@ TESTS=(
   "test_scrub_depth|$PE $GS $SE"   # CC_PROMPT_SCRUB32 Part B: per-stream MA DEPTH K - the OTHER copula-window parameter, carried by the SAME CopulaWindowLatch as slew and committed by the ONE consume() (Part A generalised, not a second mechanism). Runtime K 1..64 per stream: first-K taps L2-normalised, weight tail ZEROED so the full-K fixed-reduction sumZ is bit-exactly unchanged, and draws beyond K are never FETCHED (the cache budget law K+scrub+margin<=half-span stays honest at deep offsets). The scrub budget follows the DRAW-FIXED K (splitScrubAt with maxScrubForK - the fixed +/-32 internal clamp silently capped a K=16 stream's legal +/-80, caught here by D2). D1 depth is draw-fixed: mid-phrase latches never re-bake; the boundary consumes to the latest K and re-derives (64->4 at r=0.6; NOTE 64->48 at r=0.6 re-derives bit-identical buffers - dropped tail mass ~1e-21, the prompt's budget-trade-is-free-at-low-r physics, correct not a bug); D2 the crab law holds at any K incl. offset 60 at K=16; D3 the ACCEPTED JUMP: a K commit that shrinks the range clamps a deep offset to the new budget; D4 K=1 is the raw draw (r-invariant); D5 marginal uniformity at K in {16,32} (family-wise 1% KS); D6 the draw-cache PRUNE SPAN covers a legal gather at every depth detent - gather at the deepest offset K affords, then prune again in isolation and assert nothing the gather read was evicted (the pre-fix span rebuilt the number from a stale local SCRUB_K of 6, giving 86 against a reach of 96 at EVERY detent, so the 10 deepest churned per gather; mutant dies here and at the static_assert in PatternEngine.hpp)
   "test_bridge_per_cell|$PE $GS $SE"   # feat/bridge-per-cell-xi: INDEPENDENT bridge innovations per cell (xi keyed pairIndex*stride+fi, memoised in ZWindowCache beside z0/z1). X1 cross-cell independence at held frac (the A/B discriminator: shared-xi parent FAILS with corr~v, this branch ~0); X2 revisit determinism (Philox replay, bitwise); X3 the three fill paths (miss / lazy z-hit / ForVoice partial) agree bitwise, incl. the xi-HIT cached path; X4 integer positions draw no xi (sqrtV==0, xiValid stays false); BENCH hit-path wiggle + cold jump at 16 voices + raw ns/draw
   "test_scrub_cache_dither|$PE $GS $SE"   # perf: 2-slot z/xi cache (boundary dither = pure hits, both pairs resident; value-invisible memo of a pure function) + 1/512-draw mix deadband in refreshVisualCache (sub-audible CV ripple on a parked offset no longer re-blends every frame tick). D1 slots keep both pairs under dither; D2 revisits bitwise; D3 deadband red/green (old raw != compare FAILS it); D4 invalidate clears both slots; BENCH dither at hit cost
+  "test_control_site|"   # CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0: the ONE coordinate source (ui/ControlSite.hpp). siteFromPanel = the kit seam (findNamed + centerOf) verbatim; siteFromBand = the §3 TRANSFORM, px_band = panel centre + mmToPx(groupShiftMm + originMm), y untouched, asserted bit-exact against fold::mmToPx over East's real group numbers incl a hidden-group shift; locate false IS "this panel does not show that control" (anchor absent / groupOf -1 / group hidden); the port-id bases ride the struct (Distribution's inBase 39). Px POD not rack::Vec so it is unit-testable in the rack-free shim.
   "test_cycle_mode|"   # CC_PROMPT_UAS_CYCLE_PHRASE_MODE (CycleModeCore.hpp): the Cycle Phrase/Custom LAW — Phrase L=transport (NOT the 32 cap: the bug-23 fix, so a 16-step pattern REPEATS every lap; that mutant fails 68), O locked 0, R=transport offset 1:1 negative-safe; the read law rotates WITHIN the phrase (a lap is a permutation of 0..L-1 — the slide mutant fails 2505), first step reads the cell AT the global offset; identity = Phrase && R==0 && forward (replaces the L==cap sentinel); Phrase->Custom adopts the effective window (no audible jump), Custom->Phrase discards. Independent oracles
   "test_moving_average_copula|"   # the NEGATIVE-r / anti-correlation copula path (test_GaussianCopula covers positive r: SUM w^2==1, apply(u,0) passthrough, KS uniformity — this fills the r<0 gap): symmetric -R_MAX clamp, alternating-sign geometric ratio, lag-1 correlation NEGATIVE for r<0 (hocket) and odd in r, apply(u,r<0) finite+uniform
   "test_GaussianCopula|"
@@ -720,25 +721,15 @@ if [ -z "$filter" ] || [[ "tunepresets" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ -z "$filter" ] || [[ "portcfg" == *"$filter"* ]]; then
-  echo "container port config:"
-  if [ -z "$PYBIN" ]; then
-    printf "  \033[33m?\033[0m  container port config SKIPPED (no python found)\n"
-  elif ! "$PYBIN" "$here/lint_container_port_config.py"; then
-    note_fail "container port config"
-  fi
-  echo "-----"
-fi
+# container port config: the gate was removed in CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE
+# step 0. Its only subjects were the config()-calling ContainerModule subclasses
+# SandsFold / SandsEastFold, both deleted here; the lint would report "no ContainerModule
+# subclass found to check" until steps 1-4 rebuild the containers, when this gate returns.
 
-if [ -z "$filter" ] || [[ "feedlint" == *"$filter"* ]]; then
-  echo "band editor feed:"
-  if [ -z "$PYBIN" ]; then
-    printf "  \033[33m?\033[0m  band editor feed SKIPPED (no python found)\n"
-  elif ! "$PYBIN" "$here/lint_band_editor_feed.py"; then
-    note_fail "band editor feed"
-  fi
-  echo "-----"
-fi
+# band editor feed: the gate was removed in CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0.
+# Its only subjects were the Sands*Band.hpp host bands placing a SandsVisualEditorV4 (Macro
+# + East), both deleted here. The feeds (feedMacroEditor/feedEastEditor, ui/SandsEditorFeed.hpp)
+# survive; the bands that CALL them return in steps 1-4, when this gate returns with them.
 
 if [ -z "$filter" ] || [[ "lockstep" == *"$filter"* ]]; then
   echo "chain model lockstep:"
@@ -750,22 +741,12 @@ if [ -z "$filter" ] || [[ "lockstep" == *"$filter"* ]]; then
   echo "-----"
 fi
 
-if [ -z "$filter" ] || [[ "distgeom" == *"$filter"* ]]; then
-  echo "dist band geometry:"
+if [ -z "$filter" ] || [[ "wiring" == *"$filter"* ]]; then
+  echo "panel wiring goldens + pairs:"
   if [ -z "$PYBIN" ]; then
-    printf "  \033[33m?\033[0m  dist band geometry SKIPPED (no python found)\n"
-  elif ! "$PYBIN" "$here/lint_dist_band_geometry.py"; then
-    note_fail "dist band geometry"
-  fi
-  echo "-----"
-fi
-
-if [ -z "$filter" ] || [[ "sendsgeom" == *"$filter"* ]]; then
-  echo "sends band geometry:"
-  if [ -z "$PYBIN" ]; then
-    printf "  \033[33m?\033[0m  sends band geometry SKIPPED (no python found)\n"
-  elif ! "$PYBIN" "$here/lint_sends_band_geometry.py"; then
-    note_fail "sends band geometry"
+    printf "  \033[33m?\033[0m  panel wiring goldens SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/audit_anchor_bind.py" --check-wiring; then
+    note_fail "panel wiring goldens + pairs"
   fi
   echo "-----"
 fi
