@@ -31,6 +31,71 @@ curve editor never placed, the fold never registered as the Macro visual.
 The bands did not only re-derive the panels. They left the one check that catches an
 omission. Fixing the four bugs one at a time does not fix that.
 
+## THE RULE ON EVERY STEP: refactoring an existing module is gated on proving no impact
+
+Rodney 2026-12-05: *"Any change refactoring of existing module gated on no impact."*
+
+Every standalone named here ships and has been feel-tested. Moving one onto a shared builder
+buys the user nothing, so the only acceptable outcome is that it behaves identically. "I read
+the diff and it looks equivalent" is not the gate — that is the reasoning that produced the four
+bugs. **Record the panel's wiring before the change, and assert it afterwards.**
+
+### The mechanism already exists in this repo. Use it, do not invent a second one.
+
+- `test/test_stage2b_pregates.cpp:601` is the pattern: `<bin> --record` writes the oracle once at
+  the pre-change tip, every run after verifies against it, and the failure message tells you to
+  record at the tip if it is missing. The file lands in `test/goldens/`.
+- `test/audit_anchor_bind.py` already has the parser: `read_binds(widget_paths)` with
+  `_BIND_SITE_RE` and `_args_after()` pull every bind call site and its arguments out of the
+  widget source. `emit_port_gate()` is the precedent for emitting a derived artefact from it.
+
+So this is a new **output mode** on `audit_anchor_bind.py`, not a new tool.
+
+### What the golden records, per control
+
+One line per bound control, sorted, for each module being refactored:
+
+- the anchor name
+- the bind kind (`param` / `input` / `output` / `widget` / `light`)
+- the widget type
+- the id expression as source text
+- **the store field the accessor touches** (`s.tilt`, `s.atomLevel`, `getGlobalAtten(l, c)` …)
+
+Record the *field*, not the whole lambda, wherever it can be extracted. The field is the
+behaviour; the variable name around it is not. That distinction is what lets the phase pair's
+`ch` → `set` rename pass a gate that a byte-compare would fail for the wrong reason.
+
+### Order of operations, per step
+
+1. On the branch, before touching the panel: run the recorder, commit the golden. It describes
+   the module as it ships today.
+2. Make the change.
+3. The suite must show the golden unchanged. Not re-recorded — unchanged.
+4. Only then hand it over for the Rack feel-test.
+
+A golden that has to change is not automatically wrong, but it stops being a gate the moment it
+is re-recorded silently. Any edit to a committed golden is its own commit, naming every line
+that moved and why.
+
+### Two cheaper gates that come free
+
+- **`git diff --stat res/panels/` must be empty** for any step not meant to move art. For the
+  phase pair's one-generator collapse, the two emitted SVGs must be byte-identical to what the
+  two old scripts produced — that is the strongest available proof that the collapse changed
+  nothing, and it costs one command.
+- `audit_anchor_bind.py`'s existing per-family counts already fail if a control is lost or
+  gained. Keep them passing at every step, not just at the end.
+
+### What this does NOT prove, stated so nobody claims it does
+
+The golden covers the panel's wiring: which controls exist, what they are, and what data each
+one touches. It says nothing about how the panel LOOKS. So the art change (drawing clipped SVG
+instead of hand-rolled nvg) is outside it entirely and needs the human's eye — which is why that
+step is ordered onto Distribution and Sends first, and why it carries a fallback.
+
+It also says nothing about engine behaviour. Where a step touches anything past the panel, that
+needs its own test that fails before and passes after, per CLAUDE.md.
+
 ## 2. The target shape, and the budget
 
 **One new type for the whole migration.** Not one per panel, not an interface hierarchy.
@@ -281,12 +346,17 @@ Three things, all in step 0, before any panel moves.
 
 ## 8. Order
 
-Step 0 is the gate (§7) plus `ControlSite`. No panel moves until the suite is green with the
-point-based path gone and the audit extended.
+Step 0 is the gate (§7) plus `ControlSite` plus the no-impact recorder (the RULE section above).
+No panel moves until the suite is green with the point-based path gone, the audit extended, and
+the recorder able to emit a golden for a module that has not been touched yet.
 
-Then, per panel: move the standalone's body into the shared builder, point the standalone at
-it with `siteFromPanel`, run the suite, **stop and let the human feel-test the standalone**.
-Then point the band at it with `siteFromBand` and let the human feel-test the band.
+Then, per panel: **record the golden first**, move the standalone's body into the shared builder,
+point the standalone at it with `siteFromPanel`, run the suite and show the golden unchanged,
+then **stop and let the human feel-test the standalone**. Only after that, point the band at it
+with `siteFromBand` and let the human feel-test the band.
+
+A step is not done because it compiles and the suite is green. It is done when the golden is
+unchanged and the human has said the panel feels right.
 
 Panel order: **Distribution, Macro, East, Sends.**
 
