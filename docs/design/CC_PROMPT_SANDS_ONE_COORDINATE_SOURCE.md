@@ -1,6 +1,6 @@
 # CC PROMPT — Sands lift and shift: one coordinate source per panel
 
-Target branch: `feat/sands-lift-and-shift`, cut from `feat/fold-panel-arc`.
+Work branch: `feat/sands-controlsite`, cut from `feat/fold-panel-arc`.
 PRs target `feat/fold-panel-arc` (CLAUDE.md: the fold/panel arc is the one exception to
 master-is-default).
 
@@ -447,13 +447,33 @@ Nothing in this prompt is waiting on a decision. Start at step 0.
 ## 13. How to start — step 0, and nothing past it
 
 ```
-git checkout feat/sands-lift-and-shift
+git checkout feat/fold-panel-arc
+git pull --ff-only
 git checkout -b feat/sands-controlsite
 ```
 
-Cut from this branch, not from the arc: the arc does not carry this prompt yet (PR #456 is
-open). Read `CLAUDE.md`, then `docs/design/CHAT_HANDOFF.md`, then this file end to end before
-writing anything.
+Read `CLAUDE.md`, then `docs/design/CHAT_HANDOFF.md`, then this file end to end before writing
+anything.
+
+**Registering a new gate in `test/run_all.sh`.** Step 0 adds gates, and the way to do that
+changed on 2026-12-05 (#459). A gate now names itself where it fails and appears nowhere else:
+
+```
+if [ -z "$filter" ] || [[ "<tag>" == *"$filter"* ]]; then
+  echo "<name>:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  <name> SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/<script>.py"; then
+    note_fail "<name>"
+  fi
+  echo "-----"
+fi
+```
+
+No declaration, no term in the exit condition, no echo line — those three places were a merge
+conflict magnet and a careless resolution dropped gates while the suite stayed green.
+`test/lint_run_all_gates.py` fails the suite if a block runs a python gate without a
+`note_fail`, so a gate you forget to register cannot pass quietly. Keep that lint's block last.
 
 Step 0 is five things and no panel changes:
 
