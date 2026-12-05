@@ -252,16 +252,13 @@ Distribution standalone and the Distribution band both feel right.
 
 ## 9. Not in scope on this branch
 
-- **Phase distortion is not a Sands panel, despite the name.** `SandsPhaseDistSubpanel`
-  (audit key `sands_phase_dist`, 73 anchors) is **not** in the Sands Macro group or the Sands
-  East group — check `GROUP_PANEL_INVENTORY.md` §2 and §3, which list host + Sends +
-  Distribution and host + Distribution. It is in no band enum, and the expander walk has it
-  as "hop-only (never a boundary, never a host)". Its own header says why: Distribution
-  modifies probabilities, phase distortion modifies transport, and sharing a module was a
-  surprise dependency between two things that share only the maths. The "Sands" prefix
-  records that the panel borrows the Distribution grid layout, nothing more. **Do not migrate
-  it, do not add it to a band list, and do not read `sands_phase_dist` as one of the Sands
-  panels.** A rename is queued separately, on master.
+- **Phase distortion.** `SandsPhaseDistSubpanel` (audit key `sands_phase_dist`, 73 anchors) is
+  a **candidate** band of the Sands Macro group, not a band today — Rodney 2026-12-05, recorded
+  in `GROUP_PANEL_INVENTORY.md` §2. It is in no band enum and the expander walk has it as
+  "hop-only (never a boundary, never a host)". **Do not migrate it and do not add it to a band
+  list on this branch.** It declares no ports at all (`config(0, 0, 0, 0)`), and a jackless band
+  consumes no port id, so it can be appended to `BandId` later without moving a base or
+  renumbering anything. Nothing about it needs to happen before or during this work.
 
 - **`EastTierSurface`.** A fold-hosted East still registers as nothing. The not-done note in
   `src/dsp/MacroTierSurface.hpp` stays. A previous attempt at this retype was scoped by
