@@ -12,9 +12,10 @@
 // view state the standalone rebuilds per draw, and moving that into a band is the piece most
 // likely to go wrong silently, so it ships separately (the standalone band deferred it too).
 //
-// THE ROLE is the GROUP's: the shared builder reads it from the host container's macroRole
-// (ContainerModule), so this table is identical for the Macro group and the East group — they
-// differ only in the container's role flag and in the band id / port base the group assigns.
+// THE ROLE is the GROUP's, and it is declared HERE, in the descriptor. Global-on-Macro and
+// per-voice-on-East is the distinction between the two groups, so the role is the identity of
+// the group that hosts the band rather than something a container stores. The East group's
+// table will be this one with macroRole false, a different band id and a different port base.
 //
 // Per-control coordinates come from the standalone SVG (the §3 point); only the column table and
 // the bound come from SandsDistributionBandGeometry.hpp. The name->group map is that header's
@@ -65,6 +66,11 @@ inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
 
     /*svgPath*/      "res/panels/SandsDistribution_dark.svg",
     /*groupOf*/      &sandsDist::colGroupOfAnchor,
+
+    // SandsFold is the MACRO group, so this band writes the global warp row. The East group's
+    // descriptor, when it arrives, says false here — and because there is no default anywhere,
+    // omitting it is a compile error rather than a silent global write.
+    /*macroRole*/    true,
 
     /*place*/        &buildSandsDistributionControls<SandsBandHostWidget, fold::ContainerModule>,
     /*feed*/         nullptr,

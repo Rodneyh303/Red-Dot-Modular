@@ -137,13 +137,12 @@ struct ContainerModule : rack::engine::Module {
     std::vector<int> enabledBands;
     int panelHp = 0;                 // ALWAYS an allowed width: every write goes through the clamp
 
-    // THE GROUP'S ROLE, read by a hosted Distribution band's shared builder (mod->macroRole):
-    // true = write the GLOBAL warp row (the Macro group), false = the displayed voice's own row
-    // (the East group). It rides the container, not the band, because the role is fixed by which
-    // GROUP hosts the band (GROUP_PANEL_INVENTORY §2) — so the one shared builder resolves it
-    // from its host and the band class stays identical across both groups. A container that hosts
-    // no Distribution band leaves it at the default; the cost is one atomic.
-    std::atomic<bool> macroRole{true};
+    // NO macroRole HERE. A Distribution band's global-vs-per-voice role lives in its
+    // FoldBandDescriptor, because global-on-Macro and per-voice-on-East IS the distinction
+    // between the two groups — so the role is the identity of the hosting group, not an
+    // independent setting a container stores. This briefly was an atomic<bool> defaulting to
+    // true: a cached copy of what the container already is, and wrong by default for East,
+    // which would have silently written the global warp row.
 
     // A concrete container returns its band list here, in declaration order. Called by config()
     // time for the port union and by the widget for layout, so it must be stable and cheap.

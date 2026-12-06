@@ -59,12 +59,24 @@ struct FoldBandDescriptor {
     const char*     svgPath;           // the standalone panel's SVG, read for anchor centres
     int           (*groupOf)(const std::string& name);
 
+    // ── the group's role ──
+    // true = a hosted Distribution band writes the GLOBAL warp row (the Macro group),
+    // false = the displayed voice's own row (the East group). It lives HERE and not on the
+    // container because it is not an independent setting: global-vs-per-voice IS the Macro/East
+    // distinction, so the role is the identity of the group that hosts the band. The standalone
+    // expander resolves the same fact by walking the chain for its host model
+    // (SandsDistributionExpander::resolveMacroRole — "The role is a TOPOLOGY answer").
+    // It was briefly an atomic<bool> on ContainerModule defaulting to true, which is a cached
+    // copy of what the container already is, and wrong by default for East.
+    bool            macroRole;
+
     // ── THE THREE BEHAVIOUR FIELDS (§3) ──
     // place: the shared builder, instantiated on SandsBandHostWidget + ContainerModule.
     // feed:  the per-frame editor update (null until a band hosts a live editor — Distribution
     //        defers its curve editor, so it is null here).
     // draw:  band art (null = none; the container paints the background and dividers).
-    void (*place)(SandsBandHostWidget* host, fold::ContainerModule* mod, const ControlSite& site);
+    void (*place)(SandsBandHostWidget* host, fold::ContainerModule* mod, const ControlSite& site,
+                  std::function<bool()> macroRoleOf);
     void (*feed)(SandsBandHostWidget* host, fold::ContainerModule* mod);
     void (*draw)(const rack::widget::Widget::DrawArgs& args, float x0Px);
 };
@@ -144,7 +156,10 @@ struct FoldBand : fold::IFoldBand {
         std::set<std::string> before;
         for (auto& kv : host->kit_.bound) before.insert(kv.first);
 
-        d_.place(host, dynamic_cast<fold::ContainerModule*>(host->module), site);
+        // The role is a constant for a band: fixed by the group that hosts it, read from the
+        // descriptor, captured by value. Only the standalone expander needs a live read.
+        d_.place(host, dynamic_cast<fold::ContainerModule*>(host->module), site,
+                 [role = d_.macroRole]() { return role; });
 
         for (auto& kv : host->kit_.bound)
             if (before.find(kv.first) == before.end()) {

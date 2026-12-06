@@ -53,7 +53,8 @@ struct SandsFold : redDot::fold::ContainerModule {
     void dataFromJson(json_t* rootJ) override { foldStateFromJson(rootJ); }
 
     SandsFold() {
-        macroRole.store(true, std::memory_order_relaxed);   // the Macro group: the GLOBAL warp row
+        // The Macro group's global warp row is declared by kSandsDistributionDescriptor's
+        // macroRole, not stored here: the role belongs to the group that hosts the band.
 
         // ORDER MATTERS: the band list is filled FIRST, because config() sizes the port space
         // from it (unionInCount/unionOutCount walk allBands through the port plan).
