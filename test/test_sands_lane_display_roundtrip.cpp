@@ -1,27 +1,31 @@
-// test_sands_lane_display_roundtrip.cpp — CC_PROMPT_SANDS_STEP2_FIXUP §2.
+// test_sands_lane_display_roundtrip.cpp — CC_PROMPT_SANDS_STEP2_FIXUP §2, the DISPLAY-READ half.
 //
 // THE REPORTED BUG (2026-12-05): the Sands probability lanes display 16 columns and cannot be
 // extended, on both the Macro standalone and the Macro fold band. "16" is the pre-STEPS_32 cap.
 //
-// §2 asks for a test that a lane length of 32 survives the write/read round trip, because a
-// state bug without a test is the one that comes back. test_pattern_length_cap already pins the
-// AUTHORING clamp (setStrand → the raw lorRef store reports 32, not 16). What it does NOT pin is
-// the DISPLAY-READ side: the feed (SandsEditorFeed.hpp) does not read lorRef — it reads the
-// effective* accessors (effectiveMonoLaneLor for V1, effectiveLaneLor for V2+), and those are
-// what set the editor's visible window via setLaneDisplayLOR. A re-cap to 16 hiding in the read
-// path, or in the macro-delegated poly read the Macro display uses, would leave the authoring
-// test green while the panel still showed 16. This pins the read side.
+// THE §2 CHAIN HAS THREE SEGMENTS: the gesture (a length drag), the commit (the drag → the
+// store), and the display READ (the store → the editor's visible window). "Cannot be extended"
+// is a gesture/commit claim, so the DRAG boundary is pinned where the drag reducer lives:
+// test_LorDrag GATE 16 (an END-edge length drag reaches the full ring, 32, and commits 32) and
+// GATE 17 (the commit's engine clamp is kLaneLengthMax, not a literal 16 — the §F change, pinned
+// at the source so it fails against the pre-§F literal).
 //
-// WHAT THIS ESTABLISHED (reported in the PR): every engine path round-trips 32. The authoring
-// clamps use kLaneLengthMax (publishGlobal, the macro populate, pushVoiceLorEditor, setStrand),
-// the stores are kStepStorage(32)-wide, the generation loops run to kPatternLengthCap(32), and
-// the effective* read accessors apply only lorRowClamp_ (min 1, no upper cap). The one literal
-// 16 left in the window path is VL_HI in the voice-LOR CV fold (Monsoon.cpp) — a DELIBERATE
-// calibration that applies ONLY when a CV jack is patched into the voice-range input, so the
-// drag/authoring path the bug report describes ("cannot be extended") does not ride it. So this
-// test PASSES: the engine is not the 16-column cap. If Rack still shows 16 after the §1 editor
-// unification, the cause is in the widget path (the editor's own drag/draw, needing a Rack
-// feel-test), not the engine — which halves the search, per the prompt's own §3 guidance.
+// THIS FILE pins the THIRD segment, the display read, which neither of those nor
+// test_pattern_length_cap covers. test_pattern_length_cap reads the raw lorRef store; the feed
+// (SandsEditorFeed.hpp) does NOT — it reads the effective* accessors (effectiveMonoLaneLor for
+// V1, effectiveLaneLor at the macro rep-voice for the Macro poly display), and those set the
+// visible window via setLaneDisplayLOR. A re-cap to 16 hiding in the read accessors, or in the
+// macro-delegated poly read, would leave both the authoring test and the drag gates green while
+// the panel still showed 16. So this writes a length-32 lane into the store the feed reads and
+// asserts the effective* accessors read it back as 32.
+//
+// WHAT THIS ESTABLISHED (reported in the PR): the read accessors round-trip 32. With the gesture
+// (test_LorDrag 16) and the commit clamp (test_LorDrag 17) pinned too, every Rack-free segment of
+// the §2 chain delivers 32. The one literal 16 left in any window path is VL_HI in the VOICE-LOR
+// CV fold (Monsoon.cpp:~2117) — a DELIBERATE calibration that engages ONLY when a CV jack is
+// patched into the voice-range input (macroVoiceLorCvConnected), a DIFFERENT store from the
+// per-lane LOR the length drag writes, so an unpatched module's lane drag never rides it. If Rack
+// still shows 16, the cause is in the widget draw/redraw, not any headless segment.
 //
 // Build (run_all.sh): test_sands_lane_display_roundtrip|$SE $GS $PE $CE
 #include <cstdio>
