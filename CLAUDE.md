@@ -52,6 +52,13 @@ Plain, direct language. No AI clichés, buzzwords or pseudo-profound metaphors.
 - Unit tests (pure, no Rack): `bash test/run_all.sh` (all) or `bash test/run_all.sh <name>`
   (one). `test/run_all.sh` is the source of truth for compile lines + the TESTS[] registry —
   add new tests there; don't trust per-file "Compile:" header comments.
+- ON WINDOWS, RUN IT FROM THE MSYS2 SHELL. That is where it works, and where the toolchain
+  on PATH is the MinGW one the script expects. Run it from anywhere else and you get a pile
+  of environment failures that look like script bugs and are not: "Cannot create temporary
+  file in C:\Windows", `simde/x86/sse4.2.h: No such file`, `UnicodeEncodeError` on the tick
+  marks, and `M_PI`/`M_SQRT2` undeclared in the port gate while the plugin build of the same
+  headers succeeds. A session lost most of a task to this on 2026-12-06 and nearly "fixed"
+  run_all.sh for it. Don't patch the script — change shell.
 - Panel geometry: `python3 test/audit_anchor_bind.py` — asserts every generated panel anchor
   has a matching widget bind and the counts match the lane constants. Runs in CI via run_all.
 - Full plugin build (needs Rack SDK, usually the human's job): `make RACK_DIR=/path/to/Rack-SDK`.
