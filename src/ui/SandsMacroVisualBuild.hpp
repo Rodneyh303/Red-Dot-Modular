@@ -237,6 +237,7 @@ void buildSandsMacroEditor(W* w, const ControlSite& site,
         if (lane < 0 || lane > 4) return;
         const int b0=before[0], b1=before[1], b2=before[2];
         const int a0=after[0],  a1=after[1],  a2=after[2];
+        INFO("[LORDIAG] commit lane=%d before=%d after=%d", lane, b0, a0);   // DIAG throwaway
         redDot::applyAndPushStoreEdit<Monsoon>(m, "LOR edit",
             [lane, b0,b1,b2, a0,a1,a2, ed](Monsoon& mm, bool redo) {
                 const int L = redo?a0:b0, O = redo?a1:b1, R = redo?a2:b2;

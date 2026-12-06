@@ -425,6 +425,18 @@ struct ContainerWidget : rack::app::ModuleWidget {
             IFoldBand* b = bandById(p.id);
             if (b) b->place(this, p.x0Px);     // x0Px is absolute: the chrome is in it
         }
+        // DIAG throwaway: one [LAYDIAG] rect per DECLARED band, so a band that should be
+        // enabled but got no placement (the Distribution-not-returning case) prints x/w = -1.
+        for (IFoldBand* b : m->allBands()) {
+            if (!b) continue;
+            const BandPlacement* pp = nullptr;
+            for (const BandPlacement& p : placements) if (p.id == b->bandId()) { pp = &p; break; }
+            INFO("[LAYDIAG] rect band=%d x=%.1f w=%.1f enabled=%d",
+                 b->bandId(),
+                 pp ? pp->x0Px : -1.f,
+                 pp ? (pp->x1Px - pp->x0Px) : -1.f,
+                 pp ? 1 : 0);
+        }
     }
 
     // Only the PLACED bands get stepped. An enabled band that has not been placed yet has no
@@ -545,6 +557,7 @@ struct ContainerWidget : rack::app::ModuleWidget {
     // SandsDistributionBand is a 48.75 HP interior band with 56 mod jacks that answers it
     // FALSE -- keyed on that flag, the guard would have let 56 cables vanish unasked.
     bool toggleBand(int id, bool on) {
+        INFO("[LAYDIAG] toggle band=%d enabled=%d", id, on ? 1 : 0);   // DIAG throwaway
         ContainerModule* m = containerModule();
         if (!m || !m->setBandEnabled(id, on)) return false;
         resizeWithHistory(m->minContentHp());

@@ -220,6 +220,13 @@ struct FoldBand : fold::IFoldBand {
         // pointers and the feed would read a null editor.
         if (host->bandEditor_ && host->bandEditor_ != edBefore)   placed_.push_back(host->bandEditor_);
         if (host->bandTabs_   && host->bandTabs_   != tabsBefore) placed_.push_back(host->bandTabs_);
+
+        // DIAG throwaway: extentPx = rightmost edge reached by this band's placed widgets
+        // (0 if it placed none — the Distribution-not-returning tell).
+        float extentPx = 0.f;
+        for (auto* w : placed_) if (w) { const float r = w->box.pos.x + w->box.size.x; if (r > extentPx) extentPx = r; }
+        INFO("[LAYDIAG] placed band=%d extentPx=%.1f widgets=%zu names=%zu",
+             bandId(), extentPx, placed_.size(), placedNames_.size());
     }
 
     void draw(const rack::widget::Widget::DrawArgs& args, float x0Px) const override {
@@ -230,6 +237,8 @@ struct FoldBand : fold::IFoldBand {
     // Drop the widgets this band added (removeChild + delete, the panel-band teardown), clear its
     // bound entries off the shared kit, and null the knob registry it wrote.
     void releasePlaced() override {
+        const size_t diagDeleted = placed_.size();        // DIAG throwaway
+        const size_t diagErased  = placedNames_.size();   // DIAG throwaway
         for (rack::widget::Widget* w : placed_) {
             if (!w) continue;
             if (w->parent) w->parent->removeChild(w);
@@ -254,6 +263,8 @@ struct FoldBand : fold::IFoldBand {
         }
         placed_.clear();
         placedNames_.clear();
+        INFO("[LAYDIAG] released band=%d deleted=%zu erased=%zu",
+             bandId(), diagDeleted, diagErased);   // DIAG throwaway
     }
 
     void step(rack::app::ModuleWidget* hostMW) override {

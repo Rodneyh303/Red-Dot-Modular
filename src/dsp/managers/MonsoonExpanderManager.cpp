@@ -23,6 +23,12 @@ static_assert((uint32_t)dotModular::SB_CA_M == (1u << 5), "CA_M bit out of sync 
 
 using namespace rack;
 
+// DIAG throwaway (diag/sands-16-and-distribution): bumped each time the poly polyLenERef
+// loop below actually writes a voice's lane length from the Macro globals. Read by the
+// [LORDIAG] gate line in MonsoonSandsManager.cpp to tell whether writer B runs at all now
+// that SandsFold derives the Macro surface. Delete with this branch.
+int g_lordiagWriterBRan = 0;
+
 // Who owns V1/mono direction on lane? The ONE place that decides — see the header.
 // Precedence (CC_PROMPT_UI_TO_RESOLVER_SPEC step 2, direction — the stale pre-QMIX
 // `lane >= 4` carve-out DELETED, resolving the flagged CC_PROMPT_08 artifact):
@@ -1016,6 +1022,7 @@ void MonsoonExpanderManager::macroPopulationProduce_(SequencerEngine& engine) {
         // memoized lookupMonsoon — one walk per generation, not per tick.
         auto* mmV = redDot::lookupMonsoon(macroVis->asModule());
         for (int v = 1; v <= effPolyVoices; ++v) {
+            ++g_lordiagWriterBRan;   // DIAG throwaway: writer B (poly lane-length push) ran
             // Global LOR per lane (Macro owns → no per-voice/ownership branch).
             // macroBase[lane][item]: item 0=LEN 1=OFF 2=ROT, engine-lane indexed.
             for (int lane = 0; lane < PL::PL_LANES; ++lane) {

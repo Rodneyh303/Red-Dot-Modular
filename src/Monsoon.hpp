@@ -1140,6 +1140,7 @@ struct Monsoon : Module {
     float getGlobalLor(int lane, int c) const {
         return (gLaneOk(lane) && c >= 0 && c < 3) ? editor.globalLor[lane*3 + c] : 0.f; }
     void  setGlobalLor(int lane, int c, float x) {
+        INFO("[LORDIAG] setGlobalLor lane=%d c=%d x=%.1f", lane, c, x);   // DIAG throwaway
         if (gLaneOk(lane) && c >= 0 && c < 3) editor.globalLor[lane*3 + c] = x; }
     float getGlobalSpread(int lane) const { return gLaneOk(lane) ? editor.globalSpread[lane] : 0.f; }
     void  setGlobalSpread(int lane, float x) { if (gLaneOk(lane)) editor.globalSpread[lane] = x; }

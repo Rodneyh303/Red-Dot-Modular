@@ -66,11 +66,16 @@ inline void feedMacroEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) 
     // slot (they differ -- slot 0 is the mono voice).
     const int  repVoice = eng.macroLaneRepVoice();
     const auto repSlot  = dotModular::VoiceResolver::slot(repVoice + 1);
+    static unsigned s_lordiagFeedTick = 0;   // DIAG throwaway rate limit (per frame)
+    const bool lordiagFeed = ((s_lordiagFeedTick++ & 0x3F) == 0);
     for (int l = 0; l < lanes; ++l) {
         int ownLen = 16, ownOff = 0, ownRot = 0;
         SequencerEngine::LaneDir ownDir;
         eng.effectiveLaneLor(repSlot, eng.strandLaneId(l), ownLen, ownOff, ownRot, ownDir);
         ownLen = std::max(1, ownLen);
+        if (lordiagFeed)
+            INFO("[LORDIAG] feed l=%d strandLane=%d repSlot=%d ownLen=%d",
+                 l, eng.strandLaneId(l).l, repSlot.v, ownLen);
         ed->setLaneDisplayLOR(l, ownLen, ownOff, ownRot);
 
         int pl = ownLen, po = ownOff, pr = ownRot;

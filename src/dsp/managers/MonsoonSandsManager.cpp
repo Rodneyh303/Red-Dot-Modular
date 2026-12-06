@@ -685,6 +685,16 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
 void MonsoonSandsManager::publishGlobalProduce_(Monsoon& ownerMon) {
     auto& expanderManager = ownerMon.expanderManager;
     auto* macroVis = expanderManager.cachedMacroSandsVisual;
+    {   // DIAG throwaway [LORDIAG] gate — printed BEFORE the guard so a null surface shows too
+        static unsigned t = 0;
+        if ((t++ & 0x7FF) == 0) {
+            extern int g_lordiagWriterBRan;
+            Monsoon* gm = macroVis ? redDot::lookupMonsoon(macroVis->asModule()) : nullptr;
+            if (!gm && expanderManager.owner) gm = expanderManager.owner;
+            INFO("[LORDIAG] gate hasMacro=%d gMon=%s writerB_ran=%d",
+                 macroVis ? 1 : 0, gm ? "ok" : "NULL", g_lordiagWriterBRan);
+        }
+    }
     if (!macroVis) return;   // the reachability guard (hasMacro && macroVis)
     // gMon — the store owner, recomputed exactly as processDNA's head resolves it
     // (the memoized walk first, the owner back-pointer as the null-walk rescue; the
@@ -780,6 +790,17 @@ void MonsoonSandsManager::publishGlobalProduce_(Monsoon& ownerMon) {
     // lane again (matches the OUTPUT-application loops below at PL_LANES).
     for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
         publishGlobal(lane);   // unified PL_* order (0=MEL, 1=OCT, 2=QMIX, 3=REST, 4=ACC, 5=VAR, 6=LEG)
+    {   // DIAG throwaway [LORDIAG] publish — per lane, rate-limited (base vs CV-applied)
+        static unsigned t = 0;
+        if ((t++ & 0x7FF) == 0) {
+            for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
+                const int base = (int)(gMon ? gMon->getGlobalLor(lane, 0) : 0.f);
+                const int cv   = (int)(macroVis->macroBase[lane][0] + macroVis->macroCVDelta[lane][0]);
+                INFO("[LORDIAG] publish lane=%d base=%d cv=%d macroBase=%.1f",
+                     lane, base, cv, macroVis->macroBase[lane][0]);
+            }
+        }
+    }
 }
 
 // D17 compare-in-place halves (the byte-image publishGlobalFingerprint_ is DELETED —
