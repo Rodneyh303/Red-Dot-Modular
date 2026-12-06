@@ -225,6 +225,25 @@ Causeway (future, Straits-like poly fold).
   jack = 1 optional 16-knob panel. That is why "Causeway parallels Straits" is worth more than
   symmetry: after the Straits arc, Causeway's fold is mostly tables.
 
+  THE ONE-LINE STATEMENT OF IT (Rodney 2026-12-06): **Straits sets the level, Causeway the
+  mod attenuverter.** Same object, same 16 per-voice knobs, same jackless panel, same
+  descriptor-driven builder — Straits' knob is the VALUE, Causeway's is the COEFFICIENT on
+  that element's poly mod input. `effective[v] = level[v] + mod[v] x atten[v]`, Straits
+  owning the first term and Causeway the second. They differ by a descriptor field — range
+  and default, bipolar centred at zero rather than a unipolar value — not by an
+  implementation.
+
+  AND THE PANELS ARE ALREADY DESCRIPTOR-DRIVEN. `StraitsLaneExpander.hpp:53` has a
+  `LaneDescriptor` (slug, anchorPrefix, label, plus the base-side slots) and builds all five
+  lane models from one implementation. That is the FoldBandDescriptor pattern, arrived at
+  independently before the Sands arc. So the Straits fold work is closer to CONNECTING an
+  existing descriptor to FoldBand than to inventing one — another reason the arc is smaller
+  than its panel count suggests.
+
+  So the "SHARED primitive" flagged under THE CV MODEL is not Causeway's pattern
+  generalized to Sands. It is ONE per-voice primitive that Straits, Causeway and Sands each
+  instantiate with a different term.
+
   The mono/global half of THE CV MODEL above does NOT carry over. That model gives each voice
   two attenuverters (global and poly, summed) = 32 knobs per element. Rodney 2026-12-06: the
   global input would take ONE knob, not 16, "at most one extra knob per panel" — and probably
