@@ -38,8 +38,17 @@
 
 namespace redDot {
 
+// macroRoleOf: true = write the GLOBAL warp row, false = the displayed voice's own row.
+// It is a CALLABLE, not a bool, because the two callers differ in kind. For the standalone
+// expander the role is a TOPOLOGY answer that changes while the patch runs -- drag it from a
+// Macro chain to an East one and every knob below must follow -- so it passes a live read of
+// its own memo. For a fold band the role is fixed by which group hosts it, so FoldBand passes
+// its descriptor's constant. Nothing stores a copy: the container used to carry an
+// atomic<bool> macroRole, which was a cached answer to "which module am I" and defaulted to
+// true, so an East container would have silently written the global row.
 template <class W, class Mod>
-void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site) {
+void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site,
+                                    std::function<bool()> macroRoleOf) {
     using namespace rack;
     using namespace dotModular;   // WarpF / WarpCurvePopup / warpEffKind / SandsLaneNames,
                                   // the same names the .cpp's anon namespace pulled in
@@ -79,8 +88,8 @@ void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site) {
                 std::string(laneNames[l]) + " " + SandsDistributionIds::PARAM_CAPTIONS[p],
                 // getValue — NULLARY (StoreKnob calls it at draw/drag time;
                 // role + shared slot resolve LIVE).
-                [mod, l, p](Monsoon& m) -> float {
-                    const bool role = mod && mod->macroRole.load(std::memory_order_relaxed);
+                [macroRoleOf, l, p](Monsoon& m) -> float {
+                    const bool role = macroRoleOf();
                     const int slot = W::slotLiveFrom(&m);
                     switch (p) {
                         case 0: case 1: {
@@ -96,9 +105,9 @@ void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site) {
                         default: return role ? m.getGlobalWarpW(l)        : m.getWarpW(slot, l);
                     }
                 },
-                [mod, l, p](Monsoon& m, float v) {
+                [macroRoleOf, mod, l, p](Monsoon& m, float v) {
                     if (!mod) return;
-                    const bool role = mod->macroRole.load(std::memory_order_relaxed);
+                    const bool role = macroRoleOf();
                     const int slot = W::slotLiveFrom(&m);
                     switch (p) {
                         case 0: case 1: {
@@ -142,11 +151,11 @@ void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site) {
             // P1/P2: the kind window + the absent-param lock refresh in step()
             // (the spec's unused-param law: absent -> a locked, harmless control).
             if (p <= 1) {
-                k->lockWhen = [mod, l, p]() -> bool {
+                k->lockWhen = [macroRoleOf, mod, l, p]() -> bool {
                     if (!mod) return true;
                     Monsoon* m = redDot::lookupMonsoon(mod);
                     if (!m) return true;
-                    const bool role = mod->macroRole.load(std::memory_order_relaxed);
+                    const bool role = macroRoleOf();
                     const WarpF& f = role ? m->getGlobalWarpF(l) : m->getWarpF(W::slotLiveFrom(m), l);
                     return !WarpCurvePopup::warpParamSpec(dotModular::warpEffKind(f), p).present;
                 };

@@ -266,6 +266,8 @@ TESTS=(
   "test_fold_placement|"   # ui/FoldPlacementCore.hpp -- the composition ContainerWidget used to do inline: order the enabled bands, tile them, offset by the chrome, hand each band its absolute x. INDEPENDENT ORACLES. S1 pins the shape of the bug that landed: ids read as indices, so a one-band container placed nothing and SandsFold drew with none of its 98 knobs. UNREGISTERED until 2026-12-05 -- it compiled and passed by hand for weeks while guarding nothing
   "test_fold_port_plan|"   # FOLD_CONTAINER_ARCHITECTURE.md build order step 3, "freeze the union port enum (per group)". Pure core (ui/FoldPortPlanCore.hpp), independent oracles only. UNREGISTERED until 2026-12-05
   "test_fold_band_origin|"   # the three defects the 2026-12-02 screenshot showed: SandsFold rendered with NONE of its 98 knobs, at 42 HP instead of 40, with "42 HP" listed twice in the width menu. UNREGISTERED until 2026-12-05 -- a regression test for a bug the human found, that the suite was not running
+  "test_fold_column_groups|"   # FoldColumnGroupCore show/hide WITHIN a band (ui/FoldColumnGroupCore.hpp). RESTORED in step 1b from 3e86b85c^ (it went with the band code in step 0 and had never been registered, so deleting it changed no coverage). Sections 1-10 drive the core from a transcribed Macro table + a stateless oracle; section 13 pins the Distribution descriptor table. Sections 11/12/14/15 read the deleted Macro/East/Sends geometry headers and are dropped until those bands return
+  "test_sands_band_site|"   # CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 1b: the Distribution fold band's REAL coordinate transform, rack-free. test_control_site pins siteFromBand's arithmetic with a fake; this pins the Distribution band wiring it from its real parts -- the column table, the one name->group map (sandsDist::colGroupOfAnchor), the group-shift/shown reads off FoldColumnGroupCore -- so a hidden column takes the groups right of it left by exactly its span, and the band origin lands at the container-given x0. The mechanical half of feel-test #1/#2
   "test_sands_macro_ports|"   # the Sands Macro group's FROZEN union port enum. SandsMacroIds.hpp declares the union by accumulating per-band counts; this checks it against FoldPortPlanCore::planPorts computing the same slices independently. A jackless band must consume no port id. UNREGISTERED until 2026-12-05
   "test_sands_east_ports|"   # the Sands EAST group's frozen union port enum: same shape as test_sands_macro_ports, different numbers, plus the checks that exist only because there are TWO groups -- that their port maps are independent. UNREGISTERED until 2026-12-05
   "test_store_param_probe|"   # the automation probe's verdict. Pins the regression where the readout painted green whenever StoreParamQuantity::bypassed() was false. UNREGISTERED until 2026-12-05
@@ -743,6 +745,39 @@ if [ -z "$filter" ] || [[ "lockstep" == *"$filter"* ]]; then
     printf "  \033[33m?\033[0m  chain model lockstep SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_chain_model_lockstep.py"; then
     note_fail "chain model lockstep"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "portcfg" == *"$filter"* ]]; then
+  echo "container port config:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  container port config SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_container_port_config.py"; then
+    note_fail "container port config"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "distgeom" == *"$filter"* ]]; then
+  echo "dist band geometry:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  dist band geometry SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_dist_band_geometry.py"; then
+    note_fail "dist band geometry"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "gatespending" == *"$filter"* ]]; then
+  echo "gates pending restore:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  gates pending restore SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_gates_pending_restore.py"; then
+    note_fail "gates pending restore"
   fi
   echo "-----"
 fi

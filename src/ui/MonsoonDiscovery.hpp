@@ -86,12 +86,14 @@ inline bool isSuiteChainModel(const rack::Model* m) {
                                    //   Intertropical mid-chain acted as a foreign boundary and
                                    //   un-bound everything past it (e.g. M-Lantern-IT-Straits
                                    //   dimmed Straits; M-Lantern-IT-IT dimmed the 2nd IT). Hop-only.
-        || m == modelSandsPhaseDistSubpanel;   // hop-only (never a boundary, never a host)
-    // The SandsFold / SandsEastFold hop-through arms were removed in
-    // CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0 — the two fold models are deleted
-    // until steps 1-4 rebuild them on ControlSite (same slugs). When they return they
-    // must rejoin BOTH this set and MonsoonExpanderManager's scan set; they are
-    // LOCKSTEP, pinned by lint_chain_model_lockstep.py.
+        || m == modelSandsPhaseDistSubpanel    // hop-only (never a boundary, never a host)
+        || m == modelSandsFold;                // the Sands fold container (step 1b): hop-through,
+                                               //   the same bug class as the subpanels — a foreign
+                                               //   boundary here would un-bind everything past it.
+                                               //   REJOINED this set AND MonsoonExpanderManager's
+                                               //   scan set (LOCKSTEP, lint_chain_model_lockstep.py).
+    // The SandsEastFold hop-through arm is still out: that model returns in a later step and must
+    // rejoin BOTH this set and MonsoonExpanderManager's scan set when it does.
 }
 
 
