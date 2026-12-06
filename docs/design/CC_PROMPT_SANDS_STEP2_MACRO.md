@@ -114,10 +114,34 @@ sites; the build lives in the widget constructor.
 
 ## PART TWO — the descriptor, the editor feed, and the art (a second PR)
 
-Only after the human says Part One is right. This one stays separate on purpose: the feed, the
-art decision and the first two-band layout are all Rack-visible and none of them is
-mechanically checkable, so bundling them with Part One would mean attributing any problem
-across five changes at once — which is the loop that cost this project a week.
+**Part One is merged (#466). This is the current task.** Branch `feat/sands-macro-band-2`,
+cut from `feat/fold-panel-arc`.
+
+This one stays separate on purpose: the feed, the art decision and the first two-band layout
+are all Rack-visible and none of them is mechanically checkable, so bundling them with Part One
+would mean attributing any problem across five changes at once — which is the loop that cost
+this project a week.
+
+### What Part One changed that this part builds on
+
+Read these before writing the descriptor; two of them change what you were going to write.
+
+- **Both builders now share one signature** and neither takes a module:
+  `(W* w, const ControlSite& site, std::function<bool()> macroRoleOf,
+  std::function<Monsoon*()> resolveMon)`. `mod` was dropped once `resolveMon` carried the
+  resolve and `macroRoleOf` the role — it had no remaining use. So
+  `FoldBandDescriptor::place` no longer mentions `fold::ContainerModule` at all
+  (`FoldBand.hpp:81`), and `buildSandsMacroControls` already fits that field as written.
+- **`FoldBand::place` builds both callables itself** (`FoldBand.hpp:166`): the role from
+  `d_.macroRole` by value, the resolver as `lookupMonsoon(host->module)`. The Macro descriptor
+  needs no new plumbing for either.
+- **`feed` still takes the module**: `void (*feed)(SandsBandHostWidget*, fold::ContainerModule*)`.
+  That is the field you are filling in this part.
+- **The Distribution panel moved onto SandsGrid's ladder**, so the two bands' rows now agree.
+  That was the point of 2a; §4 below is where you find out whether it worked.
+- **On Windows, run the suite from the MSYS2 shell.** CLAUDE.md now says so. A previous session
+  lost most of a task to four symptoms with one cause — a different `g++` on PATH. Do not patch
+  `run_all.sh` for it.
 
 **Report the art decision explicitly** (§3 below) rather than letting it land silently in the
 diff. It is the one judgement here that the human should see before it is buried.
