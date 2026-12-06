@@ -345,12 +345,15 @@ the record of what the change was and why the per-voice tap forced publish-both-
 > added `src/ui/SandsDistributionBuild.hpp` and the `kitResolve` seam in `SvgPanelKit.hpp`,
 > and the Distribution standalone now runs on it, feel-tested.
 >
-> **The current task is `docs/design/CC_PROMPT_SANDS_STEP1B_FOLDBAND.md`** — the `FoldBand`
-> class, the Distribution descriptor, and restoring one fold model to host it. Step 1 was
-> split in two because step 0 removed both fold models, so "point the band at it" needed a
-> band and a host built first. `CC_PROMPT_SANDS_STEP1_DISTRIBUTION.md` is 1a, now history.
-> The sections below are the arc's background; where they describe the band placement as built,
-> that part is what the prompt replaces.
+> **Steps 0, 1a and 1b are merged (#460, #462, #464).** `ControlSite.hpp`, the wiring
+> recorder and six goldens; `SandsDistributionBuild.hpp` and the `kitResolve` seam; the
+> `FoldBand` class, the Distribution descriptor and `SandsFold` back, hosting one band.
+>
+> **The current task is `docs/design/CC_PROMPT_SANDS_STEP2_MACRO.md`** — close the ladder
+> drift first (2a, blocking: the band reads y from a panel still on the old 27.0/12.6
+> ladder, so rows would sit up to 1.5 mm off once a second band is beside it), then the
+> Macro builder and standalone (2b), then the Macro descriptor, its editor feed and the
+> band art (2c). The earlier STEP1 prompts are history.
 
 Rodney, 2026-12-02: *"lets agree engine stable and complete enough fold model can be next main focus
 not tonight, starting with straits."* So the engine arc closes here and panel/container work is the
