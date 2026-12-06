@@ -349,12 +349,15 @@ the record of what the change was and why the per-voice tap forced publish-both-
 > recorder and six goldens; `SandsDistributionBuild.hpp` and the `kitResolve` seam; the
 > `FoldBand` class, the Distribution descriptor and `SandsFold` back, hosting one band.
 >
-> **The current task is `docs/design/CC_PROMPT_SANDS_STEP2_MACRO.md`**, in two PRs.
-> Part One: close the ladder drift (the band reads y from a panel still on the old
-> 27.0/12.6 ladder, so rows would sit up to 1.5 mm off once a second band is beside it),
-> then extract the Macro builder and point the standalone at it — two commits, one push.
-> Part Two: the Macro descriptor, its editor feed and the band art, kept separate because
-> none of those three is mechanically checkable. The earlier STEP1 prompts are history.
+> **The current task is PART TWO of `docs/design/CC_PROMPT_SANDS_STEP2_MACRO.md`** — the
+> Macro descriptor, its editor feed, the band art, and the first two-band SandsFold.
+> Part One is merged (#466): the Distribution panel is on SandsGrid's ladder, the Macro
+> builder is extracted, and both builders now share one signature taking no module.
+> Read that file's "What Part One changed" note before writing the descriptor.
+>
+> After this: the EastTierSurface retype (its own pass — see the NOT DONE note in
+> `src/dsp/MacroTierSurface.hpp`), then the East host band and SandsEastFold, then the
+> Sends band. Four tasks in all to finish both Sands fold modules.
 
 Rodney, 2026-12-02: *"lets agree engine stable and complete enough fold model can be next main focus
 not tonight, starting with straits."* So the engine arc closes here and panel/container work is the
