@@ -54,10 +54,12 @@ def strip_cpp_comments(s):
 CONSTEXPR_RE = re.compile(
     r"\bconstexpr\s+(?:int|float)\s+([A-Za-z_]\w*)\s*=\s*([^;]+);"
 )
-# How far the band's ladder may sit from the standalone panel it was lifted from. Non-zero
-# on purpose: the band follows SandsGrid (25.5 / 13.0), the panel still has 27.0 / 12.6, and
-# the worst lane is 1.5 mm apart. Regenerate the panel on the shared ladder and this goes to 0.
-PANEL_LADDER_DRIFT_MM = 1.6
+# How far the band's ladder may sit from the standalone panel. ZERO: the panel is regenerated
+# on SandsGrid's ladder now (gen_sands_distribution.py reads laneRowY(0)=25.5 / LANE_H=13.0
+# from SandsGrid.hpp), so the band and the standalone read one ladder and the rows coincide.
+# It was 1.6 while the panel still carried its own 27.0 / 12.6; a non-zero value here again
+# means the panel drifted off the shared ladder.
+PANEL_LADDER_DRIFT_MM = 0
 
 SAFE_EXPR = re.compile(r"^[A-Za-z_0-9_.+\-*/() ]+$")
 
