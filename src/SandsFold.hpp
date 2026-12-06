@@ -1,66 +1,70 @@
-// SandsFold — the seamless-fold RESIZE SPIKE's model (CC_PROMPT_FOLD_RESIZE_SPIKE.md,
-// the WIDGET HALF). One NEW module whose width changes at runtime, saved in the
-// patch, neighbours pushed aside, undoable, hosting the Sends band (98 store-backed
-// knobs — no ports, no Rack params; the de-param law).
-//
-// This header is the MODEL half only (state + the JSON law), kept Monsoon-free so
-// the width law is exactly as testable as the Rack-free core it rides
-// (ui/FoldPanelWidthCore.hpp — every number comes from there; test_sands_fold_width
-// pins the round trip + the garbage set with INDEPENDENT oracles). The widget
-// (src/SandsFold.cpp) owns the Rack surface.
 #pragma once
+// SandsFold — the fold container, rebuilt on ControlSite (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE
+// step 1b §5). Same slug as the deleted spike; no backward compatibility for saved patches
+// (CLAUDE.md). It hosts ONE band for now, the Distribution band in the Macro role, through the
+// shared builder and the container bases in src/ui/FoldContainer.hpp. The Macro host and Sends
+// bands return in later steps; this is deliberately the smallest container that exercises the
+// descriptor + host + model weave end to end.
+//
+// Everything specific to this container is here — which band it has, its default width, its
+// title, and the group role (Macro: the band writes the GLOBAL warp row). The width law, the
+// resize + neighbour push, the exact-restore undo and the procedural background all live in the
+// reusable bases, each pinned by its own suite (FoldPanelWidthCore / FoldBandSetCore /
+// FoldBandLayoutCore / FoldPlacementCore / FoldPortPlanCore + FoldColumnGroupCore).
+//
+// CANNOT VERIFY HERE (the Rack feel-test list): the 120 controls reading/writing the same store
+// as the standalone; column hide/show reflow; cables surviving save/load; opening it with no
+// Monsoon and no Macro in the chain (the 2026-12-05 crash case).
 #include <rack.hpp>
-#include "ui/FoldPanelWidthCore.hpp"
+#include <vector>
+#include "ui/FoldContainer.hpp"
+#include "SandsDistributionBand.hpp"
 
-using namespace rack;
-
-// THE NAME — ONE constant (Rodney renames; Singapore-geography naming is brand
-// identity, so the slug lives here and nowhere else).
+// THE NAME — ONE constant (Singapore-geography naming is brand identity; the slug lives here).
 constexpr const char* kSandsFoldSlug = "SandsFold";
 
-struct SandsFold : Module {
-    // ── the Sends band's geometry (mm) — MUST match SandsMacroSendSubpanel.cpp /
-    //    panel_src/gen_sands_macro_send.py (the subpanel's copies are file-local;
-    //    the widget static_asserts the COUNTS against SandsMacroSendIds) ──
-    static constexpr float SEND_X0 = 20.f, TAP_X0 = 58.f, DIST_X0 = 78.f, COL_DX = 9.f;
-    static constexpr float ROW_TOP = 27.0f, ROW_PITCH = 12.6f;
-    static constexpr int   LANES = 7, NITEM = 4, NTAP = 2, NPAR = 8;   // 7 x (4+2+8) = 98 knobs
-    // the band's content extent: the last column + a knob-radius margin (the
-    // min-content rule's input — the width can never squeeze below this).
-    static constexpr float BAND_RIGHT_MM  = DIST_X0 + (NPAR - 1) * COL_DX + 6.f;
+struct SandsFold : redDot::fold::ContainerModule {
+    // The group's one band, held by value and exposed as a pointer list so its lifetime is the
+    // module's. bandId 0 / inBase 0: this container hosts only the Distribution band, so the
+    // port plan hands it base 0 — the Macro group's base of 39 was for the host band that ran
+    // ahead of it, and there is no host band here. declarePorts cross-checks this base against
+    // the plan, so the two cannot drift.
+    redDot::FoldBand distribution{ redDot::kSandsDistributionDescriptor, /*bandId=*/0, /*inBase=*/0 };
+    std::vector<redDot::fold::IFoldBand*> bandList;
 
-    // ── the width state (HP) ──
-    int panelHp = 0;   // constructed below to the default; ALWAYS an allowed width
+    const std::vector<redDot::fold::IFoldBand*>& allBands() const override { return bandList; }
 
-    static int minContentHp() { return redDot::fold::contentMinHp(BAND_RIGHT_MM); }
-    static int defaultHp()    { return redDot::fold::clampHp(40, minContentHp()); }
+    // The chrome left of the first band: the band's relative stations land back on the panel's
+    // absolute mm when offset by this, so the focus column sits at its authored 12.5 mm.
+    float basePx() const override { return rack::mm2px(redDot::sandsDist::ORIGIN_MM); }
 
-    void onReset() override { panelHp = defaultHp(); }
-    // Every write goes through the clamp — the module's width is ALWAYS an allowed
-    // width (the core's law: anything else is snapped, never trusted).
-    void setPanelHp(int hp) { panelHp = redDot::fold::clampHp(hp, minContentHp()); }
+    // 40 HP asked, clamped up to whatever the enabled set needs (the Distribution band's content
+    // is ~48.75 HP, so this opens at the full-panel width).
+    int defaultHp() const override { return redDot::fold::clampHp(40, minContentHp()); }
 
-    // ── the patch JSON ──
-    // Saved as a real (the patch's number type). MISSING -> the default; garbage
-    // (NaN / inf / huge / off-grid) -> decodeSavedHp's snap — never a crash.
-    json_t* dataToJson() override {
-        json_t* rootJ = json_object();
-        json_object_set_new(rootJ, "panelHp", json_real((double)panelHp));
-        return rootJ;
+    void onReset() override {
+        enabledBands.clear();
+        enabledBands.push_back(distribution.bandId());
+        ensureAlwaysOnBands();
+        panelHp = defaultHp();
     }
-    void dataFromJson(json_t* rootJ) override {
-        json_t* j = json_object_get(rootJ, "panelHp");
-        const bool present = (j != nullptr && json_is_number(j));
-        const double value = present ? json_number_value(j) : 0.0;
-        panelHp = redDot::fold::decodeSavedHp(present, value, defaultHp(), minContentHp());
-    }
+
+    json_t* dataToJson() override { return foldStateToJson(); }
+    void dataFromJson(json_t* rootJ) override { foldStateFromJson(rootJ); }
 
     SandsFold() {
-        config(0, 0, 0, 0);   // the de-param law: no params, no ports, no lights
-        panelHp = defaultHp();
+        // The Macro group's global warp row is declared by kSandsDistributionDescriptor's
+        // macroRole, not stored here: the role belongs to the group that hosts the band.
+
+        // ORDER MATTERS: the band list is filled FIRST, because config() sizes the port space
+        // from it (unionInCount/unionOutCount walk allBands through the port plan).
+        bandList.push_back(&distribution);
+        config(0, unionInCount(), unionOutCount(), 0);   // no params of its own (the de-param law)
+        declareAllPorts();                               // the band configures its 56 mod inputs
+        onReset();
     }
 };
 
-// the model pointer (defined in src/SandsFold.cpp; declared here beside the model,
-// the Monsoon.hpp extern family's convention — plugin.cpp reaches it via Monsoon.hpp)
-extern Model* modelSandsFold;
+// the model pointer (defined in src/SandsFold.cpp; declared here and re-exported via Monsoon.hpp,
+// the extern family plugin.cpp reaches)
+extern rack::plugin::Model* modelSandsFold;

@@ -11,8 +11,6 @@
 #include "ui/VisualExpanderHelpers.hpp"
 #include "ui/SvgPanelKit.hpp"
 #include "ui/OwnerCell.hpp"
-#include "ui/WarpCurveButton.hpp"   // CC_PROMPT_04: the CRV-column popup trigger
-#include "ui/WarpCurvePopup.hpp"    // CC_PROMPT_04 STEP 3: the curve editor popup
 #include "ui/DimmableTrimpot.hpp"
 #include "ui/ModArcOverlay.hpp"
 #include "ui/StoreBound.hpp"      // bindStoreKnob (de-param)
@@ -141,7 +139,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                             sp += cv * att * 2.f;
                         }
                         if (macroVis) {
-                            auto* mm = redDot::lookupMonsoon(macroVis);
+                            auto* mm = redDot::lookupMonsoon(macroVis->asModule());
                             float send = (mm ? mm->getMacroSend(dotModular::VoiceResolver::kMonoSlot, lane, 3) : 0.f);
                             // P9b: V1's own tap selects between the published endpoints.
                             const float tap = (mm ? mm->getMacroTap(dotModular::VoiceResolver::kMonoSlot, lane, 1) : 1.f);
@@ -181,7 +179,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                     // delegated (CV live) + owned (mono-slot send + CV live). sendSlot = kMonoSlot.
                     bool delegated = macroVis && !eastOwnsLane(lane);
                     return StraitsMacroVisualIds::macroSpreadModulatesLane(
-                        macroVis, lane, delegated, dotModular::VoiceResolver::kMonoSlot);
+                        macroVis->asModule(), lane, delegated, dotModular::VoiceResolver::kMonoSlot);
                 }
                 if (v >= 16) return false;   // Phase A: 16 voices (was 15)
                 // Gate on a REAL modulation source (not a transient set-vs-effective
@@ -209,7 +207,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                     bool eastOwns = (mon ? mon->ownerIsEast(v, lane) : false);
                     if (eastOwns)
                         macroBlend = StraitsMacroVisualIds::macroSpreadModulatesLane(
-                            macroVis, lane, /*delegated=*/false, /*sendSlot=*/v);
+                            macroVis->asModule(), lane, /*delegated=*/false, /*sendSlot=*/v);
                 }
                 return cvConnected || macroBlend;
             };
@@ -452,8 +450,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 [this, vlorCol](OwnerCell* w) {
                     w->laneCol = vlorCol;
                     Vec ctr = w->box.pos.plus(w->box.size.div(2.f));
-                    const float stepW = dotModular::SandsGrid::stepWidthMm(SandsVisualEditorV4::STEP_COUNT);   // the ONE authority (SandsGrid::stepWidthMm); 64 steps is then a change to ED_W alone
-                    w->box.size = mm2px(Vec(stepW, dotModular::SandsGrid::RANGE_LANE_H * 0.9f));
+                    const float cellW = dotModular::SandsGrid::OWNER_CELL_W_MM;   // the OwnerCell's OWN width, not the step pitch
+                    w->box.size = mm2px(Vec(cellW, dotModular::SandsGrid::RANGE_LANE_H * 0.9f));
                     w->box.pos  = ctr.minus(w->box.size.div(2.f));
                     w->getOwnsFn = [this]() {
                         Monsoon* m = getMonsoon(); if (!m) return true;
@@ -485,8 +483,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 [this, vlorCol](DirCell* w) {
                     w->laneCol = vlorCol;
                     Vec ctr = w->box.pos.plus(w->box.size.div(2.f));
-                    const float stepW = dotModular::SandsGrid::stepWidthMm(SandsVisualEditorV4::STEP_COUNT);   // the ONE authority (SandsGrid::stepWidthMm); 64 steps is then a change to ED_W alone
-                    w->box.size = mm2px(Vec(stepW, dotModular::SandsGrid::RANGE_LANE_H * 0.9f));
+                    const float cellW = dotModular::SandsGrid::DIR_CELL_W_MM;   // the DirCell's OWN width, not the step pitch
+                    w->box.size = mm2px(Vec(cellW, dotModular::SandsGrid::RANGE_LANE_H * 0.9f));
                     w->box.pos  = ctr.minus(w->box.size.div(2.f));
                     w->getStateFn = [this]() {
                         Monsoon* m = getMonsoon(); if (!m) return 0;
@@ -635,8 +633,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 [this, lane](OwnerCell* w) {
                     w->laneCol = sandsLaneColorEditor(lane);
                     Vec ctr = w->box.pos.plus(w->box.size.div(2.f));
-                    const float stepW = dotModular::SandsGrid::stepWidthMm(SandsVisualEditorV4::STEP_COUNT);   // the ONE authority (SandsGrid::stepWidthMm); 64 steps is then a change to ED_W alone
-                    w->box.size = mm2px(Vec(stepW, ED_LANE_H * 0.9f));
+                    const float cellW = dotModular::SandsGrid::OWNER_CELL_W_MM;   // the OwnerCell's OWN width, not the step pitch
+                    w->box.size = mm2px(Vec(cellW, ED_LANE_H * 0.9f));
                     w->box.pos  = ctr.minus(w->box.size.div(2.f));
                     // V1→voice-0: unified ownership via getOwnerEast at the voice's row.
                     // V1 = row 0 (kMonoMacroOwnRow); V2+ = poly bank rows 1..15.
@@ -703,8 +701,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 [this, lane](DirCell* w) {
                     w->laneCol = dirCol[lane];
                     Vec ctr = w->box.pos.plus(w->box.size.div(2.f));
-                    const float stepW = dotModular::SandsGrid::stepWidthMm(SandsVisualEditorV4::STEP_COUNT);   // the ONE authority (SandsGrid::stepWidthMm); 64 steps is then a change to ED_W alone
-                    w->box.size = mm2px(Vec(stepW, ED_LANE_H * 0.9f));
+                    const float cellW = dotModular::SandsGrid::DIR_CELL_W_MM;   // the DirCell's OWN width, not the step pitch
+                    w->box.size = mm2px(Vec(cellW, ED_LANE_H * 0.9f));
                     w->box.pos  = ctr.minus(w->box.size.div(2.f));
                     // V1→voice-0: unified direction via getLaneDir at the voice's row.
                     w->getStateFn = [this, lane]() {
@@ -742,26 +740,6 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             );
         }
 
-        // ── CC_PROMPT_04 STEP 2: warp curve-editor trigger buttons (param_warpedit_<el>).
-        //    One per lane in the "CRV" column, right of the dir cell. Gating per the settled
-        //    forks: available iff the lane is East's OWN for the CURRENTLY-SELECTED tab's
-        //    voice — grey + inert while Macro owns it (laneOwnedByMacroTopo, the same
-        //    predicate family as the spread knob / DirCell locks; with no Macro attached
-        //    every lane is East's own and its own slot IS what plays, so the button stays
-        //    live). The gate keys on the SELECTED tab's voice, not a fixed voice.
-        for (int el = 0; el < dotModular::SandsGrid::EAST_LANES; ++el) {
-            bindWidget<dotModular::WarpCurveButton>(
-                "param_warpedit_" + std::to_string(el),
-                [this, el](dotModular::WarpCurveButton* w) {
-                    w->laneCol = dirCol[el];
-                    Vec ctr = w->box.pos.plus(w->box.size.div(2.f));
-                    w->box.size = mm2px(Vec(6.5f, ED_LANE_H * 0.9f));   // the cell-column rhythm
-                    w->box.pos  = ctr.minus(w->box.size.div(2.f));
-                    w->lockWhen = [this, el]() { return laneOwnedByMacroTopo(el); };
-                    w->onOpen   = [this, el]() { openWarpPopup(el); };
-                }
-            );
-        }
         flushSpreadArcs();
 
         // dot.modular connect mark (brand mark; greyed when no Monsoon attached).
@@ -775,7 +753,6 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         // The scrim + popup are SCENE children while open, and their lambdas
         // capture this widget — detach + delete them now (immediate, not the
         // deferred requestDelete path) so they can never outlive the host.
-        closeWarpPopup(/*immediate=*/true);
         delete paramMgr;
     }
 
@@ -1158,62 +1135,6 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
     // drag). As the scene's LAST children they float above everything and own their
     // events; geometry is SCENE-space, converted from module-local via
     // getAbsoluteOffset (the box.pos chain through rack scroll + zoom).
-    dotModular::WarpCurvePopup* warpPopup_ = nullptr;
-    rack::widget::Widget*       warpScrim_  = nullptr;
-    int warpPopupTab_ = -1;
-
-    void openWarpPopup(int lane) {
-        closeWarpPopup();
-        Monsoon* m = getMonsoon();
-        if (!m || lane < 0 || lane >= dotModular::SandsGrid::EAST_LANES) return;
-        const rack::math::Vec sceneOrigin = getAbsoluteOffset(rack::math::Vec(0.f, 0.f));
-        auto* scrim = new dotModular::WarpPopupScrim();
-        scrim->box.pos  = sceneOrigin;       // this module's rect, in SCENE coordinates
-        scrim->box.size = box.size;
-        scrim->onClick  = [this]() { closeWarpPopup(); };
-        APP->scene->addChild(scrim);         // BEFORE the popup → popup on top (draw + events)
-        auto* pop = new dotModular::WarpCurvePopup();
-        pop->resolveMon  = [this]() { return getMonsoon(); };
-        pop->slot        = currentSlot();    // the SELECTED tab's voice (bound at open)
-        pop->lane        = lane;
-        pop->macroGlobal = false;            // East edits the voice's OWN curve slot
-        pop->laneName    = dotModular::SandsLaneNames::EDITOR[lane];
-        pop->voiceName   = "V" + std::to_string(currentVoice());
-        pop->isLight     = [this]() { auto* mm = getMonsoon(); return mm && mm->lightTheme; };
-        pop->box.pos     = getAbsoluteOffset(mm2px(Vec(3.f, 16.f)));   // module-local → scene-space
-        APP->scene->addChild(pop);
-        pop->refresh();
-        warpScrim_  = scrim;
-        warpPopup_  = pop;
-        warpPopupTab_ = tabGroup ? tabGroup->getSelectedTab() : selectedVoice;
-    }
-    // Detach from the SCENE — the owner while open, NOT this module widget. The
-    // default path uses requestDelete (deferred to the scene's next step) because
-    // closeWarpPopup runs inside event dispatch (the scrim's own onButton) and
-    // inside step(): deleting a widget mid-dispatch invalidates the parent's child
-    // iteration. immediate=true (host destruction) detaches + deletes NOW via the
-    // widget's current parent.
-    void closeWarpPopup(bool immediate = false) {
-        if (warpScrim_) {
-            if (immediate) {
-                if (warpScrim_->parent) warpScrim_->parent->removeChild(warpScrim_);
-                delete warpScrim_;
-            } else {
-                warpScrim_->requestDelete();
-            }
-            warpScrim_ = nullptr;
-        }
-        if (warpPopup_) {
-            if (immediate) {
-                if (warpPopup_->parent) warpPopup_->parent->removeChild(warpPopup_);
-                delete warpPopup_;
-            } else {
-                warpPopup_->requestDelete();
-            }
-            warpPopup_ = nullptr;
-        }
-        warpPopupTab_ = -1;
-    }
     // For East's OWN controls (base-spread, CV-depth): inert only when Macro is present
     // AND owns the lane (East base bypassed). Fully usable solo.
     // Topology-backed lane ownership for the CURRENT tab, used by laneEditBlockedFn and the
@@ -1589,12 +1510,6 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         // surface's EXISTING modViz flag (no new menu item); set per frame so a
         // skipped strip branch can't leave it stale.
         if (visualEditor) visualEditor->previewViz = monsoon && monsoon->modVizEast;
-        // CC_PROMPT_04: close the curve popup when its bound target goes away — tab
-        // switch or Monsoon detach (the popup binds the tab's voice AT OPEN; its store
-        // resolver would otherwise be dead).
-        if (warpPopup_ && (!monsoon || warpPopupTab_ < 0 ||
-                           (tabGroup && tabGroup->getSelectedTab() != warpPopupTab_)))
-            closeWarpPopup();
         if (!monsoon) { if (visualEditor) visualEditor->clearPlaySteps(); return; }
         applyGateMods();
 

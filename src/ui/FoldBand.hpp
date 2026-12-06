@@ -1,0 +1,253 @@
+#pragma once
+// FoldBand — ONE band class, a DESCRIPTOR per panel (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE 1b §3).
+//
+// IFoldBand has 22 virtual members. 13 are pure data, 2 are per-instance column state, 6 carry
+// behaviour — and of those six, declarePorts, columnGroupPorts and releasePlaced are mechanical
+// over the column table and the placed set. So a panel is not a subclass: it is a constexpr
+// FoldBandDescriptor, and this one FoldBand reads it. That is also what stops the next band
+// re-deriving a panel's placement — there is no subclass to put a second implementation in. The
+// three behaviour fields that remain are place (the shared builder), the per-frame feed, and the
+// art.
+//
+// The band's coordinates are the §3 TRANSFORM of the standalone panel's, never a second copy:
+// panelSite reads the standalone SVG's anchor centres, and siteFromBand shifts each by its column
+// group's current displacement plus the container-given origin. A hidden group's controls resolve
+// to "not shown" and the builder places nothing there.
+
+#include <rack.hpp>
+#include <functional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "FoldContainer.hpp"       // fold::IFoldBand, fold::ContainerModule, the column cores
+#include "ControlSite.hpp"         // siteFromBand, ControlSite, Px
+#include "ModuleLookup.hpp"        // redDot::lookupMonsoon — the band's resolveMon
+#include "SandsBandHost.hpp"       // SandsBandHostWidget — what place() casts its host to
+
+namespace redDot {
+
+// A panel, as a table. Everything a FoldBand needs that is not per-INSTANCE (bandId / inBase,
+// which the group assigns and which differ Macro vs East). constexpr so it lives in the binary
+// and a new panel adds a table, not a type.
+struct FoldBandDescriptor {
+    // ── identity + layout (the pure-data virtuals, returned straight through) ──
+    const char*     title;
+    bool            isJackPanel;
+    bool            flexible;
+    bool            alwaysOn;
+    fold::BandEdge  edge;
+    int             rank;
+    int             inCount;
+    int             outCount;
+
+    // ── the column table (ui/FoldColumnGroupCore): what shows and hides together ──
+    int                 colCount;
+    const float*        colGroupX;     // [colCount] authored panel-mm lefts
+    float               colBoundMm;    // the band's right bound (a content edge)
+    float               originMm;      // the band's leftmost authored content (for the transform)
+    int                 editorGroup;   // the always-on column, or -1
+    const char* const*  colNames;      // [colCount] menu labels
+
+    // ── the port partition + labelling (declarePorts / columnGroupPorts, mechanical) ──
+    int             modInCount;        // local port ids run 0..modInCount-1 == lane*npar + param
+    int           (*inputColGroup)(int localIn);
+    int             lanes, npar;
+    const char* const* laneNames;      // [lanes]
+    const char* const* paramCaptions;  // [npar]
+
+    // ── the coordinate source + the name->group map (siteFromBand) ──
+    const char*     svgPath;           // the standalone panel's SVG, read for anchor centres
+    int           (*groupOf)(const std::string& name);
+
+    // ── the group's role ──
+    // true = a hosted Distribution band writes the GLOBAL warp row (the Macro group),
+    // false = the displayed voice's own row (the East group). It lives HERE and not on the
+    // container because it is not an independent setting: global-vs-per-voice IS the Macro/East
+    // distinction, so the role is the identity of the group that hosts the band. The standalone
+    // expander resolves the same fact by walking the chain for its host model
+    // (SandsDistributionExpander::resolveMacroRole — "The role is a TOPOLOGY answer").
+    // It was briefly an atomic<bool> on ContainerModule defaulting to true, which is a cached
+    // copy of what the container already is, and wrong by default for East.
+    bool            macroRole;
+
+    // ── THE THREE BEHAVIOUR FIELDS (§3) ──
+    // place: the shared builder, instantiated on SandsBandHostWidget. It takes no module: the
+    //        role and the Monsoon resolver are injected as callables (CC_PROMPT_SANDS_STEP2_MACRO
+    //        §2b.3), so the builder never walks a chain and a band supplies its own resolver.
+    // feed:  the per-frame editor update (null until a band hosts a live editor — Distribution
+    //        defers its curve editor, so it is null here).
+    // draw:  band art (null = none; the container paints the background and dividers).
+    void (*place)(SandsBandHostWidget* host, const ControlSite& site,
+                  std::function<bool()> macroRoleOf, std::function<Monsoon*()> resolveMon);
+    void (*feed)(SandsBandHostWidget* host, fold::ContainerModule* mod);
+    void (*draw)(const rack::widget::Widget::DrawArgs& args, float x0Px);
+};
+
+struct FoldBand : fold::IFoldBand {
+    FoldBand(const FoldBandDescriptor& d, int bandId, int inBase)
+        : d_(d), bandId_(bandId), inBase_(inBase) {
+        colVisible_.assign(d_.colCount, 1);   // all shown on a fresh module; the container persists hidden
+    }
+
+    // ── identity + layout (pure data) ──
+    int            bandId()          const override { return bandId_; }
+    const char*    title()           const override { return d_.title; }
+    float          contentExtentPx() const override { return fold::mmToPx(columnLayout().widthMm); }
+    bool           isJackPanel()     const override { return d_.isJackPanel; }
+    bool           flexible()        const override { return d_.flexible; }
+    bool           alwaysOn()        const override { return d_.alwaysOn; }
+    fold::BandEdge edge()            const override { return d_.edge; }
+    int            rank()            const override { return d_.rank; }
+    int            inCount()         const override { return d_.inCount; }
+    int            outCount()        const override { return d_.outCount; }
+
+    // ── column groups ──
+    int  columnGroupCount()        const override { return d_.colCount; }
+    const char* columnGroupName(int g) const override {
+        return (g >= 0 && g < d_.colCount) ? d_.colNames[g] : "";
+    }
+    bool columnGroupVisible(int g)  const override {
+        return (g >= 0 && g < d_.colCount) ? (bool)colVisible_[g] : true;
+    }
+    bool columnGroupAlwaysOn(int g) const override { return g == d_.editorGroup; }
+    void setColumnGroupVisible(int g, bool on) override {
+        if (g >= 0 && g < d_.colCount) colVisible_[g] = on ? 1 : 0;
+    }
+
+    // Which local ports a group owns — derived by scanning the descriptor's one id->group map,
+    // never a second table (mechanical, so it lives here not in the descriptor).
+    void columnGroupPorts(int g, std::vector<int>& localIn,
+                          std::vector<int>& /*localOut*/) const override {
+        for (int i = 0; i < d_.modInCount; ++i)
+            if (d_.inputColGroup(i) == g) localIn.push_back(i);
+    }
+
+    // ── ports ──
+    // The container's port plan and the base this band was constructed with must agree (two
+    // routes to the same frozen enum). Local id l*npar + p is the standalone's modInputId, so the
+    // tooltips and order match the panel. Mechanical over the descriptor's arrays.
+    void declarePorts(rack::engine::Module* m, int inBase, int /*outBase*/) const override {
+        if (!m || inBase != inBase_) return;
+        for (int i = 0; i < d_.modInCount; ++i)
+            m->configInput(inBase + i,
+                           std::string(d_.laneNames[i / d_.npar]) + " distribution "
+                           + d_.paramCaptions[i % d_.npar] + " mod");
+    }
+
+    // ── the two positioned calls ──
+    void place(rack::app::ModuleWidget* hostMW, float x0Px) override {
+        auto* host = dynamic_cast<SandsBandHostWidget*>(hostMW);
+        if (!host) return;
+        lastHost_ = host;
+        ensurePanel();
+
+        // The live column layout -> the group transform. gx(g) is the group's laid-out panel-mm
+        // x; the shift is how far it moved from its authored left when earlier groups hid.
+        const fold::ColumnLayout L = columnLayout();
+        const float originMm = x0Px / fold::kMmPx - d_.originMm;
+        ControlSite site = siteFromBand(
+            panelSite_,
+            d_.groupOf,
+            [this, L](int g) { return fold::columnSlotById(L, g).xMm - d_.colGroupX[g]; },
+            [L](int g) { return fold::columnSlotById(L, g).shown; },
+            originMm, inBase_, /*outBase=*/0);
+
+        // Isolate THIS band's placed widgets even if the container kit is shared: the builder
+        // records every control it binds in the kit's `bound` map by name, so the names that
+        // appear after the call are ours to release.
+        std::set<std::string> before;
+        for (auto& kv : host->kit_.bound) before.insert(kv.first);
+
+        // The role is a constant for a band: fixed by the group that hosts it, read from the
+        // descriptor, captured by value (only the standalone expander needs a live read). The
+        // resolver walks the chain from the host's own module -- the band's "find the Monsoon",
+        // the same answer the builder used to compute itself off the module it was handed.
+        d_.place(host, site,
+                 [role = d_.macroRole]() { return role; },
+                 [host]() -> Monsoon* { return redDot::lookupMonsoon(host->module); });
+
+        for (auto& kv : host->kit_.bound)
+            if (before.find(kv.first) == before.end()) {
+                placedNames_.push_back(kv.first);
+                placed_.push_back(kv.second);
+            }
+    }
+
+    void draw(const rack::widget::Widget::DrawArgs& args, float x0Px) const override {
+        if (d_.draw) d_.draw(args, x0Px);
+    }
+
+    // Drop the widgets this band added (removeChild + delete, the panel-band teardown), clear its
+    // bound entries off the shared kit, and null the knob registry it wrote.
+    void releasePlaced() override {
+        for (rack::widget::Widget* w : placed_) {
+            if (!w) continue;
+            if (w->parent) w->parent->removeChild(w);
+            delete w;
+        }
+        if (lastHost_) {
+            for (const std::string& n : placedNames_) lastHost_->kit_.bound.erase(n);
+            for (int l = 0; l < SandsBandHostWidget::LANES; ++l)
+                for (int p = 0; p < SandsBandHostWidget::NPAR; ++p)
+                    lastHost_->knobs_[l][p] = nullptr;
+        }
+        placed_.clear();
+        placedNames_.clear();
+    }
+
+    void step(rack::app::ModuleWidget* hostMW) override {
+        if (!d_.feed) return;
+        if (auto* host = dynamic_cast<SandsBandHostWidget*>(hostMW))
+            d_.feed(host, dynamic_cast<fold::ContainerModule*>(host->module));
+    }
+
+    // The column layout, from the descriptor's table + this band's visibility.
+    std::vector<fold::ColumnGroup> columnGroups() const {
+        std::vector<fold::ColumnGroup> g;
+        g.reserve(d_.colCount);
+        for (int i = 0; i < d_.colCount; ++i)
+            g.push_back({i, d_.colGroupX[i], (bool)colVisible_[i], i == d_.editorGroup});
+        return g;
+    }
+    fold::ColumnLayout columnLayout() const {
+        return fold::layoutColumnGroups(columnGroups(), d_.colBoundMm);
+    }
+
+private:
+    // Load the standalone SVG once and build panelSite from its anchor centres. The shared_ptr is
+    // held so the NSVGshape pointers in the map stay valid for the band's life.
+    void ensurePanel() {
+        if (panelLoaded_) return;
+        panelLoaded_ = true;
+        svg_ = APP->window->loadSvg(rack::asset::plugin(pluginInstance, d_.svgPath));
+        if (svg_ && svg_->handle)
+            for (NSVGshape* s = svg_->handle->shapes; s; s = s->next)
+                if (s->id[0] != '\0') anchors_[s->id] = s;
+        std::map<std::string, NSVGshape*>* anchors = &anchors_;
+        panelSite_ = ControlSite{
+            [anchors](const std::string& name, Px& out) {
+                auto it = anchors->find(name);
+                if (it == anchors->end()) return false;
+                const float* b = it->second->bounds;   // [minx, miny, maxx, maxy]
+                out = Px{(b[0] + b[2]) / 2.f, (b[1] + b[3]) / 2.f};
+                return true;
+            }, 0, 0};
+    }
+
+    const FoldBandDescriptor& d_;
+    int bandId_ = -1;
+    int inBase_ = 0;
+    std::vector<char> colVisible_;
+
+    bool panelLoaded_ = false;
+    std::shared_ptr<rack::window::Svg> svg_;
+    std::map<std::string, NSVGshape*> anchors_;
+    ControlSite panelSite_;
+
+    SandsBandHostWidget* lastHost_ = nullptr;
+    std::vector<rack::widget::Widget*> placed_;
+    std::vector<std::string> placedNames_;
+};
+
+}  // namespace redDot

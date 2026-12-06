@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cmath>
 #include <algorithm>
+#include <vector>
 #include "ui/FoldViewportCore.hpp"
 #include "ui/FoldPanelWidthCore.hpp"
 
@@ -89,6 +90,75 @@ int main() {
         CHECK(reclampScrollOnVisibleChange(2, 4, total) == 2, "left edge stable when it still fits");
         // everything now fits -> scroll 0
         CHECK(reclampScrollOnVisibleChange(5, 10, total) == 0, "all fit -> home");
+    }
+
+    // ── viewportPlacements — the slots are FIXED, the panels scroll ────────────────────
+    // The invariant that matters, and the one the obvious implementation gets wrong: slot k
+    // always sits at k * pitch, and scrolling changes which PANEL is in slot k. Offsetting x
+    // by scroll * pitch instead slides the content off the right edge -- a viewport that
+    // scrolls its window rather than its contents.
+    {
+        char msg[200];
+        const float panelPx = 30.58f * (15.f / 5.08f);   // a Straits subpanel: 6.02 HP of content
+        const float gapPx   = 6.f;
+        const float pitch   = panelPx + gapPx;
+        const int   total   = 14;                        // 8 subgate + 5 lane + 1 qmix/oct
+
+        for (const int visible : { 1, 2, 4, 6 }) {
+            for (int scroll = 0; scroll <= oMaxScroll(total, visible); ++scroll) {
+                const std::vector<ViewportSlot> pl =
+                    viewportPlacements(scroll, visible, total, panelPx, gapPx);
+                // independent oracle for the window, not visibleRange()
+                const int oFirst = std::min(std::max(0, scroll), oMaxScroll(total, visible));
+                const int oCount = std::min(visible, total - oFirst);
+
+                std::snprintf(msg, sizeof msg, "visible=%d scroll=%d: %d slots, expected %d",
+                              visible, scroll, (int)pl.size(), oCount);
+                CHECK((int)pl.size() == oCount, msg);
+
+                bool slotsFixed = true, panelsScroll = true;
+                for (int k = 0; k < (int)pl.size(); ++k) {
+                    if (std::fabs(pl[(std::size_t)k].x0Px - (float)k * pitch) > 1e-3f) slotsFixed = false;
+                    if (pl[(std::size_t)k].panel != oFirst + k) panelsScroll = false;
+                }
+                std::snprintf(msg, sizeof msg,
+                              "visible=%d scroll=%d: slot k must sit at k*pitch whatever the scroll",
+                              visible, scroll);
+                CHECK(slotsFixed, msg);
+                std::snprintf(msg, sizeof msg,
+                              "visible=%d scroll=%d: slot k must hold panel first+k", visible, scroll);
+                CHECK(panelsScroll, msg);
+
+                if (!pl.empty()) {
+                    const float span = pl.back().x0Px + panelPx;
+                    const float want = (float)oCount * panelPx + (float)(oCount - 1) * gapPx;
+                    std::snprintf(msg, sizeof msg,
+                                  "visible=%d scroll=%d: placed span %f, expected %f",
+                                  visible, scroll, (double)span, (double)want);
+                    CHECK(std::fabs(span - want) < 1e-3f, msg);
+                }
+            }
+        }
+
+        // Every panel must be REACHABLE by scrolling, or a subpanel exists the player can
+        // never see -- the failure the viewport exists to prevent.
+        for (const int visible : { 1, 2, 4, 6 }) {
+            std::vector<bool> seen((std::size_t)total, false);
+            for (int scroll = 0; scroll <= oMaxScroll(total, visible); ++scroll)
+                for (const ViewportSlot& sl : viewportPlacements(scroll, visible, total, panelPx, gapPx))
+                    if (sl.panel >= 0 && sl.panel < total) seen[(std::size_t)sl.panel] = true;
+            bool all = true;
+            for (bool b : seen) if (!b) all = false;
+            std::snprintf(msg, sizeof msg, "visible=%d: all %d panels reachable by scrolling",
+                          visible, total);
+            CHECK(all, msg);
+        }
+
+        CHECK(viewportPlacements(0, 2, 0, panelPx, gapPx).empty(), "no panels -> no slots");
+        CHECK(!viewportPlacements(99, 2, 3, panelPx, gapPx).empty(),
+              "an out-of-range scroll is clamped, not emptied");
+        CHECK(viewportPlacements(0, 99, 3, panelPx, gapPx).size() == 3,
+              "visible beyond the panel count shows all, with no empty trailing slots");
     }
 
     if (g_fail == 0) std::printf("  OK\n");

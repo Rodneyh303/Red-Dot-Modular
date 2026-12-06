@@ -47,10 +47,22 @@ PARAM_DECL = re.compile(r"\bconfig(?:Param|Button|Switch)\s*[<(]")
 # than by an enumerated list - the first version of this regex named only two of the three and
 # reported five bands as having no controls at all, including panels with 17 bound anchors each.
 STORE_KNOB = re.compile(r"\b(?:bind|place)Store[A-Za-z]*Knob\s*[<(]")
+# A param whose value lives in the store: configParam<StoreParamQuantity<...>>(...). Rack's
+# configParam takes the quantity type as a template argument, which is what makes this
+# checkable by shape rather than by convention.
+STORE_PARAM = re.compile(r"\bconfig(?:Param|Button|Switch)\s*<[^>]*StoreParamQuantity")
 
 # ── The fold groups, from GROUP_PANEL_INVENTORY.md (Rodney 2026-11-22) ────────────────
 # role "host": the Module that survives a fold — params are its performance surface.
 # role "band": re-hosted into the container — must be param-free (or container-owned).
+# role "container": the fold container itself. The law's "(or container-owned)" clause
+#   lives here. Rodney 2026-12-03 ruled every Straits knob should be DAW-automatable, and
+#   automation needs a real paramId (engine::ParamHandle is {moduleId, paramId}, and Rack
+#   Pro publishes declared params to the host). So a container MAY declare params --
+#   but only ones whose VALUE still lives in the store, i.e. configParam<StoreParamQuantity>.
+#   A plain configParam on a container would put the value on the container, which is the
+#   thing de-paramming avoided: the value belongs to Monsoon, not to the panel that edits
+#   it, so removing the container would take the setting with it.
 # Islands (Change Alley, Cantonment, Lantern, Keppel, Woodlands, MicroTuning, the dev hosts) are
 # NOT folded and are deliberately absent: the 1:many criterion makes them standalone, so their
 # params are nobody's problem.
@@ -68,7 +80,10 @@ MEMBERS = [
 
     ("StraitsSandsMacroVisual",     "host", "Sands Macro"),
     ("SandsMacroSendSubpanel",      "band", "Sands Macro"),
-    ("SandsFold",                   "band", "Sands Macro"),
+    # The two fold CONTAINERS (SandsFold "Sands Macro" container, SandsEastFold "Sands East"
+    # container) were listed here until CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0 deleted
+    # both models — they are rebuilt on ControlSite in steps 1-4 and their MEMBERS entries
+    # (role "container", every param store-backed) return with them.
 
     ("StraitsEastSandsVisual",      "host", "Sands East"),
     ("SandsDistributionExpander",   "band", "Sands East"),
@@ -191,6 +206,24 @@ def main():
         if role == "host":
             # A host keeps its params by design; nothing to assert. Listed so the table is a
             # complete picture of each group rather than only its problem cases.
+            continue
+
+        if role == "container":
+            # Params allowed, but every one must be store-backed. Counting both shapes and
+            # requiring them equal is what makes this a check rather than an exemption: a plain
+            # configParam slipped in alongside store-backed ones shows up as a difference.
+            text = "".join(open(x, encoding="utf-8", errors="replace").read() for x in paths)
+            store_params = len(STORE_PARAM.findall(text))
+            if params and store_params != params:
+                bad.append(
+                    f"{stem} ({group} container): {params} param site(s) but only {store_params} "
+                    f"declared as configParam<StoreParamQuantity<...>>. A container's params are "
+                    f"the group's AUTOMATION surface, not its storage — the value must stay in the "
+                    f"store, or removing the container takes the setting with it.")
+            elif params:
+                compliant += 1
+                notes.append(f"{stem} ({group}): {params} store-backed param(s) — the group's "
+                             f"automation surface, values still in the store")
             continue
 
         recorded = UNCONVERTED.get(stem)

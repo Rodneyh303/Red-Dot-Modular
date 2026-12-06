@@ -4,9 +4,12 @@
 // round trip and the garbage set. INDEPENDENT ORACLES ONLY: never isAllowedHp
 // (the doc's circularity note — the first draft's "allowed" check was circular,
 // so the oracle here recomputes the SPEC: an allowed width is a multiple of 2
-// inside [12, 120] from the prompt's own constants).
+// inside [kMinHp, kMaxHp] -- read off the core, never restated. A literal 120 here was a
+// second copy of the cap, so raising it in FoldPanelWidthCore.hpp broke five checks that
+// were pinning the number rather than the law.
 //
 // Compile: see test/run_all.sh ("test_sands_fold_width").
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include "ui/FoldPanelWidthCore.hpp"
@@ -15,8 +18,12 @@ static int g_fail = 0;
 #define CHECK(c, m) do { if (!(c)) { std::printf("  FAIL: %s\n", (m)); ++g_fail; } } while (0)
 
 // The INDEPENDENT oracle — the prompt's spec, not the core's code:
-// kMinHp=12, kMaxHp=120, kStepHp=2 (120 always allowed).
-static bool specAllowed(int v) { return v >= 12 && v <= 120 && (v % 2 == 0 || v == 120); }
+// The spec, in the core's own terms: inside [kMinHp, kMaxHp], on the kStepHp grid, with
+// kMaxHp always allowed even when the grid would skip it.
+static bool specAllowed(int v) {
+    using namespace redDot::fold;
+    return v >= kMinHp && v <= kMaxHp && (v % kStepHp == 0 || v == kMaxHp);
+}
 
 int main() {
     std::printf("test_sands_fold_width: the fold core extensions (mmToPx, contentMinHp) + the saved-width round trip — independent oracles\n");
@@ -57,7 +64,7 @@ int main() {
         const int hp = redDot::fold::contentMinHp(rightMm);
         const float contentPx = rightMm * (15.f / 5.08f);
         std::snprintf(msg, sizeof msg, "contentMinHp(%fmm) = %d: %fpx < the content %fpx", (double)rightMm, hp, (double)(hp * 15.f), (double)contentPx);
-        CHECK((float)hp * 15.f >= contentPx - 1e-3f || hp == 120, msg);   // 120 = the cap: oversized content clamps (the never-trusted law)
+        CHECK((float)hp * 15.f >= contentPx - 1e-3f || hp == redDot::fold::kMaxHp, msg);   // oversized content clamps at the cap (the never-trusted law)
         std::snprintf(msg, sizeof msg, "contentMinHp(%fmm) = %d is not spec-allowed", (double)rightMm, hp);
         CHECK(specAllowed(hp), msg);
         std::snprintf(msg, sizeof msg, "contentMinHp(%fmm) = %d: two HP less (%d) would still fit — not minimal", (double)rightMm, hp, hp - 2);
@@ -65,7 +72,7 @@ int main() {
     }
 
     // ── 3. the round trip: a saved allowed width decodes to itself, every step ──
-    for (int hp = 12; hp <= 120; hp += 2) {
+    for (int hp = redDot::fold::kMinHp; hp <= redDot::fold::kMaxHp; hp += redDot::fold::kStepHp) {
         std::snprintf(msg, sizeof msg, "round trip %d HP", hp);
         CHECK(redDot::fold::decodeSavedHp(true, (double)hp, 40, 12) == hp, msg);
     }
@@ -77,10 +84,11 @@ int main() {
         CHECK(redDot::fold::decodeSavedHp(true, NAN, 40, 12) == 40, "NaN -> the default");
         CHECK(redDot::fold::decodeSavedHp(true, INFINITY, 40, 12) == 40, "inf -> the default");
         CHECK(redDot::fold::decodeSavedHp(true, -1e9, 40, 12) == 12, "huge negative -> the floor");
-        CHECK(redDot::fold::decodeSavedHp(true, 1e9, 40, 12) == 120, "huge positive -> the cap");
+        CHECK(redDot::fold::decodeSavedHp(true, 1e9, 40, 12) == redDot::fold::kMaxHp, "huge positive -> the cap");
         CHECK(redDot::fold::decodeSavedHp(true, 13.0, 40, 12) == 14, "off-grid 13 -> 14 (snap UP, content fits)");
         CHECK(redDot::fold::decodeSavedHp(true, 5.0, 40, 12) == 12, "below-min 5 -> 12");
-        CHECK(redDot::fold::decodeSavedHp(true, 200.0, 40, 12) == 120, "over-cap 200 -> 120");
+        CHECK(redDot::fold::decodeSavedHp(true, 200.0, 40, 12) == std::min(200, redDot::fold::kMaxHp),
+              "a saved width above the cap clamps to it; below it, it survives");
         const double garbage[] = { 0.0, -0.0, 3.7, 11.9, 13.0, 17.5, 121.0, 1e6, -1e6, 1e300, -1e300 };
         for (double g : garbage) {
             const int v = redDot::fold::decodeSavedHp(true, g, 40, 12);

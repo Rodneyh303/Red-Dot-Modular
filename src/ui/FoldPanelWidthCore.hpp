@@ -16,7 +16,19 @@ namespace redDot { namespace fold {
 
 constexpr float kGridPx = 15.f;   // == rack::RACK_GRID_WIDTH (one HP); kept literal so this header stays Rack-free
 constexpr int   kMinHp  = 12;     // absolute floor for any fold module
-constexpr int   kMaxHp  = 120;    // absolute cap
+
+// WHAT THIS CAP IS FOR, since 120 was shaping designs it was never meant to shape.
+// Its job is to reject garbage -- a corrupt width in a saved patch, a runaway drag -- not to
+// decide how wide an instrument may be. At 120 it was doing the second: the Sands Macro group's
+// three bands come to 47.64 + 48.75 + 23.82 = 120.21 HP of content, so ANY TWO fit and all
+// three never did, and the Macro host band sat disabled because of it.
+//
+// Rodney, 2026-12-04: "The cap is artificial. Do what we need."
+//
+// 256 HP is 1.30 m -- wider than any physical rack row, and past what a 1920 px screen shows
+// (about 128 HP at 15 px/HP), so Rack is already scrolling before this binds. What decides a
+// width is minContentHp and the person dragging; this only catches nonsense.
+constexpr int   kMaxHp  = 256;
 constexpr int   kStepHp = 2;      // widths move in 2 HP steps
 
 // a width is allowed iff it is inside [minContentHp, kMaxHp] and on the step grid

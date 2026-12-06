@@ -876,6 +876,16 @@ struct Monsoon : Module {
     // PatternEngine::setSendVoice so the send subpanel reopens on the same voice).
     // Saved/loaded under the key "macroViewVoice"; absent key ⟹ V1 (the default here).
     int macroViewVoice = 1;
+    // EAST'S voice-tab selection, the same thing one panel over, stored as a VOICE NUMBER
+    // 1..16 (1 = V1 mono). Saved under "eastViewVoice"; absent key => V1.
+    //
+    // WHY IT HAS TO BE HERE AND NOT ON THE WIDGET, which is where East's own `selectedVoice`
+    // still lives: East's knobs are PER-VOICE (getMacroAtten(slot, ...), ownerIsEast(slot, ...)),
+    // unlike Macro's, whose globals need no slot at all. A band's store-backed setter resolves
+    // its value at call time and may be replayed by Rack's history, so it cannot capture a
+    // widget pointer -- it has to read the selection from somewhere that outlives the call.
+    // The standalone gets away with a widget member because its setters are the widget's own.
+    int eastViewVoice = 1;
     // Single source of truth for the spread interpolation target mode (context
     // menu lives on Monsoon). false = Average Poly (mono + active poly average);
     // true = Mono Draw (target the raw mono draw; mono strand becomes a fixed
@@ -1977,7 +1987,7 @@ extern Model* modelStraitsEastSandsVisual;      // East visual DNA editor (voice
 extern Model* modelStraitsSandsMacroVisual;     // Macro visual DNA editor (global)
 extern Model* modelSandsDistributionExpander;   // the distribution sub-expander (dual role by host)
 extern Model* modelSandsMacroSendSubpanel;      // the Macro send subpanel (every Macro→East send, one snapped panel)
-extern Model* modelSandsFold;                   // the seamless-fold resize spike (SEAMLESS_FOLD_PLAN step 1: runtime-resizable, hosts the Sends band)
+extern Model* modelSandsFold;                   // the Sands fold container (hosts the Distribution band in the Macro role; CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 1b)
 extern Model* modelIntertropical;               // Intertropical scene sequencer
 extern Model* modelPhaseDistortion;             // the standalone phase-distortion module (PHASE_DISTRIBUTION_SPEC §13 — the B comparison build; 8 phase in/out, per-channel sets, the ONE shared primitive; the expander model A stays)
 extern Model* modelSandsPhaseDistSubpanel;      // the phase-distortion sets authoring subpanel (CC_PROMPT_PHASE_DISTORTION_PANEL TASK 1 — the §14 store's UI; edits the rack-wide-lowest-id expander's store, the SAME instance the Monsoons read)

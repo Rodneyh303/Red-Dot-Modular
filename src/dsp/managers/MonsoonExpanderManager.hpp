@@ -1,6 +1,7 @@
 #pragma once
 #include <rack.hpp>
 #include <array>   // D17's PopulationSig joins the P-B std::array plane (ARRAY_CONTAINER_AUDIT)
+#include "../MacroTierSurface.hpp"   // the Macro tier's host, whichever module hosts it
 #include "../SandsTopology.hpp"   // for SandsTopology::Inputs (the presence authority target)
 #include "../../ui/RateManager.hpp"   // THE compute-rate authority (rack-free core — CC_PROMPT_RATE_MANAGER_START)
 
@@ -18,9 +19,10 @@ extern rack::Model* modelStraitsLaneREST;
 extern rack::Model* modelStraitsLaneACCENT;
 extern rack::Model* modelStraitsLaneVARIATION;
 extern rack::Model* modelStraitsLaneLEGATO;
-extern rack::Model* modelSandsFold;   // fold spike (hop-through in the scan; LOCKSTEP with isSuiteChainModel)
+extern rack::Model* modelSandsMacroSendSubpanel;   // the Macro send subpanel (hop-through)
 extern rack::Model* modelMonsoonShophouseMicro;
 extern rack::Model* modelSandsDistributionExpander;   // the Sands subpanel (hop-through)
+extern rack::Model* modelSandsFold;   // the Sands fold container (hop-through — step 1b)
 
 // Forward declarations
 struct MonsoonInterchangeExpander;
@@ -139,7 +141,11 @@ struct MonsoonExpanderManager {
     //MonsoonDeepStraitsSandsWest* cachedDeepStraitsSandsWestExpander = nullptr;
     // Poly visual DNA editors
     StraitsEastSandsVisual*      cachedEastSandsVisual            = nullptr;
-    StraitsSandsMacroVisual*     cachedMacroSandsVisual           = nullptr;
+    // THE MACRO TIER'S HOST, not necessarily the standalone panel. Typed as the shared
+    // surface (dsp/MacroTierSurface.hpp) so a fold container hosting the same tier sets the
+    // same cache and the manager runs ONE publish path. Was StraitsSandsMacroVisual*, which
+    // is why a fold-hosted Macro published nothing at all.
+    redDot::MacroTierSurface*    cachedMacroSandsVisual           = nullptr;
 
     int scaleExpanderCount              = 0;
     int dnaExpanderCount                = 0;
@@ -252,7 +258,11 @@ struct MonsoonExpanderManager {
                     if (!cachedEastSandsVisual) cachedEastSandsVisual = reinterpret_cast<StraitsEastSandsVisual*>(curr);
                     eastSandsVisualCount++;
                 } else if (curr->model == modelStraitsSandsMacroVisual) {
-                    if (!cachedMacroSandsVisual) cachedMacroSandsVisual = reinterpret_cast<StraitsSandsMacroVisual*>(curr);
+                    // dynamic_cast, not reinterpret_cast: the surface is a SECOND base, so its
+                    // address is not the Module's. The old reinterpret_cast happened to work
+                    // only because the cache was the module type.
+                    if (!cachedMacroSandsVisual)
+                        cachedMacroSandsVisual = dynamic_cast<redDot::MacroTierSurface*>(curr);
                     macroSandsVisualCount++;
                 } else if (curr->model == modelLantern
                         || curr->model == modelMonsoonChangiT3Expander
@@ -277,8 +287,30 @@ struct MonsoonExpanderManager {
                         || curr->model == modelSandsDistributionExpander
                         || curr->model == modelMonsoonShophouseMicro
                         || curr->model == modelSandsPhaseDistSubpanel
-                        || curr->model == modelSandsFold   // fold spike: hop-through (LOCKSTEP with isSuiteChainModel)
+                        || curr->model == modelSandsMacroSendSubpanel   // the Macro SEND subpanel:
+                            //   hop-through on the widget side (isSuiteChainModel) and MISSING here,
+                            //   so the engine walk broke at it while the widget side treated it as a
+                            //   suite member. Pre-existing; found by lint_chain_model_lockstep.py on
+                            //   its first run. Same class as the fold models were.
+                        || curr->model == modelSandsFold   // the Sands fold container (step 1b):
+                            //   REJOINED here and in isSuiteChainModel together (LOCKSTEP). It hosts
+                            //   the Distribution band, not the Macro tier, so it is pure hop-through
+                            //   for now and sets no cache. The SandsEastFold arm is still out until
+                            //   that model returns, when it must rejoin BOTH sets at once.
                     ) {
+                    // A HOP-THROUGH MODULE MAY STILL HOST THE MACRO TIER. The fold containers do:
+                    // they have no cache slot of their own, but one of their bands is the Macro
+                    // host, so they answer the surface. Claiming it here is what makes
+                    // publishGlobalProduce_ run for a fold at all -- without it the fold hops
+                    // through, nothing sets the cache, and the publish returns on its first line
+                    // (the "lane lengths stuck at 16, spread does nothing" report).
+                    if (!cachedMacroSandsVisual) {
+                        if (auto* s = dynamic_cast<redDot::MacroTierSurface*>(curr)) {
+                            cachedMacroSandsVisual = s;
+                            macroSandsVisualCount++;
+                        }
+                    }
+
                     // Hop-through modules (no cache slot): observer/follower suite modules (Lantern;
                     // Changi T3) AND lane-extension sub-modules (StraitsLaneQMIX/REST/ACCENT/
                     // VARIATION/LEGATO) AND the Straits subgate surfaces (SubgateBase + its two

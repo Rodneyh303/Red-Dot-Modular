@@ -17,8 +17,6 @@
 #include <rack.hpp>
 #include "../Monsoon.hpp"   // extern model globals (modelMonsoon, modelLantern, …)
 
-extern ::rack::plugin::Model* modelSandsFold;   // SandsFold.hpp's extern (spike module)
-
 namespace redDot {
 
 // ── Recognised-suite predicate ────────────────────────────────────────────────────────────────────
@@ -88,12 +86,14 @@ inline bool isSuiteChainModel(const rack::Model* m) {
                                    //   Intertropical mid-chain acted as a foreign boundary and
                                    //   un-bound everything past it (e.g. M-Lantern-IT-Straits
                                    //   dimmed Straits; M-Lantern-IT-IT dimmed the 2nd IT). Hop-only.
-        || m == modelSandsPhaseDistSubpanel   // hop-only (never a boundary, never a host)
-        || m == modelSandsFold;   // the seamless-fold spike (hop-through): WITHOUT this a
-                                  //   SandsFold mid-chain acted as a FOREIGN BOUNDARY and
-                                  //   un-bound everything past it — the CONNECTION_UI_MODEL
-                                  //   §4 bug class, fourth occurrence (ChangiT2, IT, Dist).
-                                  //   LOCKSTEP with MonsoonExpanderManager's scan set.                          
+        || m == modelSandsPhaseDistSubpanel    // hop-only (never a boundary, never a host)
+        || m == modelSandsFold;                // the Sands fold container (step 1b): hop-through,
+                                               //   the same bug class as the subpanels — a foreign
+                                               //   boundary here would un-bind everything past it.
+                                               //   REJOINED this set AND MonsoonExpanderManager's
+                                               //   scan set (LOCKSTEP, lint_chain_model_lockstep.py).
+    // The SandsEastFold hop-through arm is still out: that model returns in a later step and must
+    // rejoin BOTH this set and MonsoonExpanderManager's scan set when it does.
 }
 
 

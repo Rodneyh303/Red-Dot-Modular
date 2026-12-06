@@ -75,7 +75,12 @@ int main() {
             // dividers are integer-valued
             auto rects = layoutBands(total, specs);
             auto divs = dividerX(rects);
-            CHECK(divs.size() == (specs.size() > 1 ? specs.size() - 1 : 0), "divider count");
+            // One divider per DISTINCT boundary. Equal to bands-1 here because none of these
+            // specs is zero-width; the zero-width case is checked on its own below.
+            bool anyEmpty = false;
+            for (const auto& r : rects) if (r.widthPx() < 0.5f) anyEmpty = true;
+            if (!anyEmpty)
+                CHECK(divs.size() == (specs.size() > 1 ? specs.size() - 1 : 0), "divider count");
             for (size_t i = 0; i < divs.size(); ++i)
                 CHECK(std::fabs((float)divs[i] - rects[i].x1Px) < 0.5f, "divider snaps to the boundary");
             // the flexible band width is monotone non-decreasing in HP
@@ -128,6 +133,64 @@ int main() {
         checkTiling(300.f, two, "two flexible: first absorbs");
         auto r2 = layoutBands(300.f, two);
         CHECK(std::fabs(r2[1].widthPx() - 50.f) < 1e-3f, "second flexible stays at min");
+    }
+
+    // ── A ZERO-WIDTH BAND GETS ONE DIVIDER, NOT TWO ──
+    // Reachable since SandsSendsBand gained column groups with NO always-on one: hide all
+    // three and the band stays enabled while contributing nothing. Its rect is then x0 == x1,
+    // both its boundaries round to the same pixel, and the seam was drawn twice -- double
+    // alpha, at a position that marks nothing.
+    {
+        std::vector<BandSpec> specs = {
+            { 0, 100.f, false },
+            { 1,   0.f, false },      // the all-columns-hidden band
+            { 2, 150.f, false },
+        };
+        auto rects = layoutBands(250.f, specs);
+        CHECK(rects.size() == 3, "a zero-width band still gets a rect");
+        CHECK(rects[1].widthPx() == 0.f, "and it is zero wide");
+        CHECK(rects[1].x0Px == rects[1].x1Px, "so its edges coincide");
+
+        auto divs = dividerX(rects);
+        CHECK(divs.size() == 1, "one divider, not two -- the duplicate boundary is dropped");
+        CHECK(divs[0] == 100, "at the one distinct position");
+
+        // Two zero-width bands in a row collapse to the same one divider.
+        std::vector<BandSpec> two = {
+            { 0, 100.f, false }, { 1, 0.f, false }, { 2, 0.f, false }, { 3, 150.f, false },
+        };
+        auto r2 = layoutBands(250.f, two);
+        auto d2 = dividerX(r2);
+        CHECK(d2.size() == 1, "two adjacent zero-width bands still yield one divider");
+
+        // A zero-width band at the END has no interior boundary of its own to add.
+        std::vector<BandSpec> tail = { { 0, 100.f, false }, { 1, 150.f, false }, { 2, 0.f, false } };
+        auto r3 = layoutBands(250.f, tail);
+        auto d3 = dividerX(r3);
+        // Its boundary lands on the module's OUTER edge, which is not an interior divider.
+        CHECK(d3.size() == 1, "a trailing zero-width band adds no divider at the panel edge");
+        CHECK(d3[0] == 100, "and the real seam is unmoved");
+
+        // THE ZERO-WIDTH BAND NOT SECOND. Every case above has its empty band right after the
+        // first, so each duplicate is a duplicate of the FIRST divider and comparing against
+        // xs.front() instead of xs.back() gives the same answer. A mutation proved that, so
+        // here is the case that separates them: two real seams, then an empty band whose
+        // boundary duplicates the SECOND.
+        std::vector<BandSpec> mid = {
+            { 0, 80.f,  false },
+            { 1, 90.f,  false },
+            { 2, 0.f,   false },     // duplicates the seam at 170, not the one at 80
+            { 3, 80.f,  false },
+        };
+        auto r5 = layoutBands(250.f, mid);
+        auto d5 = dividerX(r5);
+        CHECK(d5.size() == 2, "an empty band mid-run dedups against its own neighbour, not the first");
+        CHECK(d5[0] == 80 && d5[1] == 170, "and the two real seams survive in order");
+
+        // The ordinary case is untouched: distinct widths, one divider each.
+        std::vector<BandSpec> plain = { { 0, 80.f, false }, { 1, 90.f, false }, { 2, 80.f, false } };
+        auto r4 = layoutBands(250.f, plain);
+        CHECK(dividerX(r4).size() == 2, "three non-empty bands still give two dividers");
     }
 
     if (g_fail == 0) std::printf("  OK\n");

@@ -67,6 +67,23 @@ namespace SandsGrid {
     // So: use this to SIZE something to a cell in panel mm. Do NOT tile from the grid's
     // origin with it -- the origin is Layout's, 6 px in, and you would be 11.7 px out.
     // Layout::stepWidthF() is the authority for anything inside the editor widget.
+    // ── the control-column cell widths ──
+    // NOT the step pitch. Four DirCells and two OwnerCells used to size themselves with
+    // stepWidthMm(STEP_COUNT), which made them 3.09 mm -- about 9 px -- and tied them to the
+    // grid's column count, so a 64-step grid would have halved them again to 1.5 mm. Neither
+    // cell has anything to do with how many steps the pattern has.
+    //
+    // The owner cell is PAINTED by dotmod_design.owner_block at cell_w_mm = 6.0, so its widget
+    // was covering half its own drawn cell. That one is a mismatch with the art, and
+    // test/lint_editor_width_authority.py now checks it against the generator.
+    //
+    // The direction cell is painted by nothing -- the widget IS the visual -- so its width is
+    // a free choice. 6.5 mm is Rodney's "about doubled" and is also exactly the width of the
+    // CRV popup-trigger button that used to sit beside it, so the column keeps the rhythm it
+    // already had after that button is retired.
+    static constexpr float DIR_CELL_W_MM   = 6.5f;
+    static constexpr float OWNER_CELL_W_MM = 6.0f;
+
     static constexpr float EDGE_MM = 6.f;
     static constexpr float stepWidthMm(int stepCount) {
         return (stepCount > 0) ? (ED_W - 2.f * EDGE_MM) / (float)stepCount : 0.f;
@@ -107,7 +124,25 @@ namespace SandsGrid {
     static constexpr float polyBoxHeight() { return RANGE_LANE_H + polyHeight(); }  // 96 (5+7×13)
 
     // Lane centre for either family — the single formula both used separately before.
-    static constexpr float laneCentre(int lane) { return LANE_TOP + (lane + 0.5f) * LANE_H; }
+    //
+    // THIS WAS WRONG BY RANGE_LANE_H and had no callers, which is why nobody caught it.
+    // It read `LANE_TOP + (lane + 0.5f) * LANE_H`, putting lane 0 at 20.5. But LANE_TOP is the
+    // top of the editor BOX, and the box opens with the voice-LOR strip: the lane area starts
+    // at LANE_TOP + RANGE_LANE_H, so lane 0's centre is 25.5. Both box heights above already
+    // say so (`RANGE_LANE_H + mono/polyHeight()`); only this accessor disagreed.
+    // Fixed rather than deleted, so the two band geometries have one place to ask.
+    static constexpr float laneAreaTop() { return LANE_TOP + RANGE_LANE_H; }           // 19
+    static constexpr float laneRowY(int lane) {
+        return laneAreaTop() + ((float)lane + 0.5f) * LANE_H;                          // 25.5, 38.5, ...
+    }
+    static constexpr float laneCentre(int lane) { return laneRowY(lane); }
+
+    // The lane area must end where the editor box does, or the last lane hangs out of it.
+    static_assert(laneAreaTop() + POLY_LANES * LANE_H == LANE_TOP + polyBoxHeight(),
+                  "lane area + the LOR strip must be exactly the editor box");
+    static_assert(laneRowY(0) > LANE_TOP + RANGE_LANE_H &&
+                  laneRowY(0) < LANE_TOP + RANGE_LANE_H + LANE_H,
+                  "lane 0's centre sits inside lane 0, below the LOR strip");
 
     // NOTE: q-mix is a PLAIN lane at index 2 — it uses LANE_H like every other lane. There is
     // deliberately NO q-mix-specific height/helpers. Lane ORDER + the q-mix strand live in

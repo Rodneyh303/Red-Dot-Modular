@@ -1,0 +1,96 @@
+#pragma once
+// ControlSite.hpp — the ONE coordinate source for every control placement.
+//
+// CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE §2. The budget is a hard limit for this
+// branch: one new header, one new struct, two factory functions. No interface
+// hierarchy, no per-panel class. If a second type seems needed, stop and write
+// down why in the PR instead of adding it.
+//
+// Every bind* in SvgPanelKit does the same three things: findNamed(name) ->
+// NSVGshape*, centerOf(shape) -> px, then addParam/addInput/addChild. The first
+// two are the only seam. A ControlSite is that seam made pluggable:
+//
+//   siteFromPanel(kit)            the standalone: findNamed + centerOf verbatim.
+//   siteFromBand(panelSite, ...)   the band: §3 — the band's coordinates are a
+//                                  TRANSFORM of the panel's, never a second copy.
+//
+// locate(name, out) -> false means "this panel does not show that control":
+// an anchor absent from the panel's SVG (a band hiding a column group places
+// nothing there). inBase/outBase are the port-id bases (§6: the Macro host's
+// ids ARE the standalone's, 0/0; Distribution is the one that shifts, 39).
+
+#include <functional>
+#include <string>
+
+#include "FoldPanelWidthCore.hpp"   // fold::mmToPx — the one mm->px factor (15px == 5.08mm)
+
+namespace redDot {
+
+// A centre in panel PIXELS. Deliberately not rack::math::Vec: this header is the
+// coordinate seam and must compile in the rack-free unit test (test/rack.hpp has
+// no Vec). The bind sites convert Px -> rack::math::Vec at the Rack boundary,
+// which is a two-float copy. x/y are the only fields a placement needs.
+struct Px { float x = 0.f, y = 0.f; };
+
+struct ControlSite {
+    // name -> centre in px. false = the panel does not show that control.
+    std::function<bool(const std::string&, Px&)> locate;
+    int inBase  = 0;   // 0 for a standalone; the band's slice base for a band
+    int outBase = 0;
+};
+
+// The standalone: wrap an SvgPanelKit self. The template is the kit (CRTP
+// access helpers give it findNamed/centerOf); any object with
+// findNamed(const std::string&) -> S* and centerOf(S*) -> {x, y} fits, which is
+// what lets a rack-free test drive it with a fake. centerOf returns a
+// rack::math::Vec in the real kit; .x/.y read the same off both.
+template <class Kit>
+ControlSite siteFromPanel(Kit* kit) {
+    return ControlSite{
+        .locate = [kit](const std::string& name, Px& out) {
+            auto* s = kit->findNamed(name);
+            if (!s) return false;
+            auto c = kit->centerOf(s);
+            out = Px{c.x, c.y};
+            return true;
+        },
+        .inBase  = 0,
+        .outBase = 0,
+    };
+}
+
+// The band: a transform of the panel's coordinates (§3), NOT a second copy.
+//
+//     px_band(name) = centerOf(svg[name])
+//                     + mmToPx( groupShiftMm(group(name)) + originMm )
+//
+// where groupShiftMm(g) = gx(g) - authoredGroupLeft(g) is how far the group's
+// members move when earlier groups are hidden (the group-x arithmetic the
+// geometry headers already own — colMemberXRel is its member form), and the y
+// is unchanged (both sides sit on SandsGrid's ladder, pinned by
+// test_sands_band_ladder). groupOf maps an anchor name to its column group
+// (prefix-matched: "input_cv_*" -> jacks, "param_dir_*" -> dir, ...), returning
+// -1 for a name the band does not place. groupShown is the current layout's
+// on(g): a hidden group's controls return false — the band places nothing
+// there, the same nothing the standalone's SVG shows.
+inline ControlSite siteFromBand(ControlSite panelSite,
+                                std::function<int(const std::string&)> groupOf,
+                                std::function<float(int)> groupShiftMm,
+                                std::function<bool(int)> groupShown,
+                                float originMm, int inBase, int outBase) {
+    return ControlSite{
+        .locate = [panelSite, groupOf, groupShiftMm, groupShown, originMm]
+                  (const std::string& name, Px& out) {
+            if (!panelSite.locate(name, out)) return false;
+            const int g = groupOf(name);
+            if (g < 0) return false;
+            if (groupShown && !groupShown(g)) return false;
+            out.x += fold::mmToPx(groupShiftMm(g) + originMm);
+            return true;
+        },
+        .inBase  = inBase,
+        .outBase = outBase,
+    };
+}
+
+}   // namespace redDot

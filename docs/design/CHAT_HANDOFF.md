@@ -331,6 +331,31 @@ the record of what the change was and why the per-voice tap forced publish-both-
   nothing reads is the raw material for the next lying abstraction.
 
 ## NEXT MAIN FOCUS — THE FOLD MODEL: SANDS FIRST, THEN STRAITS (revised 2026-12-02 evening)
+
+> **START HERE, 2026-12-05: `docs/design/CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE.md`.**
+> The Sands bands were built by re-deriving each panel's control placement in mm. Four bugs
+> followed, all the same cause: a band has no SVG anchors, so it sits outside
+> `test/audit_anchor_bind.py`, the one check that turns a missing control into a build failure.
+> That prompt is the restart — one `ControlSite` type, the band's coordinates become a
+> transform of the panel's instead of a second copy, and the band comes back under the audit.
+> It lists what to salvage from the arc and what to delete.
+>
+> **Steps 0 (#460) and 1a (#462) are done and merged.** Step 0 added `ControlSite.hpp`, the
+> wiring recorder and six goldens, and deleted the band code and both fold models. Step 1a
+> added `src/ui/SandsDistributionBuild.hpp` and the `kitResolve` seam in `SvgPanelKit.hpp`,
+> and the Distribution standalone now runs on it, feel-tested.
+>
+> **Steps 0, 1a and 1b are merged (#460, #462, #464).** `ControlSite.hpp`, the wiring
+> recorder and six goldens; `SandsDistributionBuild.hpp` and the `kitResolve` seam; the
+> `FoldBand` class, the Distribution descriptor and `SandsFold` back, hosting one band.
+>
+> **The current task is `docs/design/CC_PROMPT_SANDS_STEP2_MACRO.md`**, in two PRs.
+> Part One: close the ladder drift (the band reads y from a panel still on the old
+> 27.0/12.6 ladder, so rows would sit up to 1.5 mm off once a second band is beside it),
+> then extract the Macro builder and point the standalone at it — two commits, one push.
+> Part Two: the Macro descriptor, its editor feed and the band art, kept separate because
+> none of those three is mechanically checkable. The earlier STEP1 prompts are history.
+
 Rodney, 2026-12-02: *"lets agree engine stable and complete enough fold model can be next main focus
 not tonight, starting with straits."* So the engine arc closes here and panel/container work is the
 next focus.
