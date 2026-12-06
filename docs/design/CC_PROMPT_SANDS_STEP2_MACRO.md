@@ -28,10 +28,18 @@ fails on credentials, say so and leave the commit local; do not write a helper s
 
 ---
 
-## Step 2a — close the ladder drift FIRST. Stop after it.
+## PART ONE — the ladder, then the Macro builder (one PR, two commits)
 
-**This blocks everything else in step 2.** Do it, push it, let the human feel-test it, and do
-not start 2b until they say it is right.
+Parts 2a and 2b below go in the **same push**, as **two separate commits**: the ladder fix,
+then the builder extraction. They touch different panels, so a problem in one does not confuse
+the other, and separate commits keep a bisect possible.
+
+Push once, write your report, stop. The human feel-tests both before Part Two.
+
+### 2a — close the ladder drift
+
+Do this commit first: the Macro band in Part Two sits beside Distribution, and until this
+lands their rows are up to 1.5 mm apart.
 
 `SandsDistributionBandGeometry.hpp:44` already explains the problem in its own words: the
 standalone's ladder is `27.0`/`12.6`, SandsGrid's is `25.5`/`13.0`, and side by side *"the two
@@ -64,9 +72,9 @@ panel on one ladder. The human needs to look at the standalone, not just the fol
 The wiring golden records anchor names, kinds, ids and accessors, not coordinates, so it should
 **not** move. If it does, something other than geometry changed and you should stop.
 
-## Step 2b — the Macro builder and the standalone
+### 2b — the Macro builder and the standalone
 
-Mirrors step 1a, which worked. `src/StraitsSandsMacroVisual.cpp` is 1388 lines with 11 bind
+Second commit, same push. Mirrors step 1a, which worked. `src/StraitsSandsMacroVisual.cpp` is 1388 lines with 11 bind
 sites; the build lives in the widget constructor.
 
 1. Extract it into one free function in `src/ui/SandsMacroVisualBuild.hpp`:
@@ -102,11 +110,17 @@ sites; the build lives in the widget constructor.
      invites the two to disagree. Drop it unless you find a reason it is needed, and say so
      either way.
 
-4. Suite green, golden unchanged, push, **stop**. The human feel-tests the Macro standalone.
+4. Suite green, both goldens unchanged, push **both commits together**, and stop.
 
-## Step 2c — the Macro descriptor, the editor feed, and the art
+## PART TWO — the descriptor, the editor feed, and the art (a second PR)
 
-Only after the human says 2b is right.
+Only after the human says Part One is right. This one stays separate on purpose: the feed, the
+art decision and the first two-band layout are all Rack-visible and none of them is
+mechanically checkable, so bundling them with Part One would mean attributing any problem
+across five changes at once — which is the loop that cost this project a week.
+
+**Report the art decision explicitly** (§3 below) rather than letting it land silently in the
+diff. It is the one judgement here that the human should see before it is buried.
 
 1. **The descriptor.** `kSandsMacroHostDescriptor`, on the same `FoldBandDescriptor` shape as
    `kSandsDistributionDescriptor`. Ports: `kMacroHostIn = 39`, `kMacroHostOut = 7`,
@@ -189,13 +203,16 @@ Claude-Session: https://claude.ai/code/session_01NwkuvtoLbVAZwRhFfNo5t5
 
 Name in your report which you could not check:
 
-**After 2a:** the Distribution standalone with its rows moved — the whole panel, not just the
-knob grid, since the generator moved the lane background too.
+**After Part One**, in one Rack session — two panels, neither of them a fold:
+- the **Distribution** standalone with its rows moved: the whole panel, not just the knob grid,
+  since the generator moved the lane background too. Correctness is already covered by
+  `lint_dist_band_geometry.py` with the pin at 0; what needs eyes is whether it still looks
+  right.
+- the **Macro** standalone, unchanged in every respect. The golden pins the wiring and
+  `siteFromPanel` is `findNamed`+`centerOf` verbatim, so there is little left to go wrong — but
+  a regression here would matter more than anything else in this step.
 
-**After 2b:** the Macro standalone, unchanged in every respect. A regression here is the thing
-that matters most.
-
-**After 2c:** a `SandsFold` with Macro and Distribution both shown — rows level across the two
+**After Part Two:** a `SandsFold` with Macro and Distribution both shown — rows level across the two
 bands, which is what 2a was for; the Macro lane editor actually updating, which is what the feed
 is for; column hide/show reflow with two bands; and the module opened with no Monsoon and no
 Macro attached, which is the case that crashed Rack on 2026-12-05.

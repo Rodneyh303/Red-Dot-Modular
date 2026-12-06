@@ -349,11 +349,12 @@ the record of what the change was and why the per-voice tap forced publish-both-
 > recorder and six goldens; `SandsDistributionBuild.hpp` and the `kitResolve` seam; the
 > `FoldBand` class, the Distribution descriptor and `SandsFold` back, hosting one band.
 >
-> **The current task is `docs/design/CC_PROMPT_SANDS_STEP2_MACRO.md`** — close the ladder
-> drift first (2a, blocking: the band reads y from a panel still on the old 27.0/12.6
-> ladder, so rows would sit up to 1.5 mm off once a second band is beside it), then the
-> Macro builder and standalone (2b), then the Macro descriptor, its editor feed and the
-> band art (2c). The earlier STEP1 prompts are history.
+> **The current task is `docs/design/CC_PROMPT_SANDS_STEP2_MACRO.md`**, in two PRs.
+> Part One: close the ladder drift (the band reads y from a panel still on the old
+> 27.0/12.6 ladder, so rows would sit up to 1.5 mm off once a second band is beside it),
+> then extract the Macro builder and point the standalone at it — two commits, one push.
+> Part Two: the Macro descriptor, its editor feed and the band art, kept separate because
+> none of those three is mechanically checkable. The earlier STEP1 prompts are history.
 
 Rodney, 2026-12-02: *"lets agree engine stable and complete enough fold model can be next main focus
 not tonight, starting with straits."* So the engine arc closes here and panel/container work is the
