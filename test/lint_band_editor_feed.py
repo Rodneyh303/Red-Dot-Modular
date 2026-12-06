@@ -11,13 +11,16 @@ Macro and East host bands created an editor, placed it, sized it and wired its g
 callbacks -- and never fed it. The result compiles, the whole suite passes, and the panel
 draws an empty grid with no playhead. Only Rack shows it.
 
-MODEL CHANGE (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE, then step 2). A Sands band is no longer a
-class with its own place()/step(). It is a constexpr FoldBandDescriptor, and one FoldBand reads
-it: FoldBand owns step(), and a band that hosts an editor builds it in the descriptor's
-placeEditor hook and feeds it through the descriptor's `feed` field. So the check is no longer
-"the band overrides step() and calls a feed there". It is:
+MODEL CHANGE (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE, then step 2, then the step-2 fixup). A Sands
+band is no longer a class with its own place()/step(). It is a constexpr FoldBandDescriptor, and
+one FoldBand reads it: FoldBand owns step(). CC_PROMPT_SANDS_STEP2_FIXUP §1 then moved the editor
+construction OUT of the band and into the shared builder (buildSandsMacroEditor, called by
+buildSandsMacroControls) -- there is exactly one construction now (lint_single_editor_construction.py
+pins that). So a band no longer does `new SandsVisualEditorV4` itself; it hosts an editor by naming
+the editor-building builder in its descriptor's `place` field, and feeds it through `feed`. The
+check becomes:
 
-  a band header that does `new SandsVisualEditorV4` must
+  a band header whose descriptor's place is an EDITOR-BUILDING builder (EDITOR_BUILDERS below) must
     (1) call one of the feed*Editor functions (its feed wrapper does), and
     (2) wire that feed into its descriptor -- `feed` must NOT be nullptr, or the wrapper never
         runs and the editor is placed-but-unfed, the exact 2026-12-04 bug, and
@@ -39,6 +42,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
 FEED = SRC / "ui" / "SandsEditorFeed.hpp"
+
+# The builders that construct a lane editor (CC_PROMPT_SANDS_STEP2_FIXUP §1). A band naming one of
+# these in its descriptor's `place` field hosts a live editor and must feed it. East's builder
+# joins this set when the East retype folds its editor into a shared builder.
+EDITOR_BUILDERS = ("buildSandsMacroControls",)
 
 fails: list[str] = []
 
@@ -67,8 +75,8 @@ def main() -> int:
     for band in bands:
         raw = band.read_text(encoding="utf-8", errors="replace")
         src = strip_comments(raw)
-        if "new SandsVisualEditorV4" not in src:
-            continue                      # no editor on this band, nothing to feed
+        if not any(b in src for b in EDITOR_BUILDERS):
+            continue                      # no editor-building builder on this band, nothing to feed
         checked += 1
         rel = band.relative_to(REPO)
 
@@ -76,7 +84,7 @@ def main() -> int:
         called = [f for f in feeds if re.search(r'\b%s\s*\(' % re.escape(f), src)]
         if not called:
             fails.append(
-                f"{rel} builds a SandsVisualEditorV4 but calls none of "
+                f"{rel} hosts an editor-building builder but calls none of "
                 f"{', '.join(sorted(feeds))}. The editor is a surface -- with nothing pushed "
                 "into it each frame it draws an empty grid with no playhead, and this compiles "
                 "and the suite passes, so only Rack shows it")
@@ -87,7 +95,7 @@ def main() -> int:
         #     on the RAW text, because the designator is a comment strip_comments would remove.
         if re.search(r'/\*\s*feed\s*\*/\s*nullptr', raw):
             fails.append(
-                f"{rel} builds a SandsVisualEditorV4 but its descriptor sets /*feed*/ nullptr. "
+                f"{rel} hosts an editor-building builder but its descriptor sets /*feed*/ nullptr. "
                 "The feed wrapper then never runs -- FoldBand::step calls the descriptor's feed "
                 "field, and a null one feeds nothing. Point it at the wrapper")
             continue
@@ -108,7 +116,8 @@ def main() -> int:
                     "widget -- a missing tab group must not stop the lanes being fed")
 
     if checked == 0:
-        fails.append("no band was found building a SandsVisualEditorV4 -- the check matched nothing")
+        fails.append("no band was found hosting an editor-building builder "
+                     f"({', '.join(EDITOR_BUILDERS)}) -- the check matched nothing")
 
     if fails:
         print(f"FAIL: {len(fails)} problem(s) with the bands' editor feed")
@@ -116,7 +125,7 @@ def main() -> int:
             print(f"  - {f}")
         return 1
 
-    print(f"PASS: {checked} band(s) build a visual editor, each wires a feed that runs every "
+    print(f"PASS: {checked} band(s) host a visual editor, each wires a feed that runs every "
           f"frame ({', '.join(sorted(feeds))})")
     return 0
 

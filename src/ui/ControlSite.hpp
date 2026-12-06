@@ -35,6 +35,13 @@ struct Px { float x = 0.f, y = 0.f; };
 struct ControlSite {
     // name -> centre in px. false = the panel does not show that control.
     std::function<bool(const std::string&, Px&)> locate;
+    // The lane editor + voice tabs are placed by hand, not bound to SVG anchors, so they do not
+    // go through locate. This resolves an authored (xMm, yMm) that sits in the editor's column
+    // group the same way locate resolves a control: identity for the standalone, the §3 group
+    // shift for a band. false = the editor column is hidden (a band could, though the editor
+    // group is always-on today). CC_PROMPT_SANDS_STEP2_FIXUP §1: ONE editor construction, in the
+    // shared builder, its x arriving through the site like every other control's.
+    std::function<bool(float xMm, float yMm, Px&)> locateEditor;
     int inBase  = 0;   // 0 for a standalone; the band's slice base for a band
     int outBase = 0;
 };
@@ -52,6 +59,12 @@ ControlSite siteFromPanel(Kit* kit) {
             if (!s) return false;
             auto c = kit->centerOf(s);
             out = Px{c.x, c.y};
+            return true;
+        },
+        // The standalone places the editor at its authored mm (an SVG shape authored at X mm
+        // lands at mm2px(X), and mmToPx == mm2px), so this is the identity in px.
+        .locateEditor = [](float xMm, float yMm, Px& out) {
+            out = Px{fold::mmToPx(xMm), fold::mmToPx(yMm)};
             return true;
         },
         .inBase  = 0,
@@ -77,7 +90,8 @@ inline ControlSite siteFromBand(ControlSite panelSite,
                                 std::function<int(const std::string&)> groupOf,
                                 std::function<float(int)> groupShiftMm,
                                 std::function<bool(int)> groupShown,
-                                float originMm, int inBase, int outBase) {
+                                float originMm, int inBase, int outBase,
+                                int editorGroup = -1) {
     return ControlSite{
         .locate = [panelSite, groupOf, groupShiftMm, groupShown, originMm]
                   (const std::string& name, Px& out) {
@@ -86,6 +100,19 @@ inline ControlSite siteFromBand(ControlSite panelSite,
             if (g < 0) return false;
             if (groupShown && !groupShown(g)) return false;
             out.x += fold::mmToPx(groupShiftMm(g) + originMm);
+            return true;
+        },
+        // The editor sits in editorGroup and shifts with it exactly as a control there would.
+        // Its authored x equals that group's authored left (colGroupX[editorGroup] == ED_X, a
+        // static_assert in the geometry header), so the same transform lands it at the laid-out
+        // editor column. editorGroup < 0 means no editor group (a band that hosts none); the
+        // builder only calls this when it has an editor to place.
+        .locateEditor = [groupShiftMm, groupShown, originMm, editorGroup]
+                        (float xMm, float yMm, Px& out) {
+            if (editorGroup < 0) return false;
+            if (groupShown && !groupShown(editorGroup)) return false;
+            out = Px{fold::mmToPx(xMm + groupShiftMm(editorGroup) + originMm),
+                     fold::mmToPx(yMm)};
             return true;
         },
         .inBase  = inBase,

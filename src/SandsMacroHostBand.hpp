@@ -7,9 +7,10 @@
 // (buildSandsMacroControls, the one Part One extracted and the standalone also calls) — 28 CV
 // jacks, 28 attenuverters, 7 spread trimpots, 7 warp knobs, 7 direction cells, 7 dir-mod jacks,
 // 7 probability outs, and the voice-range strip's row. PLUS the live lane editor and its voice
-// tabs, which the builder does NOT place — the standalone makes those by hand too, so they are
-// not kit binds and stay out of the wiring golden. They are built in placeSandsMacroEditor and
-// fed every frame in feedSandsMacroBand (feedMacroEditor, ui/SandsEditorFeed.hpp). The feed was
+// tabs, which the SAME shared builder now constructs (buildSandsMacroEditor — the ONE editor
+// construction, CC_PROMPT_SANDS_STEP2_FIXUP §1; the standalone runs it too). They are not kit
+// binds and stay out of the wiring golden. The builder stores them on host->bandEditor_/bandTabs_;
+// feedSandsMacroBand (feedMacroEditor, ui/SandsEditorFeed.hpp) feeds them every frame. The feed was
 // the piece the pre-restart band missed: it placed an editor and never fed it, so the grid drew
 // blank. test/lint_band_editor_feed.py exists to catch exactly that.
 //
@@ -21,8 +22,6 @@
 // id→group / name→group maps come from SandsMacroHostBandGeometry.hpp.
 
 #include <algorithm>
-#include <cmath>
-#include <memory>
 #include <string>
 
 #include "ui/FoldBand.hpp"                 // FoldBandDescriptor, FoldBand, SandsBandHostWidget
@@ -30,9 +29,8 @@
 #include "ui/SandsMacroVisualBuild.hpp"    // buildSandsMacroControls (the shared body)
 #include "StraitsSandsMacroVisual.hpp"     // StraitsMacroVisualIds (ids, captions, ED_* geometry)
 #include "ui/SandsEditorFeed.hpp"          // feedMacroEditor (the per-frame feed)
-#include "ui/SandsVisualEditorV4.hpp"      // the editor widget this band hosts
-#include "ui/TabButton.hpp"                // TabButtonGroup (the voice tabs)
-#include "ui/StoreEditAction.hpp"          // applyAndPushStoreEdit (the editor gestures' undo)
+#include "ui/SandsVisualEditorV4.hpp"      // SandsVisualEditorV4 — the feed casts host->bandEditor_ to it
+#include "ui/TabButton.hpp"                // TabButtonGroup — the feed casts host->bandTabs_ to it
 #include "ui/ModuleLookup.hpp"             // redDot::lookupMonsoon
 #include "Monsoon.hpp"                     // Monsoon + its voice-range / mask accessors
 #include "dsp/LaneMapping.hpp"             // dotModular::SandsLaneNames::EDITOR
@@ -71,107 +69,11 @@ inline void configSandsMacroPorts(rack::engine::Module* m, int inBase, int outBa
     m->configInput(inBase + vlorDirModId(), "Voice range direction gate-mod");
 }
 
-// The mask-paint stroke's captured BEFORE state (kind + the decided uint64 bits), so the whole
-// stroke commits as one undo action. One per editor, via a shared_ptr the gesture lambdas hold.
-struct MaskStroke { bool active = false; int kind = 0; uint64_t bits = 0; };
-
-// ── the live lane editor + voice tabs (the FoldBandDescriptor::placeEditor hook) ──
-// Verbatim in behaviour from StraitsSandsMacroVisualWidget's ctor and the pre-restart band: the
-// editor shows + drags the GLOBAL voice-range row (voiceLorMacro) and paints the GLOBAL output
-// mask. The editor's x is the laid-out editor column (handed in), so hiding the groups to its
-// left slides it into the space they gave back. Stored on the host for the feed; FoldBand tracks
-// both widgets in placed_ and drops them on the next re-layout.
-inline void placeSandsMacroEditor(SandsBandHostWidget* host, float editorX0Px,
-                                  std::function<Monsoon*()> resolveMon) {
-    using namespace StraitsMacroVisualIds;
-    if (!host) return;
-
-    // ── voice tabs, two rows of 8 above the editor ──
-    auto* tabs = new TabButtonGroup(16, 1, 2, rack::mm2px(ED_W), rack::mm2px(10.f));
-    tabs->box.pos = rack::math::Vec(editorX0Px, rack::mm2px(ED_Y - 12.f));
-    // The standalone syncs the tab to macroViewVoice in its own step(); the band's feed pulls the
-    // same way for changes that did not come from a press, so the press writes the store directly.
-    for (TabButton* t : tabs->tabs) {
-        if (!t) continue;
-        t->onPressed = [tabs, resolveMon](int voiceIdx) {
-            tabs->selectTab(voiceIdx);
-            if (Monsoon* m = resolveMon()) m->macroViewVoice = voiceIdx + 1;
-        };
-    }
-    host->addChild(tabs);
-    host->bandTabs_ = tabs;
-
-    // ── the editor ──
-    auto* ed = new SandsVisualEditorV4(SandsVisualEditorV4::POLY);
-    ed->setLaneCount(dotModular::SandsGrid::POLY_LANES);   // 7 lanes — matches East and the standalone
-    ed->box.pos  = rack::math::Vec(editorX0Px, rack::mm2px(ED_Y));
-    ed->box.size = rack::mm2px(rack::math::Vec(ED_W, ED_H));
-    ed->layout.topPadding = 0.f;
-    ed->layout.botPadding = 0.f;
-    ed->showControlBar    = false;
-    ed->layout.rangeLaneH = rack::mm2px(rack::math::Vec(0.f, dotModular::SandsGrid::RANGE_LANE_H)).y;
-
-    // ── the voice-range strip: ONE range, the GLOBAL Macro row every follow-Macro voice reads ──
-    ed->onRangeEdit = [resolveMon](int L, int O, int R) {
-        if (Monsoon* m = resolveMon()) {
-            m->setVoiceLorMacro(0, (float)L);
-            m->setVoiceLorMacro(1, (float)O);
-            m->setVoiceLorMacro(2, (float)R);
-        }
-    };
-    ed->onRangeCommit = [resolveMon](const int before[3], const int after[3]) {
-        Monsoon* m = resolveMon(); if (!m) return;
-        const int b0=before[0], b1=before[1], b2=before[2];
-        const int a0=after[0],  a1=after[1],  a2=after[2];
-        redDot::applyAndPushStoreEdit<Monsoon>(m, "Global voice range edit",
-            [b0,b1,b2,a0,a1,a2](Monsoon& mm, bool redo) {
-                mm.setVoiceLorMacro(0, (float)(redo?a0:b0));
-                mm.setVoiceLorMacro(1, (float)(redo?a1:b1));
-                mm.setVoiceLorMacro(2, (float)(redo?a2:b2));
-            },
-            false, true);
-    };
-
-    // ── mask painting: first toggle of a stroke transitions the row to Painted, seeded from the
-    // engine's current effective global mask; the whole stroke is ONE history action at the end.
-    // The stroke's BEFORE state lives in a shared_ptr captured by both lambdas, so it is per-editor
-    // (not a static shared across modules) and dies with the editor.
-    auto mask = std::make_shared<MaskStroke>();
-    ed->onMaskToggle = [resolveMon, mask](int cell, bool play) {
-        Monsoon* m = resolveMon(); if (!m) return;
-        if (!mask->active) {
-            mask->active = true;
-            mask->kind   = (int)std::lround(m->getMaskMacroKind());
-            mask->bits   = m->getMaskMacroPatternBits();
-            if (mask->kind != 2) {
-                mask->kind = 2;
-                mask->bits = m->engine.effectiveOutputMaskMacro();
-                m->setMaskMacroKind(2.f);
-                m->setMaskMacroPatternBits(mask->bits);
-            }
-        }
-        m->setMaskMacroCell(cell, play);
-    };
-    ed->onMaskStrokeEnd = [resolveMon, mask]() {
-        Monsoon* m = resolveMon(); if (!m) return;
-        if (!mask->active) return;
-        mask->active = false;
-        const uint64_t afterBits = m->getMaskMacroPatternBits();
-        if ((int)std::lround(m->getMaskMacroKind()) == mask->kind && afterBits == mask->bits)
-            return;
-        const int      bKind = mask->kind;
-        const uint64_t bBits = mask->bits;
-        redDot::applyAndPushStoreEdit<Monsoon>(m, "Global mask paint",
-            [bKind, bBits, afterBits](Monsoon& mm, bool redo) {
-                mm.setMaskMacroKind(redo ? 2.f : (float)bKind);
-                mm.setMaskMacroPatternBits(redo ? afterBits : bBits);
-            },
-            false, true);
-    };
-
-    host->addChild(ed);
-    host->bandEditor_ = ed;
-}
+// The lane editor + voice tabs are NO LONGER built here. CC_PROMPT_SANDS_STEP2_FIXUP §1 moved the
+// ONE construction into the shared builder (buildSandsMacroEditor in ui/SandsMacroVisualBuild.hpp),
+// which the standalone and this band both run. The builder stores the editor + tabs on
+// host->bandEditor_/bandTabs_ (W::attachMacroVisualEditor); FoldBand tracks them in placed_, and
+// the feed below reads them. There is no placeEditor descriptor field any more.
 
 // ── the per-frame feed (the FoldBandDescriptor::feed hook) ──
 // The editor is a SURFACE: it holds no engine pointer and polls nothing. Without this it draws an
@@ -211,9 +113,10 @@ inline constexpr const char* kMacroColNames[sandsMacroHost::kColCount] = {
     "Probability outs",  // kColProbOut
 };
 
-// The Macro host panel's table. place() is the shared builder; feed is feedSandsMacroBand (the
-// live editor update); configPorts/placeEditor are this band's own hooks; drawClippedSvg paints
-// the standalone panel's art per visible column group straight from the SVG.
+// The Macro host panel's table. place() is the shared builder (which also builds the lane editor
+// + voice tabs now); feed is feedSandsMacroBand (the live editor update); configPorts is this
+// band's own port-naming hook; drawClippedSvg paints the standalone panel's art per visible
+// column group straight from the SVG.
 inline constexpr FoldBandDescriptor kSandsMacroHostDescriptor{
     /*title*/        "MACRO",
     /*isJackPanel*/  true,    // the group's host jack+editor panel: pinned to the left edge
@@ -251,7 +154,6 @@ inline constexpr FoldBandDescriptor kSandsMacroHostDescriptor{
     /*draw*/         nullptr,
 
     /*configPorts*/     &configSandsMacroPorts,
-    /*placeEditor*/     &placeSandsMacroEditor,
     /*drawClippedSvg*/  true,
 };
 

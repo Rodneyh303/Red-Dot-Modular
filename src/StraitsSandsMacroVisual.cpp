@@ -73,10 +73,14 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                         dotModular::ShapeQuery, dotModular::Bind, dotModular::Reload> {
     SandsVisualEditorV4*       visualEditor = nullptr;
     SandsParameterManager*     paramMgr     = nullptr;
-    // UAS Stage-4 UI completion: the paint-stroke buffer (the before-state for the
-    // stroke's ONE history action — see onMaskToggle/onMaskStrokeEnd). STEPS_32 Stage 2a:
-    // the stroke plane is the DECIDED uint64 integer representation, ring-masked.
-    struct { bool active = false; int kind = 0; uint64_t bits = dotModular::kMaskLenMask; } maskStroke_;
+    // The shared Macro builder (buildSandsMacroEditor) constructs the editor + tabs and hands
+    // them back here — the ONE construction, shared with the fold band (CC_PROMPT_SANDS_STEP2_
+    // FIXUP §1). The paint-stroke buffer that used to live here moved into the builder (a
+    // per-editor shared_ptr), since the gestures now live there.
+    void attachMacroVisualEditor(SandsVisualEditorV4* editor, TabButtonGroup* tabs) {
+        visualEditor = editor;
+        tabGroup     = tabs;
+    }
     // Stage 3: the voice-range strip's caption buffer (setRangeState stores the
     // pointer — it must outlive the call, so it lives here, not on the stack).
     char rangeLabel_[16] = "GLOBAL";
@@ -164,131 +168,11 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
 
         redDot::addRedScrews(this);
 
-        // Visual editor + view tabs are custom widgets (not kit shapes) — placed
-        // manually. Everything else (jacks, attens, spreads, sends, prob-outs)
-        // binds to named SVG shapes so geometry lives only in the gen script.
-        tabGroup = new TabButtonGroup(16, 1, 2, mm2px(ED_W), mm2px(10.f));   // V1 mono + V2..V16 poly
-        tabGroup->box.pos = mm2px(Vec(ED_X, ED_Y - 12.f));
-        addChild(tabGroup);
-
-        visualEditor = new SandsVisualEditorV4(SandsVisualEditorV4::POLY);
-        visualEditor->setLaneCount(dotModular::SandsGrid::POLY_LANES);   // 7 lanes — matches East exactly
-        visualEditor->box.pos  = mm2px(Vec(ED_X, ED_Y));
-        visualEditor->box.size = mm2px(Vec(ED_W, ED_H));
-        // Lanes fill the box evenly (no padding) → align with painted lanes +
-        // kit-bound jacks/prob-outs. MONO/POLY label suppressed; lane labels stay.
-        visualEditor->layout.topPadding = 0.f;
-        visualEditor->layout.botPadding = 0.f;
-        visualEditor->showControlBar    = false;
-        // ── UNIFIED ADDRESSING Stage 3: the voice-range strip (top of the grid) ──
-        // ONE RANGE (the corrected model): the strip shows + drags the GLOBAL voice
-        // LOR row (editor.voiceLorMacro — the row every follow-Macro voice reads
-        // through, and the range the macro abs1 base gates against; no separate gate
-        // range exists). East's strip shows this row blocked when a voice follows
-        // Macro; the per-voice rows are authored on East's strip.
-        visualEditor->layout.rangeLaneH = mm2px(Vec(0.f, dotModular::SandsGrid::RANGE_LANE_H)).y;
-        visualEditor->onRangeEdit = [this](int L, int O, int R) {
-            if (auto* m = getMonsoon()) {
-                m->setVoiceLorMacro(0, (float)L);
-                m->setVoiceLorMacro(1, (float)O);
-                m->setVoiceLorMacro(2, (float)R);
-            }
-        };
-        visualEditor->onRangeCommit = [this](const int before[3], const int after[3]) {
-            auto* m = getMonsoon(); if (!m) return;
-            const int b0=before[0],b1=before[1],b2=before[2];
-            const int a0=after[0], a1=after[1], a2=after[2];
-            redDot::applyAndPushStoreEdit<Monsoon>(m, "Global voice range edit",
-                [b0,b1,b2, a0,a1,a2](Monsoon& mm, bool redo) {
-                    const int L = redo?a0:b0, O = redo?a1:b1, R = redo?a2:b2;
-                    mm.setVoiceLorMacro(0, (float)L);
-                    mm.setVoiceLorMacro(1, (float)O);
-                    mm.setVoiceLorMacro(2, (float)R);
-                },
-                false, true);
-        };
-        visualEditor->onRangeRightClick = [this](rack::math::Vec) -> bool {
-            return openVoiceRangeMenu();
-        };
-        // Stage 4 (the UI-completion fix): painting OVERRIDES the range-driven
-        // default — the first toggle of a stroke on a Range/Cycle row transitions it
-        // to Painted, the pattern seeded from the ENGINE's current effective global
-        // mask (cycle -> all-on; range -> the window bits), then the cell applies
-        // live. The whole stroke (kind + final bits) is ONE history action at the end.
-        // The MACRO tier is the GLOBAL mask every follow-Macro voice reads through.
-        maskStroke_.active = false;
-        visualEditor->onMaskToggle = [this](int cell, bool play) {
-            auto* m = getMonsoon(); if (!m) return;
-            if (!maskStroke_.active) {                        // capture the stroke's BEFORE state
-                maskStroke_.active = true;
-                maskStroke_.kind   = (int)std::lround(m->getMaskMacroKind());
-                maskStroke_.bits   = m->getMaskMacroPatternBits();   // the DECIDED uint64 (no float round-trip)
-                if (maskStroke_.kind != 2) {                  // the transition: seed from the effective mask
-                    maskStroke_.kind = 2;
-                    maskStroke_.bits = m->engine.effectiveOutputMaskMacro();
-                    m->setMaskMacroKind(2.f);
-                    m->setMaskMacroPatternBits(maskStroke_.bits);
-                }
-            }
-            m->setMaskMacroCell(cell, play);                  // apply live (the push lands next block)
-        };
-        visualEditor->onMaskStrokeEnd = [this]() {
-            auto* m = getMonsoon(); if (!m) return;
-            if (!maskStroke_.active) return;
-            maskStroke_.active = false;
-            const uint64_t afterBits = m->getMaskMacroPatternBits();   // the DECIDED uint64
-            if ((int)std::lround(m->getMaskMacroKind()) == maskStroke_.kind && afterBits == maskStroke_.bits)
-                return;   // nothing changed
-            const int bKind = maskStroke_.kind; const uint64_t bBits = maskStroke_.bits;
-            redDot::applyAndPushStoreEdit<Monsoon>(m, "Global mask paint",
-                [bKind, bBits, afterBits](Monsoon& mm, bool redo) {
-                    mm.setMaskMacroKind(redo ? 2.f : (float)bKind);
-                    mm.setMaskMacroPatternBits(redo ? afterBits : bBits);
-                },
-                false, true);
-        };
-        addChild(visualEditor);
-
-        // DRIVES the lane downstream (Mono or East). Ownership governs what reaches the ENGINE, not what
-        // Macro may edit on its own panel. Previously this locked V1 lanes owner(0,l)==MONO, which (with
-        // Gate A) was half the asymmetry: Mono owning a V1 lane blocked Macro's LOR there while spread
-        // stayed editable, and East+Mono+Macro behaved differently again.
-        //visualEditor->laneEditBlockedFn = [](int /*editorLane*/) -> bool { return false; };
-        // NOT be gated by who DRIVES the lane downstream. Previously this locked V1 LOR whenever MONO
-        // owned the lane (owner(0,l)==MONO), which produced the asymmetry: on the Macro V1 tab with Mono
-        // owning a lane, its SPREAD was editable but its LOR was blocked — and East+Macro (East owns V1)
-        // did NOT block, so the two combos behaved inconsistently. Macro's own global LOR is now always
-        // editable (like its spread, like V2+); ownership governs what reaches the ENGINE, not what Macro
-        // may edit on its own panel. Off the V1 tab this was already false.
-        visualEditor->laneEditBlockedFn = [](int /*editorLane*/) -> bool { return false; };
-        // Ghost echo needs TRUE lock-mode state -- independent of the edit-permission above (which is
-        // deliberately false on Macro). Macro edits under lock still show the ghost echo.
-        visualEditor->lockActiveFn = [this]() -> bool { auto* m = getMonsoon(); return m && m->engine.locked; };
-        // LOR drag undo: Macro edits GLOBAL LOR (setGlobalLor, indexed by ENGINE lane). Only
-        // lanes 0..3 map to a global engine lane (VAR/LEG have no global LOR). Push a Rack
-        // history action; refresh the editor cache too (store->editor seed is event-driven).
-        visualEditor->onLorCommit = [this](int lane, const int before[3], const int after[3]) {
-            auto* m = getMonsoon(); if (!m) return;
-            if (lane < 0 || lane > 4) return;   // only MEL/OCT/REST/ACC/QMIX have global LOR (5 poly lanes)
-            const int bef0=before[0],bef1=before[1],bef2=before[2];
-            const int aft0=after[0], aft1=after[1], aft2=after[2];
-            auto* ed = visualEditor;
-            redDot::applyAndPushStoreEdit<Monsoon>(m, "LOR edit",
-                [lane, bef0,bef1,bef2, aft0,aft1,aft2, ed](Monsoon& mm, bool redo) {
-                    // Typed envelope: the undo/redo SELECTOR rides Rack history as a bool
-                    // (was a 0.f/1.f float decoded with `dir > 0.5f` — envelope abuse).
-                    const int L = redo?aft0:bef0, O = redo?aft1:bef1, R = redo?aft2:bef2;
-                    mm.setGlobalLor(lane, 0, (float)L);
-                    mm.setGlobalLor(lane, 1, (float)O);
-                    mm.setGlobalLor(lane, 2, (float)R);
-                    if (ed && lane >= 0 && lane < dotModular::SandsGrid::POLY_LANES) {
-                        ed->currentState.lanes[lane].length   = std::max(1, L);
-                        ed->currentState.lanes[lane].offset   = O;
-                        ed->currentState.lanes[lane].rotation = R;
-                    }
-                },
-                false, true);
-        };
+        // The lane editor + voice tabs are built by the shared builder below
+        // (buildSandsMacroControls -> buildSandsMacroEditor), the ONE construction the fold band
+        // runs too (CC_PROMPT_SANDS_STEP2_FIXUP §1). It stores them via attachMacroVisualEditor
+        // into visualEditor / tabGroup, wired with every gesture callback except the right-click
+        // voice-range menu, which is set after the builder (openVoiceRangeMenu lives here).
 
         // ── the eleven control families: prob-outs, CV jacks + attens, spreads,
         // w-levels, direction cells + gate-mods, and the voice-range row. ONE builder,
@@ -301,6 +185,14 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             this, redDot::siteFromPanel(this),
             []() { return true; },
             storeResolver());
+
+        // The one editor wiring that cannot be shared: the right-click opens this widget's own
+        // voice-range menu. The builder set visualEditor via attachMacroVisualEditor; everything
+        // else on the editor is wired there (CC_PROMPT_SANDS_STEP2_FIXUP §1).
+        if (visualEditor)
+            visualEditor->onRangeRightClick = [this](rack::math::Vec) -> bool {
+                return openVoiceRangeMenu();
+            };
 
         paramMgr = new SandsParameterManager(nullptr, nullptr, 7, 0, true);   // monoContext: V1 interpolates from the MONO draw
         flushSpreadArcs();   // attach spread mod-arcs on top of the trimpots

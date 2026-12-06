@@ -77,6 +77,16 @@ struct SandsBandHostWidget : redDot::fold::ContainerWidget,
     // per container hosts an editor, so one pair of slots is enough.
     rack::widget::Widget* bandEditor_ = nullptr;
     rack::widget::Widget* bandTabs_   = nullptr;
+
+    // The shared Macro builder (buildSandsMacroEditor) constructs the lane editor + voice tabs
+    // and hands them here — ONE construction for the standalone and every host band
+    // (CC_PROMPT_SANDS_STEP2_FIXUP §1). Taken as base Widget* so this header, and FoldBand
+    // through it, stay free of SandsVisualEditorV4; the per-frame feed casts bandEditor_ back.
+    // FoldBand pushes them onto placed_ after place() and deletes + nulls them on re-layout.
+    void attachMacroVisualEditor(rack::widget::Widget* editor, rack::widget::Widget* tabs) {
+        bandEditor_ = editor;
+        bandTabs_   = tabs;
+    }
 };
 
 }  // namespace redDot
