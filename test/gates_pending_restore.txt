@@ -14,5 +14,4 @@
 # Before adding a line, ask whether the gate can be restored now instead. An entry here means
 # the gate does not run, and a gate that does not run looks exactly like a passing one.
 
-band editor feed: step 2+ (the Macro / East HOST bands). lint_band_editor_feed.py is still on disk, but its only subject was a host band's lane-editor feed, and no host band exists yet. Restore the block when SandsMacroHostBand / SandsEastHostBand return.
 sends band geometry: step 4 (the Sends band). lint_sends_band_geometry.py was deleted with the Sends band in step 0; recreate it from 3e86b85c^ and re-wire the block when SandsSendsBand returns.

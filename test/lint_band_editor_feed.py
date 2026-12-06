@@ -11,11 +11,22 @@ Macro and East host bands created an editor, placed it, sized it and wired its g
 callbacks -- and never fed it. The result compiles, the whole suite passes, and the panel
 draws an empty grid with no playhead. Only Rack shows it.
 
-So: any band that constructs a SandsVisualEditorV4 must call a feed in its step(). The feeds
-live in src/ui/SandsEditorFeed.hpp.
+MODEL CHANGE (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE, then step 2). A Sands band is no longer a
+class with its own place()/step(). It is a constexpr FoldBandDescriptor, and one FoldBand reads
+it: FoldBand owns step(), and a band that hosts an editor builds it in the descriptor's
+placeEditor hook and feeds it through the descriptor's `feed` field. So the check is no longer
+"the band overrides step() and calls a feed there". It is:
+
+  a band header that does `new SandsVisualEditorV4` must
+    (1) call one of the feed*Editor functions (its feed wrapper does), and
+    (2) wire that feed into its descriptor -- `feed` must NOT be nullptr, or the wrapper never
+        runs and the editor is placed-but-unfed, the exact 2026-12-04 bug, and
+    (3) guard the feed on the EDITOR (or host/module), not on a sibling widget -- a missing tab
+        group must not stop the lanes being fed.
 
 This cannot be a C++ test -- the feed reads a live engine and writes a widget, both of which
-need Rack. What it can be is a check that the CALL EXISTS, which is the part that was missing.
+need Rack. What it can be is a check that the CALL EXISTS and is WIRED, which is the part that
+was missing.
 
 Run: python3 test/lint_band_editor_feed.py
 """
@@ -47,7 +58,7 @@ def main() -> int:
     if not feeds:
         fails.append(f"{FEED.relative_to(REPO)} declares no feed*Editor function")
 
-    # Every band that builds an editor, and what it does about feeding it.
+    # Every band header that builds an editor, and what it does about feeding it.
     bands = sorted(p for p in SRC.glob("Sands*Band.hpp"))
     if not bands:
         fails.append("no Sands*Band.hpp headers found -- has the naming changed?")
@@ -61,36 +72,43 @@ def main() -> int:
         checked += 1
         rel = band.relative_to(REPO)
 
-        if "void step(" not in src:
-            fails.append(
-                f"{rel} places a SandsVisualEditorV4 but overrides no step(). The editor is a "
-                "surface: with nothing pushed into it each frame it draws an empty grid with "
-                "no playhead")
-            continue
-
+        # (1) it must CALL a feed -- its feed wrapper pushes into the editor.
         called = [f for f in feeds if re.search(r'\b%s\s*\(' % re.escape(f), src)]
         if not called:
             fails.append(
-                f"{rel} places a SandsVisualEditorV4 and its step() calls no feed. One of "
-                f"{', '.join(sorted(feeds))} must run every frame or the panel is blank -- "
-                "this compiles and the suite passes, so only Rack shows it")
+                f"{rel} builds a SandsVisualEditorV4 but calls none of "
+                f"{', '.join(sorted(feeds))}. The editor is a surface -- with nothing pushed "
+                "into it each frame it draws an empty grid with no playhead, and this compiles "
+                "and the suite passes, so only Rack shows it")
             continue
 
-        # The feed has to be reachable on a frame where the band has an editor. A step() that
-        # returns early unless the TABS exist would skip the feed on any band without tabs --
-        # which is how the first version of this was written.
-        m = re.search(r'void\s+step\s*\([^)]*\)[^{]*\{(.*?)\n    \}', src, re.S)
-        body = m.group(1) if m else ""
-        if body:
+        # (2) it must WIRE that feed into the descriptor. A `/*feed*/ nullptr` next to an editor
+        #     is the placed-but-unfed bug: the wrapper exists but FoldBand never runs it. Checked
+        #     on the RAW text, because the designator is a comment strip_comments would remove.
+        if re.search(r'/\*\s*feed\s*\*/\s*nullptr', raw):
+            fails.append(
+                f"{rel} builds a SandsVisualEditorV4 but its descriptor sets /*feed*/ nullptr. "
+                "The feed wrapper then never runs -- FoldBand::step calls the descriptor's feed "
+                "field, and a null one feeds nothing. Point it at the wrapper")
+            continue
+
+        # (3) guard the feed on the EDITOR, not a sibling. Find the wrapper (the band-local
+        #     function that calls a feed) and check its first early return is on the editor,
+        #     host or module -- never on the tabs, which is how the first version bailed.
+        wrapper = re.search(
+            r'\bvoid\s+(feed\w+)\s*\([^{;]*\)\s*\{(.*?)\n\}', src, re.S)
+        if wrapper:
+            body = wrapper.group(2)
             first_guard = re.search(r'if\s*\(\s*!\s*(\w+)[^)]*\)\s*return\s*;', body)
-            if first_guard and first_guard.group(1) not in ("host", "module"):
+            if first_guard and first_guard.group(1) not in ("host", "module", "ed", "editor",
+                                                             "bandEditor_", "m"):
                 fails.append(
-                    f"{rel} step() returns early on !{first_guard.group(1)} before the feed. "
-                    "Guard the feed on the EDITOR, not on a sibling widget -- a missing sibling "
-                    "must not stop the lanes being fed")
+                    f"{rel} {wrapper.group(1)}() returns early on !{first_guard.group(1)} before "
+                    "the feed. Guard the feed on the EDITOR (or host/module), not a sibling "
+                    "widget -- a missing tab group must not stop the lanes being fed")
 
     if checked == 0:
-        fails.append("no band was found placing a SandsVisualEditorV4 -- the check matched nothing")
+        fails.append("no band was found building a SandsVisualEditorV4 -- the check matched nothing")
 
     if fails:
         print(f"FAIL: {len(fails)} problem(s) with the bands' editor feed")
@@ -98,8 +116,8 @@ def main() -> int:
             print(f"  - {f}")
         return 1
 
-    print(f"PASS: {checked} band(s) place a visual editor and each feeds it every frame "
-          f"({', '.join(sorted(feeds))})")
+    print(f"PASS: {checked} band(s) build a visual editor, each wires a feed that runs every "
+          f"frame ({', '.join(sorted(feeds))})")
     return 0
 
 

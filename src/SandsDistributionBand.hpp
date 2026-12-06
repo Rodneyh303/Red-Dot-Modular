@@ -75,6 +75,14 @@ inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
     /*place*/        &buildSandsDistributionControls<SandsBandHostWidget>,
     /*feed*/         nullptr,
     /*draw*/         nullptr,
+
+    // Part Two's three fields. Distribution keeps the defaults: its 56 mod inputs ARE the
+    // regular lanes×npar grid, so configPorts is null and FoldBand names them; it hosts no live
+    // editor (the curve editor ships separately); and its band paints nothing — the container's
+    // procedural background is the only art, as on this arc since step 1b.
+    /*configPorts*/     nullptr,
+    /*placeEditor*/     nullptr,
+    /*drawClippedSvg*/  false,
 };
 
 }  // namespace redDot

@@ -31,7 +31,7 @@ struct SandsFoldWidget : redDot::SandsBandHostWidget {
         nvgFillColor(vg, nvgRGB(0xe8, 0xe8, 0xea));
         nvgFontSize(vg, mm2px(2.4f));
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgText(vg, mm2px(4.f), mm2px(8.f), "DISTRIBUTION \xc2\xb7 FOLD", NULL);
+        nvgText(vg, mm2px(4.f), mm2px(8.f), "SANDS MACRO \xc2\xb7 FOLD", NULL);
 
         nvgFillColor(vg, nvgRGB(0x9a, 0x9a, 0xa2));
         nvgFontSize(vg, mm2px(1.8f));
