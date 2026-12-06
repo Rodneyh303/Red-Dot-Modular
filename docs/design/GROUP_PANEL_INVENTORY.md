@@ -205,7 +205,35 @@ Causeway (future, Straits-like poly fold).
   * RISK: touches the bug-prone resolve paths (16-triage, macro-lane-seed, voice-frame-read) — do it
     deliberately against the characterization tests, after the fold. The fold SETS IT UP: once Sands is
     bands over one store, collapsing the two tiers is a well-scoped refactor rather than a tangle.
-- Causeway's home (Monsoon group vs Straits/poly group).
+- Causeway's home (Monsoon group vs Straits/poly group). NOTE the doc is inconsistent on this:
+  line 69 calls it "a FUTURE Straits-like poly fold of its own", §4 lists it as **0/1 Causeway?**
+  with "confirm it lives here", and §4's viewport layout has already pinned it as a Straits-group
+  member ("the host jacks / Causeway stay edge-pinned around it"). Decide it before the Straits
+  arc starts, because a Straits band belongs IN that arc and a fold of its own comes after it.
+- CAUSEWAY'S MOD INPUTS: **DECIDED, Rodney 2026-12-06 — one POLY jack per modulatable element,
+  not mono jacks per channel.** Today Causeway has three mono inputs (REST_CV, ACCENT_CV,
+  QMIX_CV), one per element. Extending that per-channel across everything Straits can modulate —
+  the 5 lane panels, the 8 subgate panels, the Q-MIX/octave panel, about 15 elements — would be
+  15 x 16 = ~240 mono jacks. Instead: ONE section of ~15 polyphonic inputs, channel = voice.
+  Each element then gets one optional 16-knob attenuation panel, one knob per voice.
+
+  That panel is not merely *like* a Straits lane expander, it is the SAME SHAPE:
+  `StraitsLaneIds` is `MONO_MIRROR_PARAM` (voice-1 mirror, display-only, locked) plus
+  `POLY_PARAM_1..15` for voices 2..16, `NUM_PARAMS = 16`, and `config(NUM_PARAMS, 0, 0, 0)` —
+  jackless, engine-connected. So Causeway's panels fold with the same FoldBand descriptors and
+  the same builders as Straits', differing in their tables and store target. 1 element = 1 poly
+  jack = 1 optional 16-knob panel. That is why "Causeway parallels Straits" is worth more than
+  symmetry: after the Straits arc, Causeway's fold is mostly tables.
+
+  The mono/global half of THE CV MODEL above does NOT carry over. That model gives each voice
+  two attenuverters (global and poly, summed) = 32 knobs per element. Rodney 2026-12-06: the
+  global input would take ONE knob, not 16, "at most one extra knob per panel" — and probably
+  none, because a MONO cable fed into the POLY jack is replicated by Rack across all 16 channels,
+  so the existing 16 per-voice knobs already give per-voice amounts OF a global signal. A second
+  input buys exactly one thing: summing a global source and a per-voice source SIMULTANEOUSLY.
+  Add it only if Causeway needs that sum. The 32-knob model stays a SANDS requirement, where the
+  per-voice global attenuverter exists to replace Sends' per-voice mix-in (see WHAT SURVIVES OF
+  SENDS above); Causeway has no Sends to replace. OPEN: does Causeway need the simultaneous sum?
 - Straits: scrolling knob band vs raising kMaxHp (the cap breach is real).
 - Change Alley: the exact 3/3/2 jack set and the max number of sets.
 - Does any group allow 2+ of a member beyond Interchange? (Default rule: 0/1 unless stated.)
