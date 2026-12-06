@@ -633,58 +633,35 @@ namespace MonsoonIds {
 
 } // namespace MonsoonIds
 
-// ── Expander message structs ───────────────────────────────────────────────────
-// Place data here that Monsoon needs to send to / receive from expanders.
-// Rack passes these via Module::leftExpander.producerMessage /
-// Module::rightExpander.producerMessage each process() call.
+// ── NO EXPANDER MESSAGE PASSING IN THIS PLUGIN ───────────────────────────────
+// Rack's Module::leftExpander/rightExpander producerMessage/consumerMessage pair is the
+// documented way to talk to an expander, and this plugin DOES NOT USE IT. Not once: the
+// only two mentions of that API in src/ were the comment this block replaces.
 //
-// Convention:
-//   Right expander (e.g. extra CV outputs): Monsoon writes → expander reads
-//   Left expander  (e.g. extra inputs):     expander writes  → Monsoon reads
-
-// Sent rightward each sample — expander reads this
-struct MonsoonRightMessage {
-    // Current playback state (useful for display or CV generation expanders)
-    float currentPitchV    = 0.f;  // 1V/oct output voltage
-    int   currentSemitone  = -1;   // 0..11, -1 = none
-    bool  gateHeld         = false;
-    bool  running          = false;
-    float bpm              = 120.f;
-    int   stepIndex        = -1;   // 0..15, -1 = not started
-    int   modeSelect       = 0;    // 0=A 1=B 2=C 3=D
-
-    // Current pattern snapshot (useful for a pattern display expander)
-    // (rhythmPattern[16] RETIRED — CC_PROMPT_RHYTHMPATTERN_DELETE_AND_POLARITY ITEM 1)
-    // STEPS_32 Stage 2a: the mirrors ride the engine's STORAGE width (kStepStorage) —
-    // whole-row twins of PatternEngine's arrays; reads stay ring-bounded (≤16 today).
-    int   melodySemitone[dotModular::kStepStorage] = {};
-    float melodyPitchV[dotModular::kStepStorage]   = {};
-
-    // Seed voltages
-    float rhythmSeedV  = 0.f;  // 0..10V
-    float melodySeedV  = 0.f;
-};
-
-// Sent leftward each sample — Monsoon reads this from a left expander
-struct MonsoonLeftMessage {
-    // Extra CV inputs an expander might provide
-    bool  hasExtraGate   = false;
-    float extraGateV     = 0.f;
-    bool  hasExtraClock  = false;
-    float extraClockV    = 0.f;
-
-    // CV inputs from expander
-    float semiCv[12]     = {};
-    float octLoCv        = 0.f;
-    float octHiCv        = 0.f;
-
-    // Remote control flags (set by expander, consumed by Monsoon)
-    bool  requestDiceR   = false;  // pulse: arm new rhythm seed
-    bool  requestDiceM   = false;  // pulse: arm new melody seed
-    bool  requestReset   = false;  // pulse: trigger restart
-    bool  requestLock    = false;  // level: override lock state
-    bool  lockOverride   = false;  // value when requestLock=true
-};
+// It is double-buffered and flipped between process() calls, so every hop costs ONE
+// SAMPLE of delay. This instrument chains deep -- Monsoon to a Sands host to a
+// Distribution expander to a subpanel -- and a per-hop delay would smear anything
+// phase-locked across the chain.
+//
+// What it does instead, everywhere: find the module and read its members directly inside
+// process(), same sample, zero delay. leftExpander.module / rightExpander.module are the
+// POINTERS, which carry no delay; it is only the message buffers that do. The expander
+// walk (MonsoonExpanderManager) resolves the chain, the lookup memos cache the pointers
+// behind a topology epoch, and readers take members straight off the resolved module --
+// Monsoon.cpp:1885 reading the phase subpanel's store is the pattern.
+//
+// Two consequences worth knowing before you write an expander:
+//   * A cached pointer can outlive the module it names. That is why onRemove bumps the
+//     topology epoch, and why asModuleOrNull exists (MacroTierSurface.hpp) -- a null
+//     surface reached through a stale or absent cache is the normal case, not an error.
+//   * A fold band is more direct still: it has no expander relationship at all. It is a
+//     widget inside the container, so it reads the container's module with no walk.
+//
+// There were two message structs here, MonsoonRightMessage and MonsoonLeftMessage, with
+// a comment inviting you to "place data here that Monsoon needs to send to / receive
+// from expanders". Both were defined and never referenced, by anything, ever. Deleted
+// 2026-12-06: dead scaffolding is bad, but dead scaffolding that signposts the one
+// mechanism the design rejects is worse.
 
 // ------------------------------- Module --------------------------------------
 struct SandsPhaseDistSubpanel;      // the §14 store's owner (CC_FIX_PHASE_STORE_ON_SUBPANEL:
