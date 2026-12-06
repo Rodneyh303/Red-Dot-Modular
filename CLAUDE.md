@@ -37,6 +37,25 @@ ARE the durable memory; the chat is just the reasoning that produced them.
   Keep the arc current — merge `master` into `feat/fold-panel-arc` as fixes land, rather
   than letting it drift and resolving it all at the end.
 
+## ZERO-DELAY EXPANDERS — don't reach for Rack's message passing
+Rack's `leftExpander`/`rightExpander` `producerMessage`/`consumerMessage` pair is the documented
+way to talk to an expander. This plugin DOES NOT USE IT, anywhere. It is double-buffered and
+flipped between `process()` calls, so every hop costs ONE SAMPLE. The chains here run deep —
+Monsoon → a Sands host → a Distribution expander → a subpanel — and a per-hop delay would smear
+anything phase-locked across them.
+
+Instead: find the module and read its members directly inside `process()`, same sample, zero
+delay. `leftExpander.module`/`rightExpander.module` are POINTERS and carry no delay; only the
+message buffers do. `MonsoonExpanderManager` walks the chain, the lookup memos cache pointers
+behind a topology epoch, and readers take members straight off the resolved module
+(`Monsoon.cpp:1885` reading the phase subpanel's store is the pattern). A fold band is more
+direct still — it is a widget in the container, so it has no expander relationship at all.
+
+Two consequences before you write an expander: a cached pointer can outlive the module it names
+(hence `onRemove` bumping the epoch, and `asModuleOrNull` in `MacroTierSurface.hpp` — a null
+surface is the normal case, not an error); and if you find yourself typing `producerMessage`,
+stop, because nothing else in the plugin does.
+
 ## HOW TO WRITE (chat, commit messages, PR bodies, code comments)
 Plain, direct language. No AI clichés, buzzwords or pseudo-profound metaphors.
 - Don't use the overused AI vocabulary: "load-bearing", "delve", "tapestry", "testament",
@@ -52,6 +71,13 @@ Plain, direct language. No AI clichés, buzzwords or pseudo-profound metaphors.
 - Unit tests (pure, no Rack): `bash test/run_all.sh` (all) or `bash test/run_all.sh <name>`
   (one). `test/run_all.sh` is the source of truth for compile lines + the TESTS[] registry —
   add new tests there; don't trust per-file "Compile:" header comments.
+- ON WINDOWS, RUN IT FROM THE MSYS2 SHELL. That is where it works, and where the toolchain
+  on PATH is the MinGW one the script expects. Run it from anywhere else and you get a pile
+  of environment failures that look like script bugs and are not: "Cannot create temporary
+  file in C:\Windows", `simde/x86/sse4.2.h: No such file`, `UnicodeEncodeError` on the tick
+  marks, and `M_PI`/`M_SQRT2` undeclared in the port gate while the plugin build of the same
+  headers succeeds. A session lost most of a task to this on 2026-12-06 and nearly "fixed"
+  run_all.sh for it. Don't patch the script — change shell.
 - Panel geometry: `python3 test/audit_anchor_bind.py` — asserts every generated panel anchor
   has a matching widget bind and the counts match the lane constants. Runs in CI via run_all.
 - Full plugin build (needs Rack SDK, usually the human's job): `make RACK_DIR=/path/to/Rack-SDK`.
