@@ -734,10 +734,19 @@ fi
 # SandsFold / SandsEastFold, both deleted here; the lint would report "no ContainerModule
 # subclass found to check" until steps 1-4 rebuild the containers, when this gate returns.
 
-# band editor feed: the gate was removed in CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0.
-# Its only subjects were the Sands*Band.hpp host bands placing a SandsVisualEditorV4 (Macro
-# + East), both deleted here. The feeds (feedMacroEditor/feedEastEditor, ui/SandsEditorFeed.hpp)
-# survive; the bands that CALL them return in steps 1-4, when this gate returns with them.
+# band editor feed: RESTORED in CC_PROMPT_SANDS_STEP2_MACRO Part Two. SandsMacroHostBand builds
+# a SandsVisualEditorV4 and wires feedMacroEditor as its descriptor's feed, so the gate has a
+# subject again. (The East host band returns in a later step; the lint already covers it.)
+if [ -z "$filter" ] || [[ "bandfeed" == *"$filter"* ]]; then
+  echo "band editor feed:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  band editor feed SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_band_editor_feed.py"; then
+    note_fail "band editor feed"
+  fi
+  echo "-----"
+fi
 
 if [ -z "$filter" ] || [[ "lockstep" == *"$filter"* ]]; then
   echo "chain model lockstep:"

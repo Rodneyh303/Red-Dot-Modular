@@ -1,49 +1,60 @@
 #pragma once
 // SandsFold — the fold container, rebuilt on ControlSite (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE
-// step 1b §5). Same slug as the deleted spike; no backward compatibility for saved patches
-// (CLAUDE.md). It hosts ONE band for now, the Distribution band in the Macro role, through the
-// shared builder and the container bases in src/ui/FoldContainer.hpp. The Macro host and Sends
-// bands return in later steps; this is deliberately the smallest container that exercises the
-// descriptor + host + model weave end to end.
+// step 1b §5, grown in step 2 Part Two). Same slug as the deleted spike; no backward
+// compatibility for saved patches (CLAUDE.md). It now hosts TWO bands: the Macro host band
+// (the lane editor + the global CV/direction/warp controls, pinned left) and the Distribution
+// band to its right, both through the shared builders and the container bases in
+// src/ui/FoldContainer.hpp. This is the first two-band container, so it is the first real test
+// of FoldPlacementCore, the frozen port union and the column reflow together. The Sends band
+// returns in step 4.
 //
-// Everything specific to this container is here — which band it has, its default width, its
-// title, and the group role (Macro: the band writes the GLOBAL warp row). The width law, the
-// resize + neighbour push, the exact-restore undo and the procedural background all live in the
-// reusable bases, each pinned by its own suite (FoldPanelWidthCore / FoldBandSetCore /
-// FoldBandLayoutCore / FoldPlacementCore / FoldPortPlanCore + FoldColumnGroupCore).
+// Everything specific to this container is here — which bands it has, their port bases, its
+// default width and its title. The Macro group role (the bands write the GLOBAL rows) lives in
+// each descriptor's macroRole, not here. The width law, the resize + neighbour push, the
+// exact-restore undo and the procedural background all live in the reusable bases, each pinned
+// by its own suite (FoldPanelWidthCore / FoldBandSetCore / FoldBandLayoutCore / FoldPlacementCore
+// / FoldPortPlanCore + FoldColumnGroupCore).
 //
-// CANNOT VERIFY HERE (the Rack feel-test list): the 120 controls reading/writing the same store
-// as the standalone; column hide/show reflow; cables surviving save/load; opening it with no
-// Monsoon and no Macro in the chain (the 2026-12-05 crash case).
+// CANNOT VERIFY HERE (the Rack feel-test list): the controls reading/writing the same store as
+// the standalone; the Macro lane editor actually updating (the feed); rows level across the two
+// bands (2a's ladder fix); column hide/show reflow with two bands; cables surviving save/load;
+// opening it with no Monsoon and no Macro in the chain (the 2026-12-05 crash case).
 #include <rack.hpp>
 #include <vector>
 #include "ui/FoldContainer.hpp"
+#include "SandsMacroHostBand.hpp"
 #include "SandsDistributionBand.hpp"
 
 // THE NAME — ONE constant (Singapore-geography naming is brand identity; the slug lives here).
 constexpr const char* kSandsFoldSlug = "SandsFold";
 
 struct SandsFold : redDot::fold::ContainerModule {
-    // The group's one band, held by value and exposed as a pointer list so its lifetime is the
-    // module's. bandId 0 / inBase 0: this container hosts only the Distribution band, so the
-    // port plan hands it base 0 — the Macro group's base of 39 was for the host band that ran
-    // ahead of it, and there is no host band here. declarePorts cross-checks this base against
-    // the plan, so the two cannot drift.
-    redDot::FoldBand distribution{ redDot::kSandsDistributionDescriptor, /*bandId=*/0, /*inBase=*/0 };
+    // The group's bands, held by value and exposed as a pointer list so their lifetime is the
+    // module's. The Macro host is FIRST in the list, so the port plan hands it inBase 0 / outBase
+    // 0 and Distribution starts at input 39 — the frozen union (SandsMacroIds' old 95 in / 7
+    // out). The ctor bases below are cross-checked against the plan in declarePorts, so a wrong
+    // base here no-ops that band's port naming loudly rather than mis-wiring a cable.
+    redDot::FoldBand macroHost{ redDot::kSandsMacroHostDescriptor,
+                                /*bandId=*/0, /*inBase=*/0,  /*outBase=*/0 };
+    redDot::FoldBand distribution{ redDot::kSandsDistributionDescriptor,
+                                /*bandId=*/1, /*inBase=*/39, /*outBase=*/7 };
     std::vector<redDot::fold::IFoldBand*> bandList;
 
     const std::vector<redDot::fold::IFoldBand*>& allBands() const override { return bandList; }
 
-    // The chrome left of the first band: the band's relative stations land back on the panel's
-    // absolute mm when offset by this, so the focus column sits at its authored 12.5 mm.
-    float basePx() const override { return rack::mm2px(redDot::sandsDist::ORIGIN_MM); }
+    // The chrome left of the FIRST band: a band's relative stations land back on the panel's
+    // absolute mm when offset by this, so the Macro band's leftmost CV jack sits at its authored
+    // 6 mm. The leftmost band is the Macro host now, so this follows its origin, not
+    // Distribution's — the clipped-SVG art aligns with the controls only when they agree.
+    float basePx() const override { return rack::mm2px(redDot::sandsMacroHost::ORIGIN_MM); }
 
-    // 40 HP asked, clamped up to whatever the enabled set needs (the Distribution band's content
-    // is ~48.75 HP, so this opens at the full-panel width).
+    // 40 HP asked, clamped up to whatever the enabled set needs. Both bands shown, that is the
+    // full two-panel width (~98 HP), so this opens showing everything.
     int defaultHp() const override { return redDot::fold::clampHp(40, minContentHp()); }
 
     void onReset() override {
         enabledBands.clear();
+        enabledBands.push_back(macroHost.bandId());
         enabledBands.push_back(distribution.bandId());
         ensureAlwaysOnBands();
         panelHp = defaultHp();
@@ -53,14 +64,17 @@ struct SandsFold : redDot::fold::ContainerModule {
     void dataFromJson(json_t* rootJ) override { foldStateFromJson(rootJ); }
 
     SandsFold() {
-        // The Macro group's global warp row is declared by kSandsDistributionDescriptor's
+        // The Macro group's global warp/direction rows are declared by each descriptor's
         // macroRole, not stored here: the role belongs to the group that hosts the band.
 
-        // ORDER MATTERS: the band list is filled FIRST, because config() sizes the port space
-        // from it (unionInCount/unionOutCount walk allBands through the port plan).
+        // ORDER MATTERS twice over. (1) config() sizes the port space from the list, so it is
+        // filled FIRST. (2) The ORDER in the list is the port-plan order: the Macro host must
+        // come before Distribution so it takes inputs 0..38 / outputs 0..6 and Distribution
+        // starts at input 39 — the frozen union that saved cables key against.
+        bandList.push_back(&macroHost);
         bandList.push_back(&distribution);
         config(0, unionInCount(), unionOutCount(), 0);   // no params of its own (the de-param law)
-        declareAllPorts();                               // the band configures its 56 mod inputs
+        declareAllPorts();                               // each band names its own jacks
         onReset();
     }
 };

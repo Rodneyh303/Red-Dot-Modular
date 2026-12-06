@@ -2,8 +2,8 @@
 // SandsMacroVisualBuild.hpp — the ONE builder for the Macro visual's control families.
 //
 // CC_PROMPT_SANDS_STEP2_MACRO part 2b. The eleven bind-call-site families the Macro panel
-// places — the 5 prob-out jacks, the 20 CV jacks + 20 attenuverters, the 5 spread trimpots,
-// the 5 w-level knobs, the 5 direction cells + 5 direction gate-mod jacks, and the voice-range
+// places — the 7 prob-out jacks, the 28 CV jacks + 28 attenuverters, the 7 spread trimpots,
+// the 7 w-level knobs, the 7 direction cells + 7 direction gate-mod jacks, and the voice-range
 // row (3 CV jacks + 3 attens + its DirCell + its gate-mod) — moved out of
 // StraitsSandsMacroVisual.cpp's widget ctor VERBATIM. Nothing about what each control is or
 // which store field it touches changed; the no-impact wiring golden
@@ -63,6 +63,13 @@ void buildSandsMacroControls(W* w, const ControlSite& site,
     // Point every bind* below at the site (the §2 seam). siteFromPanel wraps findNamed+centerOf,
     // so the standalone places bit-identically; a band's siteFromBand shifts the same names.
     w->kitBindSite(site);
+
+    // Fill-from-empty: the standalone calls this once from its ctor, but a fold band re-runs it
+    // on every re-layout, so clear the scratch first or a band would accumulate stale pointers
+    // (to widgets deleted on the previous releasePlaced). Not a bind site — the wiring golden
+    // does not see it.
+    w->leftAttenuverters.clear();
+    w->pendingSpreadArcs.clear();
 
     // One resolver for every control, the way the standalone used storeResolver()/getMonsoon():
     // injected (§2b.3), so this builder never walks a chain. Named getMonsoon so the relocated

@@ -82,11 +82,31 @@ struct FoldBandDescriptor {
                   std::function<bool()> macroRoleOf, std::function<Monsoon*()> resolveMon);
     void (*feed)(SandsBandHostWidget* host, fold::ContainerModule* mod);
     void (*draw)(const rack::widget::Widget::DrawArgs& args, float x0Px);
+
+    // ── THREE MORE, added for the Macro host band (CC_PROMPT_SANDS_STEP2_MACRO Part Two) ──
+    // configPorts: name this band's inputs AND outputs at the plan-assigned bases (the jack
+    //   tooltips). null means the default below — the Distribution band's regular
+    //   lanes×npar "<lane> distribution <param> mod". A band whose ports do not fit that grid
+    //   (the Macro host's 39 mixed CV/dir-mod/voice-range jacks + 7 prob-outs) supplies its own.
+    // placeEditor: a band that hosts a live lane editor builds it here — the editor and its
+    //   voice tabs, placed at the laid-out editor column, gesture callbacks wired, addChild'd to
+    //   the host and stored on host->bandEditor_/bandTabs_ so the per-frame feed finds them. null
+    //   = no editor (Distribution defers its curve editor). FoldBand tracks them in placed_, so
+    //   the next re-layout drops them with everything else.
+    // drawClippedSvg: paint the standalone panel's own art — the recesses, wells, lane dividers
+    //   and labels — straight from its SVG, clipped to each visible column group and shifted to
+    //   that group's laid-out x. No re-drawn nvg art, so the band cannot re-derive a panel the
+    //   SVG already carries. false = the container's procedural background is the only art
+    //   (Distribution's band paints nothing).
+    void (*configPorts)(rack::engine::Module* m, int inBase, int outBase);
+    void (*placeEditor)(SandsBandHostWidget* host, float editorX0Px,
+                        std::function<Monsoon*()> resolveMon);
+    bool drawClippedSvg;
 };
 
 struct FoldBand : fold::IFoldBand {
-    FoldBand(const FoldBandDescriptor& d, int bandId, int inBase)
-        : d_(d), bandId_(bandId), inBase_(inBase) {
+    FoldBand(const FoldBandDescriptor& d, int bandId, int inBase, int outBase = 0)
+        : d_(d), bandId_(bandId), inBase_(inBase), outBase_(outBase) {
         colVisible_.assign(d_.colCount, 1);   // all shown on a fresh module; the container persists hidden
     }
 
@@ -127,8 +147,10 @@ struct FoldBand : fold::IFoldBand {
     // The container's port plan and the base this band was constructed with must agree (two
     // routes to the same frozen enum). Local id l*npar + p is the standalone's modInputId, so the
     // tooltips and order match the panel. Mechanical over the descriptor's arrays.
-    void declarePorts(rack::engine::Module* m, int inBase, int /*outBase*/) const override {
+    void declarePorts(rack::engine::Module* m, int inBase, int outBase) const override {
         if (!m || inBase != inBase_) return;
+        // A band whose ports do not fit the regular lanes×npar grid names them itself.
+        if (d_.configPorts) { d_.configPorts(m, inBase, outBase); return; }
         for (int i = 0; i < d_.modInCount; ++i)
             m->configInput(inBase + i,
                            std::string(d_.laneNames[i / d_.npar]) + " distribution "
@@ -151,7 +173,7 @@ struct FoldBand : fold::IFoldBand {
             d_.groupOf,
             [this, L](int g) { return fold::columnSlotById(L, g).xMm - d_.colGroupX[g]; },
             [L](int g) { return fold::columnSlotById(L, g).shown; },
-            originMm, inBase_, /*outBase=*/0);
+            originMm, inBase_, outBase_);
 
         // Isolate THIS band's placed widgets even if the container kit is shared: the builder
         // records every control it binds in the kit's `bound` map by name, so the names that
@@ -172,9 +194,24 @@ struct FoldBand : fold::IFoldBand {
                 placedNames_.push_back(kv.first);
                 placed_.push_back(kv.second);
             }
+
+        // A hosting band's live lane editor + voice tabs. They are NOT kit binds (the standalone
+        // places its editor by hand too), so they sit outside the wiring golden and are placed
+        // off the column layout, not siteFromBand -- the editor column's laid-out x, so with the
+        // groups to its left hidden it slides into the space they gave back. Stored on the host
+        // for the feed; pushed into placed_ so releasePlaced drops them on the next re-layout.
+        if (d_.placeEditor) {
+            const float edX0Px = x0Px + fold::mmToPx(
+                fold::columnSlotById(L, d_.editorGroup).xMm - d_.originMm);
+            d_.placeEditor(host, edX0Px,
+                           [host]() -> Monsoon* { return redDot::lookupMonsoon(host->module); });
+            if (host->bandEditor_) placed_.push_back(host->bandEditor_);
+            if (host->bandTabs_)   placed_.push_back(host->bandTabs_);
+        }
     }
 
     void draw(const rack::widget::Widget::DrawArgs& args, float x0Px) const override {
+        if (d_.drawClippedSvg) drawPanelClippedByGroup(args, x0Px);
         if (d_.draw) d_.draw(args, x0Px);
     }
 
@@ -191,6 +228,10 @@ struct FoldBand : fold::IFoldBand {
             for (int l = 0; l < SandsBandHostWidget::LANES; ++l)
                 for (int p = 0; p < SandsBandHostWidget::NPAR; ++p)
                     lastHost_->knobs_[l][p] = nullptr;
+            // The editor + tabs were deleted via placed_ above; drop the host's borrowed
+            // pointers so the feed does not read freed widgets before the next place().
+            lastHost_->bandEditor_ = nullptr;
+            lastHost_->bandTabs_   = nullptr;
         }
         placed_.clear();
         placedNames_.clear();
@@ -235,9 +276,37 @@ private:
             }, 0, 0};
     }
 
+    // Paint the standalone panel's own art, one visible column group at a time: scissor to the
+    // group's laid-out span, translate so the group's authored left lands there, and draw the
+    // whole SVG through the clip. A hidden group is simply skipped, and the groups to its right
+    // slid left in the layout, so the showing groups tile the panel with the hidden ones cut out.
+    // The SVG is in px (mm2px), the same scale fold::mmToPx uses, so authored mm map straight to
+    // the laid-out px the controls were placed at.
+    void drawPanelClippedByGroup(const rack::widget::Widget::DrawArgs& args, float x0Px) const {
+        if (!svg_ || !svg_->handle) return;
+        NVGcontext* vg = args.vg;
+        const fold::ColumnLayout L = columnLayout();
+        const float svgHpx = (float)svg_->handle->height;   // the panel's full height, for the clip
+        for (int g = 0; g < d_.colCount; ++g) {
+            const auto slot = fold::columnSlotById(L, g);
+            if (!slot.shown) continue;
+            const float authoredLeftMm  = d_.colGroupX[g];
+            const float authoredRightMm = (g + 1 < d_.colCount) ? d_.colGroupX[g + 1]
+                                                                : d_.colBoundMm;
+            const float clipLeftPx = x0Px + fold::mmToPx(slot.xMm - d_.originMm);
+            const float clipWpx    = fold::mmToPx(authoredRightMm - authoredLeftMm);
+            nvgSave(vg);
+            nvgIntersectScissor(vg, clipLeftPx, 0.f, clipWpx, svgHpx);
+            nvgTranslate(vg, clipLeftPx - fold::mmToPx(authoredLeftMm), 0.f);
+            rack::window::svgDraw(vg, svg_->handle);
+            nvgRestore(vg);
+        }
+    }
+
     const FoldBandDescriptor& d_;
     int bandId_ = -1;
     int inBase_ = 0;
+    int outBase_ = 0;
     std::vector<char> colVisible_;
 
     bool panelLoaded_ = false;

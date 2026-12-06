@@ -28,6 +28,8 @@
 // FoldBand notes.)
 
 #include <rack.hpp>
+#include <utility>
+#include <vector>
 
 #include "FoldContainer.hpp"               // redDot::fold::ContainerWidget
 #include "SvgPanelKit.hpp"                 // Compose<ShapeQuery, Bind>
@@ -48,6 +50,15 @@ struct SandsBandHostWidget : redDot::fold::ContainerWidget,
     // it; a second knob-placing band on the same container is step 2+.)
     redDot::StoreKnob<Monsoon>* knobs_[LANES][NPAR] = {};
 
+    // The Macro builder's scratch, the SAME surface the standalone widget carries: the left CV-
+    // depth knobs (the standalone hides them on the mono tab) and the trimpots that want a spread
+    // mod-arc on top (the standalone's flushSpreadArcs reads this). The fold band places the
+    // controls but attaches no arcs and hides nothing, so it never reads these — but the shared
+    // builder fills them, so the host must have them. The builder clears them at its start, so a
+    // band that re-places on every reflow does not accumulate stale pointers here.
+    std::vector<rack::Widget*> leftAttenuverters;
+    std::vector<std::pair<rack::widget::Widget*, int>> pendingSpreadArcs;
+
     // Lane-focus state the builder wires into the focus dots. UI-only (the standalone's rule): a
     // VIEW choice, not musical state, so it is not a store field and not persisted.
     int  editorLane_ = 0;
@@ -57,6 +68,15 @@ struct SandsBandHostWidget : redDot::fold::ContainerWidget,
     // (PatternEngine::displayedVoice is the shared state the voice tabs publish). The builder
     // resolves the slot through this at every knob access, so it tracks a voice switch live.
     static int slotLiveFrom(Monsoon* m) { return m ? m->engine.pe.displayedVoice().v : 0; }
+
+    // A hosting band's live lane editor + its voice tabs, when it has one (the Macro host does;
+    // Distribution does not). Held as base Widget pointers so this header — and FoldBand through
+    // it — stays free of SandsVisualEditorV4.hpp; the band's placeEditor sets them to the
+    // concrete widgets and its feed casts back. FoldBand deletes them via its placed_ list on
+    // re-layout and nulls these, so the per-frame feed never reads a freed editor. Only one band
+    // per container hosts an editor, so one pair of slots is enough.
+    rack::widget::Widget* bandEditor_ = nullptr;
+    rack::widget::Widget* bandTabs_   = nullptr;
 };
 
 }  // namespace redDot
