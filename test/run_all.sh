@@ -763,6 +763,20 @@ if [ -z "$filter" ] || [[ "oneeditor" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# band editor ownership: CC_PROMPT_SANDS_STEP2_FIXUP fixup -- FoldBand::place must push the
+# shared bandEditor_/bandTabs_ onto placed_ only when a pre-place snapshot diff shows THIS
+# band built them, never an unconditional read of the slots (an earlier band's editor copied
+# into this band's placed_ was the double-free on untick).
+if [ -z "$filter" ] || [[ "editorowner" == *"$filter"* ]]; then
+  echo "band editor ownership:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  band editor ownership SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_band_editor_ownership.py"; then
+    note_fail "band editor ownership"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "lockstep" == *"$filter"* ]]; then
   echo "chain model lockstep:"
   if [ -z "$PYBIN" ]; then

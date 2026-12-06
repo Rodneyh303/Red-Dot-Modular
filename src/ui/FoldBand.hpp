@@ -179,6 +179,12 @@ struct FoldBand : fold::IFoldBand {
         std::set<std::string> before;
         for (auto& kv : host->kit_.bound) before.insert(kv.first);
 
+        // The shared editor/tabs slots are ONE pair on the container, not per band, so snapshot
+        // them alongside the kit binds: the tail after place() must push onto placed_ only the
+        // editor THIS band built, never one an earlier band in the same pass already set.
+        rack::widget::Widget* edBefore   = host->bandEditor_;
+        rack::widget::Widget* tabsBefore = host->bandTabs_;
+
         // The role is a constant for a band: fixed by the group that hosts it, read from the
         // descriptor, captured by value (only the standalone expander needs a live read). The
         // resolver walks the chain from the host's own module -- the band's "find the Monsoon",
@@ -199,9 +205,21 @@ struct FoldBand : fold::IFoldBand {
         // are NOT kit binds (the standalone makes its editor by hand too), so they sit outside
         // the wiring golden and the bound-diff above does not see them; track them here so
         // releasePlaced drops them on the next re-layout. The builder stored them on the host for
-        // the feed. A band with no editor (Distribution) leaves these null.
-        if (host->bandEditor_) placed_.push_back(host->bandEditor_);
-        if (host->bandTabs_)   placed_.push_back(host->bandTabs_);
+        // the feed.
+        //
+        // PUSH ONLY WHAT THIS place() BUILT, never the slot's current value. bandEditor_/bandTabs_
+        // are ONE shared pair on the container (SandsBandHost: "one band per container hosts an
+        // editor"), so a band placed earlier in the SAME pass leaves them set. Macro places and
+        // sets them; Distribution places next on the same host, builds no editor, and an
+        // unconditional push here would copy Macro's editor + tabs into Distribution's placed_ as
+        // well -- then the next re-layout's releasePlaced deletes each twice and the second
+        // delete frees an already-freed widget (the SIGSEGV on unticking Distribution). The
+        // before/after diff -- the same idiom the kit binds use above -- pushes an editor only
+        // when THIS place() changed the slot, so a band that builds none pushes nothing. Do NOT
+        // instead null the slots at the top of place(): Distribution would then wipe Macro's
+        // pointers and the feed would read a null editor.
+        if (host->bandEditor_ && host->bandEditor_ != edBefore)   placed_.push_back(host->bandEditor_);
+        if (host->bandTabs_   && host->bandTabs_   != tabsBefore) placed_.push_back(host->bandTabs_);
     }
 
     void draw(const rack::widget::Widget::DrawArgs& args, float x0Px) const override {
@@ -224,6 +242,13 @@ struct FoldBand : fold::IFoldBand {
                     lastHost_->knobs_[l][p] = nullptr;
             // The editor + tabs were deleted via placed_ above; drop the host's borrowed
             // pointers so the feed does not read freed widgets before the next place().
+            //
+            // THE TRAP: these slots are shared across every band on the container, so this
+            // unconditional null is only correct because FoldContainer::rebuildLayout releases
+            // EVERY band before it places ANY. If a future re-layout ever interleaved release and
+            // place per band, a band releasing after the editor-owner had re-placed would null a
+            // LIVE editor out from under the feed. Release-all-then-place-all is the invariant
+            // that makes this safe; keep it.
             lastHost_->bandEditor_ = nullptr;
             lastHost_->bandTabs_   = nullptr;
         }
