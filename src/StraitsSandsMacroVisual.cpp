@@ -171,8 +171,9 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // The lane editor + voice tabs are built by the shared builder below
         // (buildSandsMacroControls -> buildSandsMacroEditor), the ONE construction the fold band
         // runs too (CC_PROMPT_SANDS_STEP2_FIXUP §1). It stores them via attachMacroVisualEditor
-        // into visualEditor / tabGroup, wired with every gesture callback except the right-click
-        // voice-range menu, which is set after the builder (openVoiceRangeMenu lives here).
+        // into visualEditor / tabGroup, wired with EVERY gesture callback -- the right-click
+        // voice-range menu included (openSandsMacroVoiceRangeMenu, in the builder), so the
+        // standalone and the fold band open the same strip menu from one place.
 
         // ── the eleven control families: prob-outs, CV jacks + attens, spreads,
         // w-levels, direction cells + gate-mods, and the voice-range row. ONE builder,
@@ -185,14 +186,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             this, redDot::siteFromPanel(this),
             []() { return true; },
             storeResolver());
-
-        // The one editor wiring that cannot be shared: the right-click opens this widget's own
-        // voice-range menu. The builder set visualEditor via attachMacroVisualEditor; everything
-        // else on the editor is wired there (CC_PROMPT_SANDS_STEP2_FIXUP §1).
-        if (visualEditor)
-            visualEditor->onRangeRightClick = [this](rack::math::Vec) -> bool {
-                return openVoiceRangeMenu();
-            };
 
         paramMgr = new SandsParameterManager(nullptr, nullptr, 7, 0, true);   // monoContext: V1 interpolates from the MONO draw
         flushSpreadArcs();   // attach spread mod-arcs on top of the trimpots
@@ -289,126 +282,11 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         }
     }
 
-    // ── UNIFIED ADDRESSING Stage 3: the voice-range strip's context menu ────────
-    // Right-click on the strip (top of the grid): the MACRO tier's DIRECTION (the
-    // LaneDir order) + the identity reset. No delegation items here — this IS the
-    // Macro tier; the per-voice follow/independent switch lives on East's strip.
-    bool openVoiceRangeMenu() {
-        auto* m = getMonsoon();
-        if (!m) return false;
-        struct RangeDirItem : MenuItem {
-            StraitsSandsMacroVisualWidget* widget;
-            int dir;
-            void onAction(const event::Action& e) override {
-                if (auto* mm = widget->getMonsoon()) mm->setVoiceLorMacroDir((float)dir);
-            }
-        };
-        Menu* menu = createMenu();
-        menu->addChild(createMenuLabel("Voice range (global, unified addressing)"));
-        menu->addChild(new MenuSeparator);
-        static const char* const dirNames[4] =
-            { "Forward", "Reverse", "Pendulum", "PingPong" };
-        const int curDir = (int)std::lround(m->getVoiceLorMacroDir()) & 3;
-        for (int d = 0; d < 4; ++d) {
-            auto* it = new RangeDirItem;
-            it->text = dirNames[d];
-            it->rightText = (curDir == d) ? "✓" : "";
-            it->widget = this; it->dir = d;
-            menu->addChild(it);
-        }
-        menu->addChild(new MenuSeparator);
-        {   // (bug 23) the menu text READS THE CAP
-            static char idLbl2[64];
-            std::snprintf(idLbl2, sizeof idLbl2, "Reset global range to identity (%d/0/0, fwd)", (int)dotModular::kPatternLengthCap);
-            menu->addChild(createMenuItem(idLbl2, "",
-                [m]() { m->resetVoiceLorMacro(); }));
-        }
-        // ── Stage 4: the OUTPUT MASK (the MACRO tier — the GLOBAL mask every follow-
-        // Macro voice reads through). The per-voice masks live on East's strip menu.
-        {
-            struct MaskBitsItem : MenuItem {
-                StraitsSandsMacroVisualWidget* widget;
-                uint64_t bits;   // the DECIDED uint64 (STEPS_32 Stage 2a)
-                void onAction(const event::Action& e) override {
-                    if (auto* mm = widget->getMonsoon()) {
-                        const uint64_t oldB = mm->getMaskMacroPatternBits();
-                        mm->setMaskMacroPatternBits(bits);
-                        redDot::applyAndPushStoreEdit<Monsoon>(mm, "Global mask pattern",
-                            [](Monsoon& m2, uint64_t b) { m2.setMaskMacroPatternBits(b); }, oldB, bits);
-                    }
-                }
-            };
-            menu->addChild(new MenuSeparator);
-            menu->addChild(createMenuLabel("Output mask (global)"));
-            // THE BASE MODE — ONE choice (Rodney: "a choice, not two separate items"),
-            // a radio pair in a submenu (the East twin). (A4) Absolute-1's READ runs
-            // the FULL PHRASE (the playheads march the whole phrase; the OUTPUT plays the LOR
-            // window only); Cycle confines the read. The painted overlay is NOT a
-            // base — it composes on either; returning to Cycle with a pattern painted
-            // keeps the overlay (kind 2 = cycle + overlay).
-            // CC_PROMPT_UAS_CYCLE_PHRASE_MODE (names: Rodney 2026-11-24) — ONE 3-way base-mode choice:
-            //   Global   (default): the voice window follows the GLOBAL phrase — O=0, R=transport
-            //            offset, L=transport length. A Cycle-type read whose window IS the phrase, so
-            //            the pattern repeats every global lap (fixes the old 16-over-32 bug).
-            //   Cycle:   the read cycles within the row's OWN authored LOR window (polymeter).
-            //   Absolute: full-phrase read, plays the LOR only (abs1 — the existing base).
-            // Global and Cycle share the mask kind (0, or 2 when a pattern is painted); they differ
-            // ONLY by the phrase flag. Absolute is mask kind 1. The three are mutually exclusive;
-            // this macro selector drives the Macro row + every voice together (the global default).
-            menu->addChild(createSubmenuItem("Base mode", "",
-                [m](Menu* sub) {
-                    auto cycleKind = [m]() -> float {
-                        return (m->getMaskMacroPatternBits() == dotModular::kMaskLenMask) ? 0.f : 2.f;
-                    };
-                    // (2026-11-29e, Rodney's ruling) MACRO SETS ONLY MACRO. This used to write
-                    // every voice's mode as well, which silently destroyed the per-voice East
-                    // choices - the same bug as a Macro LOR edit stomping East's rows would be.
-                    // Macro's mode now reaches the voices that DELEGATE to it, through
-                    // voiceCycleModeEffective_ (voiceLorLocalEast_ ? the voice's : Macro's), so
-                    // "Macro means everything Macro, common to all voices" still holds for the
-                    // delegated ones, and an East-owned voice keeps its own.
-                    auto setAll = [m](SequencerEngine::CycleMode mode, float kind) {
-                        m->engine.setMacroCycleMode(mode);
-                        const float oldK = m->getMaskMacroKind();
-                        if (oldK != kind) {
-                            m->setMaskMacroKind(kind);
-                            redDot::applyAndPushStoreEdit<Monsoon>(m, "Global mask kind",
-                                [](Monsoon& m2, float kk) { m2.setMaskMacroKind(kk); }, oldK, kind);
-                        }
-                    };
-                    const int kind = (int)std::lround(m->getMaskMacroKind());
-                    sub->addChild(createCheckMenuItem("Global — window follows the global phrase", "",
-                        [m, kind]() { return m->engine.macroCycleMode() == SequencerEngine::CycleMode::Phrase && kind != 1; },
-                        [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Phrase, cycleKind()); }));
-                    sub->addChild(createCheckMenuItem("Cycle — read cycles within the LOR", "",
-                        [m, kind]() { return m->engine.macroCycleMode() == SequencerEngine::CycleMode::Custom && kind != 1; },
-                        [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Custom, cycleKind()); }));
-                    sub->addChild(createCheckMenuItem("Follow — as Global, but lanes free-run (polymeter)", "",
-                        [m, kind]() { return m->engine.macroCycleMode() == SequencerEngine::CycleMode::Follow && kind != 1; },
-                        [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Follow, cycleKind()); }));
-                    sub->addChild(createCheckMenuItem("Absolute — full-phrase read, plays the LOR only", "",
-                        [kind]() { return kind == 1; },
-                        [setAll]() { setAll(SequencerEngine::CycleMode::Custom, 1.f); }));
-                }));
-            // (follow-R retired 2026-11-21: the painted pattern is static in global-step space)
-            menu->addChild(new MenuSeparator);
-            auto* allOn = new MaskBitsItem;
-            allOn->text = "Set mask all on";
-            allOn->widget = this; allOn->bits = dotModular::kMaskLenMask;   // the RING's all-on (Stage 2a — was 65535.f)
-            menu->addChild(allOn);
-            auto* fromRange = new MaskBitsItem;
-            fromRange->text = "Set mask from range";
-            fromRange->widget = this;
-            // the preset: the GLOBAL voice LOR window as the play set (the abs1 region — ONE range)
-            fromRange->bits = SequencerEngine::windowMaskBits(
-                std::max(1, (int)std::lround(m->getVoiceLorMacro(0))),
-                (int)std::lround(m->getVoiceLorMacro(1)));
-            menu->addChild(fromRange);
-            menu->addChild(createMenuItem("Reset mask to cycle (all on)", "",
-                [m]() { m->resetMaskMacro(); }));
-        }
-        return true;
-    }
+    // The voice-range strip's right-click menu MOVED to the shared builder
+    // (redDot::openSandsMacroVoiceRangeMenu, wired onto the editor in buildSandsMacroEditor)
+    // so the standalone and every host band open the SAME menu from one place
+    // (CC_PROMPT_SANDS_STEP2_FIXUP follow-up). It was here, wired after the builder, and the
+    // fold band never got it.
 
     Monsoon* getMonsoon() {
         return module ? redDot::lookupMonsoon(module) : nullptr;

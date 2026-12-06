@@ -25,7 +25,9 @@
 // injected "find the Monsoon", the way the standalone used storeResolver()/getMonsoon().
 
 #include <rack.hpp>
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <string>
@@ -53,6 +55,114 @@ namespace redDot {
 // so it dies with the editor and is never shared across modules.
 struct MaskStroke { bool active = false; int kind = 0; uint64_t bits = 0; };
 
+// The voice-range strip's right-click menu: the MACRO tier's direction order, the identity
+// reset, and the GLOBAL output mask (base mode + the mask presets). Moved out of
+// StraitsSandsMacroVisualWidget::openVoiceRangeMenu into the shared builder so the standalone AND
+// every host band open the SAME strip menu from one place. Before this it was wired per-widget
+// AFTER the builder, so the fold band never got it and a right-click on the band's editor fell
+// through to the container menu -- the §1-class leak, an editor callback living outside the one
+// builder. Everything the menu needs is a live Monsoon, so it takes the SAME resolveMon the other
+// editor callbacks use; nothing here is widget-specific. (The East tier keeps its own menu until
+// its retype folds onto this builder.)
+inline bool openSandsMacroVoiceRangeMenu(const std::function<Monsoon*()>& resolveMon) {
+    using namespace rack;
+    using namespace rack::ui;
+    Monsoon* m = resolveMon ? resolveMon() : nullptr;
+    if (!m) return false;
+
+    // The DIRECTION order (the LaneDir cycle), and the mask presets below, re-resolve the Monsoon
+    // on action through the captured resolver rather than a widget back-pointer -- the one change
+    // from the widget method this came from.
+    struct RangeDirItem : MenuItem {
+        std::function<Monsoon*()> resolve;
+        int dir;
+        void onAction(const event::Action& e) override {
+            (void)e;
+            if (Monsoon* mm = resolve ? resolve() : nullptr) mm->setVoiceLorMacroDir((float)dir);
+        }
+    };
+    Menu* menu = createMenu();
+    menu->addChild(createMenuLabel("Voice range (global, unified addressing)"));
+    menu->addChild(new MenuSeparator);
+    static const char* const dirNames[4] = { "Forward", "Reverse", "Pendulum", "PingPong" };
+    const int curDir = (int)std::lround(m->getVoiceLorMacroDir()) & 3;
+    for (int d = 0; d < 4; ++d) {
+        auto* it = new RangeDirItem;
+        it->text = dirNames[d];
+        it->rightText = (curDir == d) ? "✓" : "";
+        it->resolve = resolveMon; it->dir = d;
+        menu->addChild(it);
+    }
+    menu->addChild(new MenuSeparator);
+    {   // (bug 23) the menu text READS THE CAP
+        static char idLbl2[64];
+        std::snprintf(idLbl2, sizeof idLbl2, "Reset global range to identity (%d/0/0, fwd)",
+                      (int)dotModular::kPatternLengthCap);
+        menu->addChild(createMenuItem(idLbl2, "", [m]() { m->resetVoiceLorMacro(); }));
+    }
+    // ── the GLOBAL output mask (every follow-Macro voice reads it; the per-voice masks are East's)
+    {
+        struct MaskBitsItem : MenuItem {
+            std::function<Monsoon*()> resolve;
+            uint64_t bits;   // the DECIDED uint64 (STEPS_32 Stage 2a)
+            void onAction(const event::Action& e) override {
+                (void)e;
+                if (Monsoon* mm = resolve ? resolve() : nullptr) {
+                    const uint64_t oldB = mm->getMaskMacroPatternBits();
+                    mm->setMaskMacroPatternBits(bits);
+                    redDot::applyAndPushStoreEdit<Monsoon>(mm, "Global mask pattern",
+                        [](Monsoon& m2, uint64_t b) { m2.setMaskMacroPatternBits(b); }, oldB, bits);
+                }
+            }
+        };
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createMenuLabel("Output mask (global)"));
+        menu->addChild(createSubmenuItem("Base mode", "",
+            [m](Menu* sub) {
+                auto cycleKind = [m]() -> float {
+                    return (m->getMaskMacroPatternBits() == dotModular::kMaskLenMask) ? 0.f : 2.f;
+                };
+                auto setAll = [m](SequencerEngine::CycleMode mode, float kind) {
+                    m->engine.setMacroCycleMode(mode);
+                    const float oldK = m->getMaskMacroKind();
+                    if (oldK != kind) {
+                        m->setMaskMacroKind(kind);
+                        redDot::applyAndPushStoreEdit<Monsoon>(m, "Global mask kind",
+                            [](Monsoon& m2, float kk) { m2.setMaskMacroKind(kk); }, oldK, kind);
+                    }
+                };
+                const int kind = (int)std::lround(m->getMaskMacroKind());
+                sub->addChild(createCheckMenuItem("Global — window follows the global phrase", "",
+                    [m, kind]() { return m->engine.macroCycleMode() == SequencerEngine::CycleMode::Phrase && kind != 1; },
+                    [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Phrase, cycleKind()); }));
+                sub->addChild(createCheckMenuItem("Cycle — read cycles within the LOR", "",
+                    [m, kind]() { return m->engine.macroCycleMode() == SequencerEngine::CycleMode::Custom && kind != 1; },
+                    [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Custom, cycleKind()); }));
+                sub->addChild(createCheckMenuItem("Follow — as Global, but lanes free-run (polymeter)", "",
+                    [m, kind]() { return m->engine.macroCycleMode() == SequencerEngine::CycleMode::Follow && kind != 1; },
+                    [setAll, cycleKind]() { setAll(SequencerEngine::CycleMode::Follow, cycleKind()); }));
+                sub->addChild(createCheckMenuItem("Absolute — full-phrase read, plays the LOR only", "",
+                    [kind]() { return kind == 1; },
+                    [setAll]() { setAll(SequencerEngine::CycleMode::Custom, 1.f); }));
+            }));
+        menu->addChild(new MenuSeparator);
+        auto* allOn = new MaskBitsItem;
+        allOn->text = "Set mask all on";
+        allOn->resolve = resolveMon; allOn->bits = dotModular::kMaskLenMask;
+        menu->addChild(allOn);
+        auto* fromRange = new MaskBitsItem;
+        fromRange->text = "Set mask from range";
+        fromRange->resolve = resolveMon;
+        fromRange->bits = SequencerEngine::windowMaskBits(
+            std::max(1, (int)std::lround(m->getVoiceLorMacro(0))),
+            (int)std::lround(m->getVoiceLorMacro(1)));
+        menu->addChild(fromRange);
+        menu->addChild(createMenuItem("Reset mask to cycle (all on)", "",
+            [m]() { m->resetMaskMacro(); }));
+    }
+    return true;
+}
+
 // Build the Macro visual's live lane editor + its voice tabs (CC_PROMPT_SANDS_STEP2_FIXUP §1).
 // This is the ONE construction, shared by the standalone and every host band — before it the two
 // built their own and had already drifted. The editor is a SURFACE: this wires its gesture
@@ -60,9 +170,10 @@ struct MaskStroke { bool active = false; int kind = 0; uint64_t bits = 0; };
 // arrives through the site (site.locateEditor), so the standalone places it at ED_X and a band at
 // the laid-out editor column, from the same code. The built widgets are handed back via
 // W::attachMacroVisualEditor so each caller keeps them where it needs: the band for its feed, the
-// standalone for its members and its own onRangeRightClick menu. If the editor column is hidden
-// (no band does this today) nothing is built. The onRangeRightClick menu is the only editor
-// wiring left to the caller — it opens a widget-specific menu that has no shared form.
+// standalone for its members. If the editor column is hidden (no band does this today) nothing is
+// built. EVERY editor callback is wired here, the right-click voice-range menu included
+// (openSandsMacroVoiceRangeMenu above) -- it used to be set per-widget after the builder, so the
+// fold band never got it; the one-builder rule is what lint_single_editor_construction.py pins.
 template <class W>
 void buildSandsMacroEditor(W* w, const ControlSite& site,
                            std::function<Monsoon*()> resolveMon) {
@@ -181,6 +292,13 @@ void buildSandsMacroEditor(W* w, const ControlSite& site,
                 mm.setMaskMacroPatternBits(redo ? afterBits : bBits);
             },
             false, true);
+    };
+
+    // ── the voice-range strip's right-click menu: the SAME shared form for the standalone and
+    //    every host band. It was wired per-widget AFTER the builder, so the band never got it
+    //    (right-click fell through to the container menu) -- the §1-class leak this closes. ──
+    ed->onRangeRightClick = [resolveMon](rack::math::Vec) -> bool {
+        return openSandsMacroVoiceRangeMenu(resolveMon);
     };
 
     w->addChild(ed);
