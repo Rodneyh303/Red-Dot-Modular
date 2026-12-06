@@ -94,6 +94,7 @@ TESTS=(
   "test_SandsTopology|"
   "test_SpreadInterp|"
   "test_pattern_length_cap|$SE $GS $PE $CE"   # STEPS_32: the length-domain pins — the constants (cap == 32 since the 2b flip), the master-window wrap sweep 1..cap (visited set == [0,L), mask popcount L, period exactly L), the wrap PERIOD at offsets (the Stage-1 cases + the new 32-bound cases), the clamp report (over-range requests clamp to the cap; 17..32 deliver in range now), the CV map (D1's *31: 10V -> 32, 5V -> 17), the lane clamp via setStrand + the lane own-length wrap sweep
+  "test_sands_lane_display_roundtrip|$SE $GS $PE $CE"   # CC_PROMPT_SANDS_STEP2_FIXUP s2: the DISPLAY-READ side of the length round trip that test_pattern_length_cap leaves open (it reads raw lorRef; the feed reads the effective* accessors). MONO via effectiveMonoLaneLor and POLY via effectiveLaneLor at VoiceResolver::slot(macroLaneRepVoice()+1) - feedMacroEditor's own read path - both read a 32-length lane back unchanged (no snap to 16); kMaskRing and kStepStorage are 32 so step 31 is addressable. Pins that the 16-column cap is NOT engine-side.
   "test_slew_copula|src/dsp/engines/PatternEngine.cpp"
   "test_slew_phrase_fixed|src/dsp/engines/PatternEngine.cpp"   # CC_PROMPT_SCRUB32 Part A: slew is draw-fixed (CopulaWindowLatch) -- a mid-phrase mix/scrub move cannot pull the live slew into the buffers (the leak); consumed only at the roll / boundary
   "test_slew_leak_probe|src/dsp/engines/PatternEngine.cpp"   # INVESTIGATION probe (Part A step 1): reproduces the mid-phrase slew leak; prints counts, no assert
@@ -744,6 +745,34 @@ if [ -z "$filter" ] || [[ "bandfeed" == *"$filter"* ]]; then
 "
   elif ! "$PYBIN" "$here/lint_band_editor_feed.py"; then
     note_fail "band editor feed"
+  fi
+  echo "-----"
+fi
+
+# single editor construction: CC_PROMPT_SANDS_STEP2_FIXUP section 1 moved the editor's
+# construction into the shared builder (buildSandsMacroEditor). `new SandsVisualEditorV4` must
+# appear in exactly one live src/ file (the builder); a second is the drift this fixup removed.
+if [ -z "$filter" ] || [[ "oneeditor" == *"$filter"* ]]; then
+  echo "single editor construction:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  single editor construction SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_single_editor_construction.py"; then
+    note_fail "single editor construction"
+  fi
+  echo "-----"
+fi
+
+# band editor ownership: CC_PROMPT_SANDS_STEP2_FIXUP fixup -- FoldBand::place must push the
+# shared bandEditor_/bandTabs_ onto placed_ only when a pre-place snapshot diff shows THIS
+# band built them, never an unconditional read of the slots (an earlier band's editor copied
+# into this band's placed_ was the double-free on untick).
+if [ -z "$filter" ] || [[ "editorowner" == *"$filter"* ]]; then
+  echo "band editor ownership:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  band editor ownership SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_band_editor_ownership.py"; then
+    note_fail "band editor ownership"
   fi
   echo "-----"
 fi

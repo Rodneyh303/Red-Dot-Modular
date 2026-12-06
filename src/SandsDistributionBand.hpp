@@ -76,12 +76,12 @@ inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
     /*feed*/         nullptr,
     /*draw*/         nullptr,
 
-    // Part Two's three fields. Distribution keeps the defaults: its 56 mod inputs ARE the
-    // regular lanes×npar grid, so configPorts is null and FoldBand names them; it hosts no live
-    // editor (the curve editor ships separately); and its band paints nothing — the container's
-    // procedural background is the only art, as on this arc since step 1b.
+    // Part Two's extra fields. Distribution keeps the defaults: its 56 mod inputs ARE the
+    // regular lanes×npar grid, so configPorts is null and FoldBand names them; and its band
+    // paints nothing — the container's procedural background is the only art, as on this arc
+    // since step 1b. It hosts no live editor (the curve editor ships separately), and there is
+    // no placeEditor field any more (CC_PROMPT_SANDS_STEP2_FIXUP §1).
     /*configPorts*/     nullptr,
-    /*placeEditor*/     nullptr,
     /*drawClippedSvg*/  false,
 };
 

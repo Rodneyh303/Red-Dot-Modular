@@ -160,6 +160,50 @@ int main() {
         }
     }
 
+    // ═══ P5: locateEditor — the lane editor's x rides the site too (CC_PROMPT_SANDS_STEP2_FIXUP
+    //     §1). The editor is not an SVG anchor; it is placed by hand at an authored (xMm, yMm)
+    //     that sits in its column group. siteFromPanel is the identity in px (mmToPx); siteFromBand
+    //     shifts x by that group's shift + origin and leaves y alone — the SAME §3 transform locate
+    //     uses, so the ONE editor construction lands bit-identically on the panel and in a band. ═══
+    {
+        // standalone: identity in px, whatever the group.
+        FakeKit kit;
+        ControlSite panel = redDot::siteFromPanel(&kit);
+        Px e{0.f, 0.f};
+        CHECK(panel.locateEditor && panel.locateEditor(97.f, 14.f, e),
+              "P5: siteFromPanel yields a locateEditor");
+        CHECK(e.x == mmToPx(97.f) && e.y == mmToPx(14.f),
+              "P5: standalone places the editor at mmToPx(xMm, yMm) — the authored position");
+
+        // band: x shifts by groupShiftMm(editorGroup) + originMm, y untouched.
+        const int   editorGroup = 4;
+        const float shiftMm = -50.f, originMm = 7.5f;
+        ControlSite band = redDot::siteFromBand(
+            panel, [](const std::string&) { return -1; },
+            [shiftMm, editorGroup](int g) { return g == editorGroup ? shiftMm : 0.f; },
+            [](int) { return true; },
+            originMm, 0, 0, editorGroup);
+        Px be{0.f, 0.f};
+        CHECK(band.locateEditor && band.locateEditor(97.f, 14.f, be),
+              "P5: siteFromBand yields a locateEditor for its editor group");
+        CHECK(be.x == mmToPx(97.f + shiftMm + originMm) && be.y == mmToPx(14.f),
+              "P5: band shifts the editor x by groupShiftMm(editorGroup)+originMm, y untouched");
+
+        // the editor group hidden, or no editor group at all -> false (nothing placed).
+        ControlSite bandHidden = redDot::siteFromBand(
+            panel, [](const std::string&) { return -1; },
+            [](int) { return 0.f; }, [editorGroup](int g) { return g != editorGroup; },
+            originMm, 0, 0, editorGroup);
+        CHECK(!bandHidden.locateEditor(97.f, 14.f, be),
+              "P5: a hidden editor group places no editor — locateEditor false");
+        ControlSite bandNoEd = redDot::siteFromBand(
+            panel, [](const std::string&) { return -1; },
+            [](int) { return 0.f; }, [](int) { return true; },
+            originMm, 0, 0 /*editorGroup defaults to -1*/);
+        CHECK(!bandNoEd.locateEditor(97.f, 14.f, be),
+              "P5: editorGroup < 0 (a band hosting no editor) -> locateEditor false");
+    }
+
     if (g_fail == 0) std::printf("all green\n");
     else std::printf("%d FAILED\n", g_fail);
     return g_fail ? 1 : 0;

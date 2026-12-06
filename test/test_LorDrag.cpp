@@ -639,6 +639,59 @@ int main() {
                   "bar 2 stays bar 2 (the strip's playhead inside its range)");
     }
 
+    // ── GATE 16 (CC_PROMPT_SANDS_STEP2_FIXUP §2): a LENGTH drag reaches the full ring ──────
+    // The 2026-12-05 report -- "the Sands probability lanes display 16 columns and cannot be
+    // EXTENDED" -- is a LENGTH-drag claim: the lane window's END edge cannot be pulled past 16.
+    // The path is SHARED (both the standalone and the fold band drive the same
+    // SandsVisualEditorV4 translation + SandsRangeGestureCore reducer), so this drives the shared
+    // reducer through the WidgetModel, which is band-blind.
+    //
+    // THIS IS THE GESTURE BOUNDARY, not one step past it. test_pattern_length_cap pins the
+    // engine's authoring clamp and test_sands_lane_display_roundtrip pins the display READ;
+    // neither drives the drag. Here a 1-cell lane window's END edge is pulled out one cell at a
+    // time to the last cell, and the COMMITTED length must be the full ring (32) with no snap at
+    // 16 anywhere along the way -- a drag CAN author a 32-length lane.
+    {
+        WidgetModel m;
+        m.lanes[0][0] = 1; m.lanes[0][1] = 0; m.lanes[0][2] = 0;   // a 1-cell window at step 0
+        m.dispatch(evPress(Core::Z_END, S::O_LANE, 0, 0));          // grab the END edge
+        bool ok = true;
+        for (int step = 1; step < WidgetModel::RING; ++step) {
+            m.dispatch(evMove(step));
+            ok = ok && m.lanes[0][0] == step + 1 && m.lanes[0][1] == 0;   // length tracks, offset held
+        }
+        ok = ok && m.lanes[0][0] == WidgetModel::RING;              // 32: the full ring reached
+        m.dispatch(evRelease());
+        ok = ok && m.lorCommitLane == 0;                           // the LANE commit fired
+        ok = ok && m.commitBefore[0] == 1 && m.commitAfter[0] == WidgetModel::RING;  // 1 -> 32
+        check(ok, "16 (§2): an END-edge LENGTH drag pulls a 1-cell lane window out to the full "
+                  "ring (32) with no snap at 16, and commits 32 -- a drag CAN author a 32-length lane");
+    }
+
+    // ── GATE 17 (§2): the commit's engine clamp is kLaneLengthMax, not a literal 16 ─────────
+    // onLorCommit (SandsMacroVisualBuild.hpp) routes a lane-length commit to the engine through
+    // Monsoon::setGlobalLor -> MonsoonSandsManager::publishGlobal. publishGlobal's length clamp
+    // is the ONE place a 16 could re-cap the authored value after the drag delivered it. The §F
+    // lane-bound work changed that clamp from the literal 1..16 to 1..kLaneLengthMax (==32). The
+    // clamp runs inside the Monsoon glue, which the battery cannot link, so this is a SOURCE pin
+    // (the file's own slurpFile/delegation precedent) -- it FAILS against the pre-§F literal and
+    // passes now, which is the fail-then-pass the drag path itself cannot carry headless.
+    {
+        std::string mgr, bld;
+        bool ok = slurpFile("src/dsp/managers/MonsoonSandsManager.cpp", mgr)
+               && slurpFile("src/ui/SandsMacroVisualBuild.hpp", bld);
+        ok = ok && bld.find("setGlobalLor") != std::string::npos;          // the lane commit's reach
+        const size_t p = ok ? mgr.find("applyMacroCV(baseLen") : std::string::npos;
+        ok = ok && p != std::string::npos;
+        if (p != std::string::npos) {
+            const std::string span = mgr.substr(p, 90);                    // the length clamp's args
+            ok = ok && span.find("kLaneLengthMax") != std::string::npos;   // the §F bound (==32)
+            ok = ok && span.find("16.f") == std::string::npos;             // NOT the old literal cap
+        }
+        check(ok, "17 (§2): the lane-length commit clamps to kLaneLengthMax (==32), not a literal "
+                  "16 -- the §F change, pinned at the source so a re-cap cannot return unseen");
+    }
+
     std::printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

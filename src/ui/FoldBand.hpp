@@ -83,24 +83,22 @@ struct FoldBandDescriptor {
     void (*feed)(SandsBandHostWidget* host, fold::ContainerModule* mod);
     void (*draw)(const rack::widget::Widget::DrawArgs& args, float x0Px);
 
-    // ── THREE MORE, added for the Macro host band (CC_PROMPT_SANDS_STEP2_MACRO Part Two) ──
+    // ── TWO MORE, added for the Macro host band (CC_PROMPT_SANDS_STEP2_MACRO Part Two) ──
     // configPorts: name this band's inputs AND outputs at the plan-assigned bases (the jack
     //   tooltips). null means the default below — the Distribution band's regular
     //   lanes×npar "<lane> distribution <param> mod". A band whose ports do not fit that grid
     //   (the Macro host's 39 mixed CV/dir-mod/voice-range jacks + 7 prob-outs) supplies its own.
-    // placeEditor: a band that hosts a live lane editor builds it here — the editor and its
-    //   voice tabs, placed at the laid-out editor column, gesture callbacks wired, addChild'd to
-    //   the host and stored on host->bandEditor_/bandTabs_ so the per-frame feed finds them. null
-    //   = no editor (Distribution defers its curve editor). FoldBand tracks them in placed_, so
-    //   the next re-layout drops them with everything else.
     // drawClippedSvg: paint the standalone panel's own art — the recesses, wells, lane dividers
     //   and labels — straight from its SVG, clipped to each visible column group and shifted to
     //   that group's laid-out x. No re-drawn nvg art, so the band cannot re-derive a panel the
     //   SVG already carries. false = the container's procedural background is the only art
     //   (Distribution's band paints nothing).
+    //
+    // A band's live lane editor + voice tabs are NOT a descriptor hook: the shared Macro builder
+    // (place) constructs them when it runs (CC_PROMPT_SANDS_STEP2_FIXUP §1 deleted the old
+    // placeEditor field), storing them on host->bandEditor_/bandTabs_. place() below tracks those
+    // for teardown; the per-frame feed reads them.
     void (*configPorts)(rack::engine::Module* m, int inBase, int outBase);
-    void (*placeEditor)(SandsBandHostWidget* host, float editorX0Px,
-                        std::function<Monsoon*()> resolveMon);
     bool drawClippedSvg;
 };
 
@@ -173,13 +171,19 @@ struct FoldBand : fold::IFoldBand {
             d_.groupOf,
             [this, L](int g) { return fold::columnSlotById(L, g).xMm - d_.colGroupX[g]; },
             [L](int g) { return fold::columnSlotById(L, g).shown; },
-            originMm, inBase_, outBase_);
+            originMm, inBase_, outBase_, d_.editorGroup);
 
         // Isolate THIS band's placed widgets even if the container kit is shared: the builder
         // records every control it binds in the kit's `bound` map by name, so the names that
         // appear after the call are ours to release.
         std::set<std::string> before;
         for (auto& kv : host->kit_.bound) before.insert(kv.first);
+
+        // The shared editor/tabs slots are ONE pair on the container, not per band, so snapshot
+        // them alongside the kit binds: the tail after place() must push onto placed_ only the
+        // editor THIS band built, never one an earlier band in the same pass already set.
+        rack::widget::Widget* edBefore   = host->bandEditor_;
+        rack::widget::Widget* tabsBefore = host->bandTabs_;
 
         // The role is a constant for a band: fixed by the group that hosts it, read from the
         // descriptor, captured by value (only the standalone expander needs a live read). The
@@ -195,19 +199,27 @@ struct FoldBand : fold::IFoldBand {
                 placed_.push_back(kv.second);
             }
 
-        // A hosting band's live lane editor + voice tabs. They are NOT kit binds (the standalone
-        // places its editor by hand too), so they sit outside the wiring golden and are placed
-        // off the column layout, not siteFromBand -- the editor column's laid-out x, so with the
-        // groups to its left hidden it slides into the space they gave back. Stored on the host
-        // for the feed; pushed into placed_ so releasePlaced drops them on the next re-layout.
-        if (d_.placeEditor) {
-            const float edX0Px = x0Px + fold::mmToPx(
-                fold::columnSlotById(L, d_.editorGroup).xMm - d_.originMm);
-            d_.placeEditor(host, edX0Px,
-                           [host]() -> Monsoon* { return redDot::lookupMonsoon(host->module); });
-            if (host->bandEditor_) placed_.push_back(host->bandEditor_);
-            if (host->bandTabs_)   placed_.push_back(host->bandTabs_);
-        }
+        // A hosting band's live lane editor + voice tabs. The shared Macro builder constructs
+        // them while it runs (CC_PROMPT_SANDS_STEP2_FIXUP §1 folded the old placeEditor hook into
+        // it, placing the editor through site.locateEditor at the laid-out editor column). They
+        // are NOT kit binds (the standalone makes its editor by hand too), so they sit outside
+        // the wiring golden and the bound-diff above does not see them; track them here so
+        // releasePlaced drops them on the next re-layout. The builder stored them on the host for
+        // the feed.
+        //
+        // PUSH ONLY WHAT THIS place() BUILT, never the slot's current value. bandEditor_/bandTabs_
+        // are ONE shared pair on the container (SandsBandHost: "one band per container hosts an
+        // editor"), so a band placed earlier in the SAME pass leaves them set. Macro places and
+        // sets them; Distribution places next on the same host, builds no editor, and an
+        // unconditional push here would copy Macro's editor + tabs into Distribution's placed_ as
+        // well -- then the next re-layout's releasePlaced deletes each twice and the second
+        // delete frees an already-freed widget (the SIGSEGV on unticking Distribution). The
+        // before/after diff -- the same idiom the kit binds use above -- pushes an editor only
+        // when THIS place() changed the slot, so a band that builds none pushes nothing. Do NOT
+        // instead null the slots at the top of place(): Distribution would then wipe Macro's
+        // pointers and the feed would read a null editor.
+        if (host->bandEditor_ && host->bandEditor_ != edBefore)   placed_.push_back(host->bandEditor_);
+        if (host->bandTabs_   && host->bandTabs_   != tabsBefore) placed_.push_back(host->bandTabs_);
     }
 
     void draw(const rack::widget::Widget::DrawArgs& args, float x0Px) const override {
@@ -230,6 +242,13 @@ struct FoldBand : fold::IFoldBand {
                     lastHost_->knobs_[l][p] = nullptr;
             // The editor + tabs were deleted via placed_ above; drop the host's borrowed
             // pointers so the feed does not read freed widgets before the next place().
+            //
+            // THE TRAP: these slots are shared across every band on the container, so this
+            // unconditional null is only correct because FoldContainer::rebuildLayout releases
+            // EVERY band before it places ANY. If a future re-layout ever interleaved release and
+            // place per band, a band releasing after the editor-owner had re-placed would null a
+            // LIVE editor out from under the feed. Release-all-then-place-all is the invariant
+            // that makes this safe; keep it.
             lastHost_->bandEditor_ = nullptr;
             lastHost_->bandTabs_   = nullptr;
         }
