@@ -7,6 +7,7 @@
 #include "ui/SvgPanelKit.hpp"
 //#include "MonsoonStraitsSands.hpp"
 #include "StraitsSandsMacroVisual.hpp"
+#include "ui/SandsMacroVisualBuild.hpp"    // buildSandsMacroControls — the shared control body
 #include "dsp/SandsTopology.hpp"           // step 4b: Macro lock predicate via the resolver
 #include <algorithm>
 #include <cassert>
@@ -289,185 +290,17 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                 false, true);
         };
 
-        Module* mod_ = module;
-        auto themeOut = [mod_](redDot::GoldPolyPort* p) {
-            p->lightTheme = [mod_]() { Monsoon* m = mod_ ? redDot::lookupMonsoon(mod_) : nullptr;
-                                       return m && m->lightTheme; };
-        };
-
-        // ── CRITICAL lane-order note ──────────────────────────────────────────
-        // The panel ROWS, anchors and store accessors (getGlobalSpread/Atten/Tap,
-        // getMacroSend, cvId, PROB_OUT_REST) all use the ONE unified lane order
-        // (MEL,OCT,QMIX,REST,ACC top→bottom) — editor lane == engine lane (lane-index
-        // unification), so el passes through everywhere with NO conversion. (Historically
-        // the two orders differed and passing el straight through was the "top row is
-        // MELODY but the knob is labelled/modulates REST" bug.) Anchor stays <el>.
-        // Canonical lane names for tooltips (top→bottom).
-        static const char* const* EDN = dotModular::SandsLaneNames::EDITOR;
-
-        // 5 poly probability CV outs — jack on editor row el drives engine lane's prob out.
-        for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el)
-            bindOutput<redDot::GoldPolyPort>(
-                "output_prob_" + std::to_string(el),
-                StraitsMacroVisualIds::PROB_OUT_START + el,
-                std::function<void(redDot::GoldPolyPort*)>(themeOut));
-
-        // ── Left section: 5 poly lanes × (4 CV jacks + 4 attens + 1 spread) ──
-        // Anchor row = editor lane el; store/id = the same lane (identity).
-        for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
-            for (int c = 0; c < 4; ++c)
-                bindInput<PJ301MPort>(
-                    "input_cv_" + std::to_string(el) + "_" + std::to_string(c), cvId(el,c));
-            // STORE-BACKED (MVC step 1d): global attenuverters (engine-indexed store).
-            for (int c = 0; c < 4; ++c) {
-                static const char* CN[4] = {"Length","Offset","Rotation","Spread"};
-                const std::string albl = std::string(EDN[el]) + " " + CN[c] + " CV depth";
-                auto* k = redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(this,
-                    "param_atten_" + std::to_string(el) + "_" + std::to_string(c), storeResolver(),
-                    -1.f, 1.f, 0.f, albl,
-                    [el, c](Monsoon& m)          { return m.getGlobalAtten(el, c); },
-                    [el, c](Monsoon& m, float v) { m.setGlobalAtten(el, c, v); });
-                if (k) leftAttenuverters.push_back(k);
-            }
-        }
-
-        // Per-lane global SPREAD trimpots — anchor param_spr_<el>, store the same lane.
-        for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
-            auto* sp = redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(this,
-                "param_spr_" + std::to_string(el), storeResolver(),
-                -1.f, 1.f, 0.f, std::string(EDN[el]) + " spread",
-                [el](Monsoon& m)          { return m.getGlobalSpread(el); },
-                [el](Monsoon& m, float v) { m.setGlobalSpread(el, v); });
-            if (sp) pendingSpreadArcs.push_back({sp, el});   // arc reads the lane's spread
-        }
-
-        // ── CC_PROMPT_04 STEP 1: w-level knobs (param_wlevel_<el>) — Macro's
-        //    Macro-delegated DEFAULT depth per lane (globalWarpW[lane]): the value every
-        //    ceded (owner()==MACRO) voice on that lane tracks (WarpBank's delegated mix).
-        //    Same delegation pattern as the spread base above (getGlobalSpread) — Macro
-        //    authors the default, always editable (its globals exist regardless of East).
-        //    The setter bumps Monsoon's pending warp-rebuild scope; process() performs
-        //    rebuildWarpMirrorLaneDelegating (that lane across DELEGATING voices only) on
-        //    the audio thread — prompt-03's "Macro curve/w edit" dirty scope.
-        for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
-            redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(this,
-                "param_wlevel_" + std::to_string(el), storeResolver(),
-                // THE BIDIRECTIONAL WARP (as amended): a SIGNED axis [−1,+1], 0 = no
-                // warp — positive blends uniform↔the selected distribution (as always),
-                // negative blends uniform↔its DUAL (the sign picks the reading).
-                -1.f, 1.f, 0.f, std::string(EDN[el]) + " warp level (delegated default)",
-                [el](Monsoon& m)          { return m.getGlobalWarpW(el); },
-                [el](Monsoon& m, float v) {
-                    m.setGlobalWarpW(el, v);
-                    m.requestWarpRebuildLaneDelegating(el);
-                });
-        }
-
-        // ── THE SEND STRIP MOVED (CC_PROMPT_SANDS_DISTRIBUTION_EXPANDER_SPEC §"MACRO
-        //    PER-VOICE SENDS → their own subpanel" + §"The MACRO SEND-KNOB subpanel
-        //    ENCAPSULATES ALL Macro→East sends"): the 7x4 mix-in sends + the 7x2
-        //    PRE/POST taps now live on the SandsMacroSendSubpanel (they bind the SAME
-        //    editor.macroSend/macroTap stores — the move is a UI RELOCATION, zero
-        //    engine change; the distribution-param send amounts were born there).
-        //    The Macro panel is narrower for it — the spec's "Macro is already big".
-
-        // ── Direction cells (param_dir_<lane>) — per-lane direction toggle (Fwd/Rev/Pend/PingPong).
-        // Macro is the global editor → DirCell sets the MONO direction (laneDirPending_).
-        // Kit markers use EDITOR lane order (row 0..3 = MEL/OCT/REST/ACC), matching East.
-        // Locked when no Monsoon or when Mono is present (Mono is the authority).
-        static const NVGcolor editorDirCol[dotModular::SandsGrid::POLY_LANES] = {
-            nvgRGB(0xd4,0xaf,0x37), nvgRGB(0xb8,0x86,0x0b),  // MEL gold, OCT dark gold
-            nvgRGB(0x80,0x60,0xc0),  // QMIX purple
-            nvgRGB(0x50,0x50,0x50), nvgRGB(0xff,0x95,0x00),  // REST grey, ACC orange
-            nvgRGB(0x20,0x80,0x20), nvgRGB(0x80,0x40,0x20)   // VAR green, LEG brown
-        };
-        for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
-            // STORE-BACKED (MVC step 1: direction de-param). The DirCell reads/writes
-            // editor.globalDir via get/setGlobalDir; the manager reads getGlobalDir(lane).
-            // Editor row == engine lane (identity since lane-index unification), so the
-            // cell on editor row el targets engine lane el directly. (Historically
-            // the orders differed and passing el straight in made the MELODY-row cell
-            // drive REST's direction.) Anchor stays param_dir_<el>.
-            bindWidget<DirCell>(
-                "param_dir_" + std::to_string(el),
-                std::function<void(DirCell*)>([this, el](DirCell* w) {
-                    w->laneCol = editorDirCol[el];
-                    const float cellW = dotModular::SandsGrid::DIR_CELL_W_MM;   // the DirCell's OWN width, not the step pitch
-                    w->box.size = mm2px(Vec(cellW, ED_LANE_H * 0.9f));
-                    w->getStateFn = [this, el]() -> int {
-                        auto* mm = getMonsoon();
-                        return mm ? (int)std::lround(mm->getGlobalDir(el)) & 3 : 0;
-                    };
-                    w->setStateFn = [this, el](int v) {
-                        if (auto* mm = getMonsoon()) mm->setGlobalDir(el, (float)(v & 3));
-                    };
-                    w->pushUndoFn = [this, el](int oldV, int newV) {
-                        auto* mm = getMonsoon(); if (!mm) return;
-                        redDot::applyAndPushStoreEdit<Monsoon>(mm, "direction",
-                            [el](Monsoon& m, float val) { m.setGlobalDir(el, val); },
-                            (float)(oldV & 3), (float)(newV & 3));
-                    };
-                    w->lockWhen = [this]() { return !getMonsoon(); };
-                })
-            );
-        }
-
-        // Direction gate-mod jacks (input_dir_mod_<lane>) — mono, gate cycles Fwd→Rev→Pend→PingPong.
-        {
-            Module* mod_ = module;
-            auto themeIn = [mod_](redDot::GoldPolyPort* p) {
-                p->lightTheme = [mod_]() { Monsoon* m = mod_ ? redDot::lookupMonsoon(mod_) : nullptr;
-                                           return m && m->lightTheme; };
-            };
-            for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
-                bindInput<redDot::GoldPolyPort>("input_dir_mod_" + std::to_string(lane),
-                    dirModId(lane), std::function<void(redDot::GoldPolyPort*)>(themeIn));
-
-            // ── (B) VOICE-LOR PARITY: the Macro voice-row control line ─────────
-            //    The GLOBAL voice range's own hardware, next to the lane: 3 MONO L/O/R
-            //    CV jacks + 3 global attenuverters (the fold in Monsoon::process applies
-            //    them to the one row every follow-Macro voice reads) + the DIR cell
-            //    (voiceLorMacroDir) + the row's direction gate-mod. NO owner/deleg (the
-            //    Macro tier IS the global; East's voice row carries those) and NO
-            //    spread/warp. Silver — the strip's hue-neutral law.
-            static const char* vlorCN[3] = {"Length", "Offset", "Rotation"};
-            const NVGcolor vlorCol = nvgRGB(0xd8, 0xd8, 0xdc);
-            for (int item = 0; item < 3; ++item) {
-                bindInput<PJ301MPort>(
-                    "input_vlor_cv_" + std::to_string(item), vlCvId(item));
-                redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(this,
-                    "param_vlor_atten_" + std::to_string(item), storeResolver(),
-                    -1.f, 1.f, 0.f, std::string("Voice range ") + vlorCN[item] + " CV depth",
-                    [item](Monsoon& m)          { return m.getVoiceLorAttenMacro(item); },
-                    [item](Monsoon& m, float v) { m.setVoiceLorAttenMacro(item, v); });
-            }
-            bindWidget<DirCell>(
-                "param_vlor_dir",
-                std::function<void(DirCell*)>([this, vlorCol](DirCell* w) {
-                    w->laneCol = vlorCol;
-                    Vec ctr = w->box.pos.plus(w->box.size.div(2.f));
-                    const float cellW = dotModular::SandsGrid::DIR_CELL_W_MM;   // the DirCell's OWN width, not the step pitch
-                    w->box.size = mm2px(Vec(cellW, dotModular::SandsGrid::RANGE_LANE_H * 0.9f));
-                    w->box.pos  = ctr.minus(w->box.size.div(2.f));
-                    w->getStateFn = [this]() -> int {
-                        auto* mm = getMonsoon();
-                        return mm ? (int)std::lround(mm->getVoiceLorMacroDir()) & 3 : 0;
-                    };
-                    w->setStateFn = [this](int v) {
-                        if (auto* mm = getMonsoon()) mm->setVoiceLorMacroDir((float)(v & 3));
-                    };
-                    w->pushUndoFn = [this](int oldV, int newV) {
-                        auto* mm = getMonsoon(); if (!mm) return;
-                        redDot::applyAndPushStoreEdit<Monsoon>(mm, "voice-range direction (Macro)",
-                            [](Monsoon& m, float val) { m.setVoiceLorMacroDir(val); },
-                            (float)(oldV & 3), (float)(newV & 3));
-                    };
-                    w->lockWhen = [this]() { return !getMonsoon(); };
-                })
-            );
-            bindInput<redDot::GoldPolyPort>("input_vlor_dir_mod",
-                vlorDirModId(), std::function<void(redDot::GoldPolyPort*)>(themeIn));
-        }
+        // ── the eleven control families: prob-outs, CV jacks + attens, spreads,
+        // w-levels, direction cells + gate-mods, and the voice-range row. ONE builder,
+        // placed through a ControlSite so a fold band re-hosts the SAME body at a shifted
+        // origin (CC_PROMPT_SANDS_STEP2_MACRO 2b). siteFromPanel is findNamed+centerOf
+        // verbatim, so the standalone places bit-identically; the wiring golden
+        // (wiring_sands_macro.txt) pins it. Macro is always the global tier, so the role is
+        // the constant true; resolveMon is the store resolver this widget already carried.
+        redDot::buildSandsMacroControls(
+            this, redDot::siteFromPanel(this),
+            []() { return true; },
+            storeResolver());
 
         paramMgr = new SandsParameterManager(nullptr, nullptr, 7, 0, true);   // monoContext: V1 interpolates from the MONO draw
         flushSpreadArcs();   // attach spread mod-arcs on top of the trimpots

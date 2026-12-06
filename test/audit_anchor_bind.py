@@ -81,7 +81,11 @@ MODULES = {
         },
     },
     "sands_macro": {
-        "widget": ["src/StraitsSandsMacroVisual.cpp"],
+        # The eleven control families moved to the shared builder (CC_PROMPT_SANDS_STEP2_MACRO
+        # 2b), the same split SandsDistributionExpander uses below. Both files are scanned so the
+        # anchor/bind + wiring + port checks see every control; the .cpp keeps the connect-mark
+        # findNamed and the step()/draw reads.
+        "widget": ["src/StraitsSandsMacroVisual.cpp", "src/ui/SandsMacroVisualBuild.hpp"],
         "panel": "res/panels/StraitsSandsMacroVisual_48HP.svg",
         # Descriptive families after Stage 3 migration.
         # SANDS CONSOLIDATION Step 3: 7 poly lanes (was 5). Send knobs moved from below-editor

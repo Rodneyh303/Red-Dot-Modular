@@ -17,8 +17,14 @@
 //
 // W is the kit-composed ModuleWidget (SandsDistributionExpanderWidget): templated so
 // the builder reaches the widget's knob registry (knobs_) and lane-focus state
-// (editorLane_/themeLight_) and calls its kit bind* without a second type. Mod is the
-// module that carries the macro-role flag the setter/getter read live.
+// (editorLane_/themeLight_) and calls its kit bind* without a second type.
+//
+// resolveMon is the CALLER's "find the Monsoon" (CC_PROMPT_SANDS_STEP2_MACRO §2b.3). The
+// builder used to call redDot::lookupMonsoon on the module it was handed, which forced that
+// module to be one the chain walk starts from. Now the resolver is injected the way the role
+// is: the standalone passes a walk from its own module, a band passes a walk from the
+// container. The builder never names a module, so there is no module parameter: the two
+// callables carry everything that was the module's job (the role read and the resolve).
 
 #include <functional>
 #include <string>
@@ -46,9 +52,10 @@ namespace redDot {
 // its descriptor's constant. Nothing stores a copy: the container used to carry an
 // atomic<bool> macroRole, which was a cached answer to "which module am I" and defaulted to
 // true, so an East container would have silently written the global row.
-template <class W, class Mod>
-void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site,
-                                    std::function<bool()> macroRoleOf) {
+template <class W>
+void buildSandsDistributionControls(W* w, const ControlSite& site,
+                                    std::function<bool()> macroRoleOf,
+                                    std::function<Monsoon*()> resolveMon) {
     using namespace rack;
     using namespace dotModular;   // WarpF / WarpCurvePopup / warpEffKind / SandsLaneNames,
                                   // the same names the .cpp's anon namespace pulled in
@@ -62,15 +69,16 @@ void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site,
     constexpr int LANES = SandsDistributionIds::LANES;
     constexpr int NPAR  = SandsDistributionIds::PARAMS_PER_LANE;
 
-    auto resolveMon = [w]() -> Monsoon* { return redDot::lookupMonsoon(w->module); };
     static const char* const* laneNames = dotModular::SandsLaneNames::EDITOR;
 
     // ── the 56 store-backed distribution controls (7 lanes x 8 params) ────
     // SETTER LIFETIME LAW: setters may be replayed by Rack history, so they
-    // capture ONLY the module pointer (the anchor Rack validates — the same
-    // class of capture Rack's own history entries hold) + by-value indices;
-    // role and the shared slot resolve at CALL time. The widget never rides
-    // a setter (it dies with the module; a replay window would dangle).
+    // capture ONLY the role callable (which itself holds a module pointer or a
+    // constant bool — the same class of anchor Rack's own history entries hold)
+    // + by-value indices; the shared slot resolves at CALL time off the Monsoon
+    // StoreKnob already resolved. The widget never rides a setter (it dies with
+    // the module; a replay window would dangle), so the setter does not capture
+    // resolveMon — StoreKnob hands it the live Monsoon as m.
     for (int l = 0; l < LANES; ++l) {
         for (int p = 0; p < NPAR; ++p) {
             float lo = 0.f, hi = 1.f, def = 0.f;
@@ -105,8 +113,7 @@ void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site,
                         default: return role ? m.getGlobalWarpW(l)        : m.getWarpW(slot, l);
                     }
                 },
-                [macroRoleOf, mod, l, p](Monsoon& m, float v) {
-                    if (!mod) return;
+                [macroRoleOf, l, p](Monsoon& m, float v) {
                     const bool role = macroRoleOf();
                     const int slot = W::slotLiveFrom(&m);
                     switch (p) {
@@ -151,9 +158,8 @@ void buildSandsDistributionControls(W* w, Mod* mod, const ControlSite& site,
             // P1/P2: the kind window + the absent-param lock refresh in step()
             // (the spec's unused-param law: absent -> a locked, harmless control).
             if (p <= 1) {
-                k->lockWhen = [macroRoleOf, mod, l, p]() -> bool {
-                    if (!mod) return true;
-                    Monsoon* m = redDot::lookupMonsoon(mod);
+                k->lockWhen = [macroRoleOf, resolveMon, l, p]() -> bool {
+                    Monsoon* m = resolveMon();
                     if (!m) return true;
                     const bool role = macroRoleOf();
                     const WarpF& f = role ? m->getGlobalWarpF(l) : m->getWarpF(W::slotLiveFrom(m), l);

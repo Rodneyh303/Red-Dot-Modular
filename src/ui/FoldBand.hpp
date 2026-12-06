@@ -22,6 +22,7 @@
 
 #include "FoldContainer.hpp"       // fold::IFoldBand, fold::ContainerModule, the column cores
 #include "ControlSite.hpp"         // siteFromBand, ControlSite, Px
+#include "ModuleLookup.hpp"        // redDot::lookupMonsoon — the band's resolveMon
 #include "SandsBandHost.hpp"       // SandsBandHostWidget — what place() casts its host to
 
 namespace redDot {
@@ -71,12 +72,14 @@ struct FoldBandDescriptor {
     bool            macroRole;
 
     // ── THE THREE BEHAVIOUR FIELDS (§3) ──
-    // place: the shared builder, instantiated on SandsBandHostWidget + ContainerModule.
+    // place: the shared builder, instantiated on SandsBandHostWidget. It takes no module: the
+    //        role and the Monsoon resolver are injected as callables (CC_PROMPT_SANDS_STEP2_MACRO
+    //        §2b.3), so the builder never walks a chain and a band supplies its own resolver.
     // feed:  the per-frame editor update (null until a band hosts a live editor — Distribution
     //        defers its curve editor, so it is null here).
     // draw:  band art (null = none; the container paints the background and dividers).
-    void (*place)(SandsBandHostWidget* host, fold::ContainerModule* mod, const ControlSite& site,
-                  std::function<bool()> macroRoleOf);
+    void (*place)(SandsBandHostWidget* host, const ControlSite& site,
+                  std::function<bool()> macroRoleOf, std::function<Monsoon*()> resolveMon);
     void (*feed)(SandsBandHostWidget* host, fold::ContainerModule* mod);
     void (*draw)(const rack::widget::Widget::DrawArgs& args, float x0Px);
 };
@@ -157,9 +160,12 @@ struct FoldBand : fold::IFoldBand {
         for (auto& kv : host->kit_.bound) before.insert(kv.first);
 
         // The role is a constant for a band: fixed by the group that hosts it, read from the
-        // descriptor, captured by value. Only the standalone expander needs a live read.
-        d_.place(host, dynamic_cast<fold::ContainerModule*>(host->module), site,
-                 [role = d_.macroRole]() { return role; });
+        // descriptor, captured by value (only the standalone expander needs a live read). The
+        // resolver walks the chain from the host's own module -- the band's "find the Monsoon",
+        // the same answer the builder used to compute itself off the module it was handed.
+        d_.place(host, site,
+                 [role = d_.macroRole]() { return role; },
+                 [host]() -> Monsoon* { return redDot::lookupMonsoon(host->module); });
 
         for (auto& kv : host->kit_.bound)
             if (before.find(kv.first) == before.end()) {

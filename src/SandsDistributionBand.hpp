@@ -72,7 +72,7 @@ inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
     // omitting it is a compile error rather than a silent global write.
     /*macroRole*/    true,
 
-    /*place*/        &buildSandsDistributionControls<SandsBandHostWidget, fold::ContainerModule>,
+    /*place*/        &buildSandsDistributionControls<SandsBandHostWidget>,
     /*feed*/         nullptr,
     /*draw*/         nullptr,
 };

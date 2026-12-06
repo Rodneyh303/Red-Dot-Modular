@@ -458,8 +458,9 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
         // The role reads LIVE: resolveMacroRole() is a topology walk behind an epoch memo, and
         // dragging this expander between a Macro chain and an East one must follow immediately.
         redDot::buildSandsDistributionControls(
-            this, mod, redDot::siteFromPanel(this),
-            [mod]() { return mod && mod->macroRole.load(std::memory_order_relaxed); });
+            this, redDot::siteFromPanel(this),
+            [mod]() { return mod && mod->macroRole.load(std::memory_order_relaxed); },
+            [mod]() -> Monsoon* { return mod ? redDot::lookupMonsoon(mod) : nullptr; });
 
         // ── the permanent DistributionCurveWidget (spec: "the ENLARGED popup
         // editor ... gets a PERMANENT HOME on the Distribution expander") ─────
