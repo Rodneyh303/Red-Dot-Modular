@@ -818,31 +818,11 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         }
     }
 
-    // (the mix-in SEND grid labels MOVED with the strip — the send column headers
-    // now draw on the SandsMacroSendSubpanel. The CRV header stays here.)
-    void draw(const DrawArgs& args) override {
-        ModuleWidget::draw(args);
-        NVGcontext* vg = args.vg;
-
-        // (P1/G1 no-hide: the old V1 atten-masking rectangle was removed — Macro's left
-        // attenuverters are always visible, including on the V1 tab.)
-
-        bool isLight = false;
-        if (auto* mon = getMonsoon()) isLight = mon->lightTheme;
-
-        auto font = APP->window->loadFont(rack::asset::system("res/fonts/DejaVuSans-Bold.ttf"));
-        if (!font) font = APP->window->uiFont;
-        if (!font) return;
-        nvgFontFaceId(vg, font->handle);
-
-        NVGcolor head = isLight ? nvgRGB(40,44,52) : nvgRGB(210,214,222);
-
-        auto anchorMM = [&](const std::string& name, bool& ok) -> Vec {
-            if (NSVGshape* s = findNamed(name)) { ok = true; return centerOf(s); }   // px
-            ok = false; return Vec(0, 0);
-        };
-
-    }
+    // No draw() override: the Macro visual's only custom draw was the "CRV" column
+    // header, retired with the curve-editor popup trigger (9078ec88), and the send
+    // column headers moved onto the SandsMacroSendSubpanel (b6fa61ba). What remained
+    // loaded a font and set two locals that nothing drew — ModuleWidget::draw already
+    // paints the panel and children, so the override is gone.
 };
 
 // (pubSlewedLane_ DELETED with the old change-fingerprint gate — CC_PROMPT_UI_TO_RESOLVER_SPEC
