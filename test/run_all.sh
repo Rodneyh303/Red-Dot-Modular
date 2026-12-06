@@ -270,6 +270,7 @@ TESTS=(
   "test_fold_column_groups|"   # FoldColumnGroupCore show/hide WITHIN a band (ui/FoldColumnGroupCore.hpp). RESTORED in step 1b from 3e86b85c^ (it went with the band code in step 0 and had never been registered, so deleting it changed no coverage). Sections 1-10 drive the core from a transcribed Macro table + a stateless oracle; section 13 pins the Distribution descriptor table. Sections 11/12/14/15 read the deleted Macro/East/Sends geometry headers and are dropped until those bands return
   "test_sands_band_site|"   # CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 1b: the Distribution fold band's REAL coordinate transform, rack-free. test_control_site pins siteFromBand's arithmetic with a fake; this pins the Distribution band wiring it from its real parts -- the column table, the one name->group map (sandsDist::colGroupOfAnchor), the group-shift/shown reads off FoldColumnGroupCore -- so a hidden column takes the groups right of it left by exactly its span, and the band origin lands at the container-given x0. The mechanical half of feel-test #1/#2
   "test_sands_macro_ports|"   # the Sands Macro group's FROZEN union port enum. SandsMacroIds.hpp declares the union by accumulating per-band counts; this checks it against FoldPortPlanCore::planPorts computing the same slices independently. A jackless band must consume no port id. UNREGISTERED until 2026-12-05
+  "test_sands_fold_macro_surface|"   # CC_PROMPT_SANDS_STEP2_FIXUP step 3 GATE (a): SandsFold presents redDot::MacroTierSurface for its Macro host band, so the expander scan claims it and publishGlobalProduce_ runs for a fold. Its macroCvPort/macroVoiceLorCvPort index the CONTAINER inputs at kMacroHostInBase + the standalone id (macroCvId / vlCvId) -- the SAME numbering, not a second copy. Rack-free (SandsMacroIds.hpp only): pins the band->container map is the IDENTITY across the whole Macro host run (globalInput(kMacroHost,L)==L), i.e. kMacroHostInBase==0 and the fold resolves every macro jack to the same index the standalone does. Trips the moment that base is perturbed (the band reordered behind a jacked band)
   "test_sands_east_ports|"   # the Sands EAST group's frozen union port enum: same shape as test_sands_macro_ports, different numbers, plus the checks that exist only because there are TWO groups -- that their port maps are independent. UNREGISTERED until 2026-12-05
   "test_store_param_probe|"   # the automation probe's verdict. Pins the regression where the readout painted green whenever StoreParamQuantity::bypassed() was false. UNREGISTERED until 2026-12-05
 )
@@ -773,6 +774,21 @@ if [ -z "$filter" ] || [[ "editorowner" == *"$filter"* ]]; then
     printf "  \033[33m?\033[0m  band editor ownership SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_band_editor_ownership.py"; then
     note_fail "band editor ownership"
+  fi
+  echo "-----"
+fi
+
+# macro tier surface derivers: CC_PROMPT_SANDS_STEP2_FIXUP step 3 GATE (b) -- the no-impact
+# rule. cachedMacroSandsVisual is set by dynamic_cast<MacroTierSurface*> on each chain module,
+# which flips null->non-null only for a module whose TYPE derives the surface. So "no other
+# module's hasMacro may flip is "the deriver set is exactly {StraitsSandsMacroVisual, SandsFold}".
+if [ -z "$filter" ] || [[ "macroderiver" == *"$filter"* ]]; then
+  echo "macro tier surface derivers:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  macro tier surface derivers SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_macro_tier_surface_derivers.py"; then
+    note_fail "macro tier surface derivers"
   fi
   echo "-----"
 fi

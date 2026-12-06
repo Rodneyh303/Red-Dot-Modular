@@ -292,11 +292,13 @@ struct MonsoonExpanderManager {
                             //   so the engine walk broke at it while the widget side treated it as a
                             //   suite member. Pre-existing; found by lint_chain_model_lockstep.py on
                             //   its first run. Same class as the fold models were.
-                        || curr->model == modelSandsFold   // the Sands fold container (step 1b):
+                        || curr->model == modelSandsFold   // the Sands fold container:
                             //   REJOINED here and in isSuiteChainModel together (LOCKSTEP). It hosts
-                            //   the Distribution band, not the Macro tier, so it is pure hop-through
-                            //   for now and sets no cache. The SandsEastFold arm is still out until
-                            //   that model returns, when it must rejoin BOTH sets at once.
+                            //   the Macro host band AND the Distribution band, and since the step-2
+                            //   fixup it DERIVES redDot::MacroTierSurface, so the claim block below
+                            //   DOES set the cache for it — that is what makes publishGlobalProduce_
+                            //   run for a fold. The SandsEastFold arm is still out until that model
+                            //   returns, when it must rejoin BOTH sets at once.
                     ) {
                     // A HOP-THROUGH MODULE MAY STILL HOST THE MACRO TIER. The fold containers do:
                     // they have no cache slot of their own, but one of their bands is the Macro

@@ -24,11 +24,21 @@
 #include "ui/FoldContainer.hpp"
 #include "SandsMacroHostBand.hpp"
 #include "SandsDistributionBand.hpp"
+#include "dsp/MacroTierSurface.hpp"   // the surface this container presents for its Macro host band
+#include "SandsMacroIds.hpp"          // kMacroHostInBase — the band's base in the container port union
 
 // THE NAME — ONE constant (Singapore-geography naming is brand identity; the slug lives here).
 constexpr const char* kSandsFoldSlug = "SandsFold";
 
-struct SandsFold : redDot::fold::ContainerModule {
+// Derives MacroTierSurface on SandsFold, NOT on ContainerModule. The expander scan claims the
+// Macro tier by dynamic_cast<redDot::MacroTierSurface*> on the chain MODULE
+// (MonsoonExpanderManager.hpp:307), and a band is a widget the scan never sees, so the module
+// must answer the surface on the band's behalf. Without it, cachedMacroSandsVisual stayed null
+// on a fold and publishGlobalProduce_ returned on its first line -- the "lane lengths stuck at
+// 16, spread knobs do nothing" report. It is on SandsFold and not on the base because the cast
+// succeeds on TYPE, not on state: a future container that hosts no Macro band must not answer
+// the tier, and a deriving ContainerModule would make every fold claim it.
+struct SandsFold : redDot::fold::ContainerModule, redDot::MacroTierSurface {
     // The group's bands, held by value and exposed as a pointer list so their lifetime is the
     // module's. The Macro host is FIRST in the list, so the port plan hands it inBase 0 / outBase
     // 0 and Distribution starts at input 39 — the frozen union (SandsMacroIds' old 95 in / 7
@@ -76,6 +86,34 @@ struct SandsFold : redDot::fold::ContainerModule {
         config(0, unionInCount(), unionOutCount(), 0);   // no params of its own (the de-param law)
         declareAllPorts();                               // each band names its own jacks
         onReset();
+    }
+
+    // ── MacroTierSurface — the three ports the manager reads off the host ────────────────
+    // The scratchpad arrays (macroBase / spreadEffective / …) are inherited from the surface
+    // and the manager writes them back here, exactly as on the standalone; the fold has nothing
+    // of its own to recompute (see dsp/MacroTierSurface.hpp). Only the CV jacks are host-specific.
+
+    // The hosting module, for lookupMonsoon and identity compares.
+    rack::engine::Module* asModule() override { return this; }
+
+    // The Macro host band is band 0 at inBase 0 (SandsMacroIds.hpp:54), so its jacks are the
+    // container inputs [kMacroHostInBase, +kMacroHostIn) in the standalone's own order. The id
+    // functions are StraitsMacroVisualIds' — the SAME numbering the standalone uses, not a second
+    // copy — offset by the band's base in the container union. kMacroHostInBase is 0 today, so the
+    // ids coincide with the standalone's; the offset is written out so the mapping stays right if
+    // the band ever moves, and test_sands_fold_macro_surface trips the moment that base is perturbed.
+    rack::engine::Input* macroCvPort(int lane, int param) override {
+        const int id = redDot::sandsMacro::kMacroHostInBase
+                     + StraitsMacroVisualIds::macroCvId(lane, param);
+        if (id < 0 || id >= (int)inputs.size()) return nullptr;
+        return &inputs[id];
+    }
+
+    rack::engine::Input* macroVoiceLorCvPort(int item) override {
+        const int id = redDot::sandsMacro::kMacroHostInBase
+                     + StraitsMacroVisualIds::vlCvId(item);
+        if (id < 0 || id >= (int)inputs.size()) return nullptr;
+        return &inputs[id];
     }
 };
 
