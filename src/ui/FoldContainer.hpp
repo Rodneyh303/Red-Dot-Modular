@@ -484,8 +484,13 @@ struct ContainerWidget : rack::app::ModuleWidget {
         ContainerModule* m = containerModule();
         if (!m) return moves;
         newHp = clampHp(newHp, m->minContentHp());
-        const int oldHp = m->panelHp;
-        if (newHp == oldHp) return moves;
+        // oldHp is the width PHYSICALLY shown (box.size.x), NOT m->panelHp: a band toggle
+        // re-clamps panelHp up to the new floor before this runs, so panelHp can already equal
+        // newHp while the box still shows the old width. Keyed on panelHp, this guard skipped the
+        // real resize and left the box short (the 24.9 px re-enable loss / boundary overlap). The
+        // neighbour shift below needs the physical old width too, so both read it from the box.
+        const int oldHp = pxToHp(box.size.x);
+        if (!resizeChangesWidth(oldHp, newHp)) return moves;
 
         const float oldRight = box.pos.x + box.size.x;
         const float shift = neighbourShiftPx(oldHp, newHp);

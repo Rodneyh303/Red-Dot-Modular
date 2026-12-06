@@ -1007,11 +1007,14 @@ struct SandsVisualEditorV4 : rack::TransparentWidget {
   float windowEdgeW(const ProbabilityLane& L) const {
     // (FINAL MODEL) the grab geometry reads the COMMITTED length — the grab sits on
     // the window that is drawn (the solid = committed). Was the EDIT length.
-    const int lenC = std::max(1, std::min(L.dispLength, STEP_COUNT));
-    const float want = std::max(layout.stepWidthF(), mm2px(4.f));
-    if (lenC <= 1) return want;
-    const float spanPx = lenC * layout.stepWidthF();
-    return std::min(want, spanPx / 3.f);
+    // The width itself is SandsRangeGestureCore::windowEdgeZoneW (rack-free, tested):
+    // a quarter of the span per edge, floored at one cell / 4 mm, capped at span/3. The
+    // old max(stepW, 4mm) with no span term gave a one-cell END zone on a long window, so
+    // the length drag never engaged (the "stuck at 16" report) — fixed in the core.
+    const int   lenC   = std::max(1, std::min(L.dispLength, STEP_COUNT));
+    const float stepW  = layout.stepWidthF();
+    const float spanPx = lenC * stepW;
+    return redDot::SandsRangeGestureCore::windowEdgeZoneW(spanPx, stepW, mm2px(4.f));
   }
 
   DragState::Type hitTestHandle(int lane, float x, float y) const {

@@ -47,6 +47,17 @@ inline bool isAllowedHp(int hp, int minContentHp) { return clampHp(hp, minConten
 inline float hpToPx(int hp) { return hp * kGridPx; }
 inline int   pxToHp(float px) { return (int)std::lround(px / kGridPx); }
 
+// Does a resize to `targetHp` actually change the panel's width? It is a no-op ONLY when the
+// width PHYSICALLY shown (`shownHp` == pxToHp(box.size.x)) already equals the target — NEVER
+// merely when the stored panelHp equals it. A band toggle re-clamps panelHp up to the new
+// min-content floor BEFORE the resize runs (setBandEnabled), so on a WIDENING toggle panelHp can
+// already equal the target while the box still shows the old, narrower width. A guard keyed on
+// panelHp then skipped the resize and left the box short: re-enabling a band kept the 50 HP
+// width it had while the band was hidden, so the two bands' content (100 HP) overran a 50 HP box
+// (the 24.9 px "short of an HP boundary" dump and the boundary overlap). Keyed on the shown
+// width, the resize runs whenever the physical width is wrong.
+inline bool resizeChangesWidth(int shownHp, int targetHp) { return shownHp != targetHp; }
+
 // The saved width comes from the patch JSON (a double, may be absent or garbage). Always lands on an allowed width.
 inline int decodeSavedHp(bool present, double value, int defaultHp, int minContentHp) {
     if (!present || !std::isfinite(value)) return clampHp(defaultHp, minContentHp);

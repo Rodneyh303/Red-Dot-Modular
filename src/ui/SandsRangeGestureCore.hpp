@@ -62,6 +62,26 @@ struct SandsRangeGestureCore {
 
     // ── (B) the edge zones: >= max(1 cell, 8 px) EACH side of the edge boundary ───
     static float edgeZoneW(float stepW) { return std::max(stepW, 8.f); }
+
+    // The LANE WINDOW's edge-grab width (px). edgeZoneW above is the STRIP's flat zone; a lane
+    // window spans many cells, so its edge is a FRACTION of the window — a quarter of the span
+    // each side — floored at one cell / a minPx (the editor's 4 mm) so a short window stays
+    // grabbable, and (for a window longer than one cell) capped at span/3 so the middle third is
+    // always a MOVE body (bugs 9/10). At length 1 the cell IS the body and the edges live
+    // OUTSIDE it, so the cap does not apply and `want` is returned straight.
+    //
+    // Was max(stepW, minPx) with NO proportional term. On a 32-cell grid stepW (~14 px) already
+    // exceeds 4 mm, so for any window longer than ~3 cells `want` was exactly one cell and the
+    // span/3 cap never bound: the END grab zone was ONE cell (~14 px) of a 224 px window and
+    // almost every length drag read as a body MOVE, never an END resize — the lane length could
+    // not be changed off its default (the "stuck at 16" report). The quarter-span term makes the
+    // zone scale with the window (4 cells on a 16-cell window); length 2/3 are unchanged (the
+    // span/3 cap binds there as before, keeping the body non-empty).
+    static float windowEdgeZoneW(float spanPx, float stepW, float minPx) {
+        const float want = std::max(std::max(stepW, minPx), spanPx * 0.25f);
+        if (spanPx <= stepW + 1e-3f) return want;   // length 1: edges are OUTSIDE bands, uncapped
+        return std::min(want, spanPx / 3.f);
+    }
     // Z_ROTATION: the bottom band's zone — classifyBand never returns it (it
     // classifies the top band); the DRAG REDUCER's zone domain includes it.
     enum Zone { Z_NONE = 0, Z_START, Z_END, Z_WINDOW, Z_ROTATION };
