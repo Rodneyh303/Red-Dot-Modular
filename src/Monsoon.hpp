@@ -1017,7 +1017,12 @@ struct Monsoon : Module {
         // them off the module directly — i.e. for global scope the VIEW was the MODEL,
         // the one real MVC break. They now live here, so Macro is a view like East/Mono.
         // SANDS CONSOLIDATION Step 1: 7 poly lanes (REST/MEL/OCT/ACC/QMIX/VAR/LEG, engine order).
-        float globalLor[21]    = {0};   // 7 poly lanes × 3 (lane*3 + c, c: 0=len 1=off 2=rot)
+        // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §3) the length item (c=0) of every lane seeds
+        // to kDefaultPatternLen (16), NOT 0 — the ONE fresh-state default, matching the
+        // engine's per-voice rows and SandsLaneWindowCore. A 0 seed read back as a length of
+        // 1 through the new effectiveMacroLaneLor (lorRowClamp_ floors L at 1); 16 is the
+        // classic fresh pattern. off/rot stay 0. (lane*3 + c, c: 0=len 1=off 2=rot.)
+        float globalLor[21]    = {16,0,0, 16,0,0, 16,0,0, 16,0,0, 16,0,0, 16,0,0, 16,0,0};   // 7 poly lanes × 3
         float globalSpread[7]  = {0};   // 7 poly lanes
         float globalAtten[28]  = {0};   // 7 poly lanes × 4 cols (lane*4 + col, col 0..2 = LOR items, 3 = spread)
         float globalTap[14]    = {0};   // 7 poly lanes × 2 (lane*2 + (0 = LOR tap, 1 = spread tap))
