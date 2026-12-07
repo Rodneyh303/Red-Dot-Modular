@@ -53,17 +53,35 @@ to `1`, so the resolved slot is never the mono row. With no poly expander nothin
 row and the editor shows its `kDefaultPatternLen` seed of 16 forever. Macro's resolver must
 fall back to the mono row when there is no poly voice, the way East's does.
 
-### DECISION NEEDED (Rodney)
+### DECIDED — Rodney, 2026-12-07
 
-What should the Macro editor show in a patch with no poly voice?
+> "On the inert gate they should use the same function with a parameter if necessary. Both
+> should default to poly=1 i.e. 1 voice only if no straits is attached. No case for separate
+> behaviour on this point. Only difference being macro global lor."
+>
+> "Both should have same lor defaults in a fresh state."
 
-- **(a) Mirror East's two-path feed** — mono arrays when there is no poly voice, per-voice
-  arrays otherwise. Keeps Macro usable standalone, which is how it ships. Recommended.
-- **(b) Declare an inert state** the way East does, and tell the user to attach a poly
-  expander.
+So:
 
-(a) is almost certainly right, but it should be written down before it is built, because it
-decides what the test asserts.
+1. **One inert function, shared.** Not East's copy plus a new Macro one. It keys on the
+   voice count, not on the expander pointer:
+   `inert when viewVoice >= effectiveVoiceCount`, with
+   `effectiveVoiceCount = 1 + numPolyVoices` — one voice (V1/mono) when no Straits is
+   attached, 1 + N when it is. Today `numPolyVoices` defaults to 0
+   (`SequencerEngine.hpp:228`, "0 = mono only") and is set only by
+   `MonsoonStraitsExpander.cpp:321` and `StraitsBase.cpp:715`, so the count arithmetic is
+   the thing that changes, not East's observable behaviour.
+2. **Macro gets the same gate.** Macro's bars are per-voice (`barVoice = slot(viewVoice+1)`),
+   so a V2+ tab with no Straits currently draws bars for a voice that does not exist. Same
+   hole as East's, one row down, and it renders as plausible data rather than an empty grid.
+3. **Only the global LOR differs between the two tiers.** Everything else in the feed is
+   shared.
+4. **One fresh-state LOR default.** There are three today:
+   `SandsLaneWindowCore::length = kPatternLengthCap` (32), the engine's per-voice rows at
+   `kDefaultPatternLen` (16, `SequencerEngine.cpp:212`), and `globalLor[21] = {0}`. They
+   become one value. Matching East means `kDefaultPatternLen`; `SequencerEngine.cpp:189`
+   records a deferred round to move that to the cap, which is a separate call and not this
+   task's to make.
 
 ### The test that was missing
 
@@ -74,7 +92,35 @@ value the Macro feed reads back.** It fails today and passes after.
 
 ## Part 2 — the store model
 
-### DECISION NEEDED (Rodney)
+### DECIDED — Rodney, 2026-12-07: option C
+
+> "Option c sounds like it better aligns the modules than a or b"
+
+Give Macro's lane LOR the shape Macro's own voice-range row already has. The range strip does
+not go through any publish bridge — it reads
+
+```cpp
+void effectiveMacroRowLor(int& L, int& O, int& R, LaneDir& d) const {
+    L = macroVoiceLor_[LOR_LEN] + voiceLorCvMacro_[LOR_LEN];
+    ...
+    lorRowClamp_(L, O, R);
+}
+```
+
+an engine-side base, a CV delta, one accessor, no gates, write and read on the same cell.
+Macro's lane LOR never got the equivalent. It gets one: a `macroLaneLor_[7][3]` base in the
+engine, its CV delta, and `effectiveMacroLaneLor(lane, …)`. The commit writes the base, the
+feed reads the accessor, and the populate loop stays where it is, fanning the authored value
+out to the per-voice rows **for playback** rather than for display.
+
+This keeps the inheritance property that option B loses (a voice appearing later is fanned to
+from the authority) and removes all three gates from the display path. It is not a new
+design — it is the pattern already working one row above, inside the same module.
+
+The sharper statement of the bug: Macro's range row and Macro's lane windows are built two
+different ways, and only one of them works.
+
+The options as they stood:
 
 "Global" currently means *a second array that everyone reads through a publish bridge*:
 `setGlobalLor` writes `editor.globalLor[21]`, the display reads `lorStore_`, and the only
