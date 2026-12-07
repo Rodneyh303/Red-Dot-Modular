@@ -377,8 +377,18 @@ void SequencerEngine::pushVoiceLorEditor(
 void SequencerEngine::macroLaneDisplayLor(int lane, int& L, int& O, int& R, LaneDir& d) const {
     effectiveMacroLaneLor(lane, L, O, R, d);
 }
+// The wireframe read: the authored base plus the PENDING CV, against
+// effectiveMacroLaneLor's base plus the COMMITTED one. The gap between the two is what
+// the editor draws as the modulation arc, so this must not delegate to the effective
+// read — doing so makes the two identical, the gap always zero, and the arcs invisible.
+// Mirrors effectiveMacroRowPreview, which is the row's version of exactly this.
 void SequencerEngine::macroLaneDisplayPreview(int lane, int& L, int& O, int& R, LaneDir& d) const {
-    effectiveMacroLaneLor(lane, L, O, R, d);
+    const int el = (lane >= 0 && lane < PL_LANES) ? lane : PL_REST;
+    L = macroLaneLor_[el][LOR_LEN] + laneLorCvPendMacro_[el][LOR_LEN];
+    O = macroLaneLor_[el][LOR_OFF] + laneLorCvPendMacro_[el][LOR_OFF];
+    R = macroLaneLor_[el][LOR_ROT] + laneLorCvPendMacro_[el][LOR_ROT];
+    lorRowClamp_(L, O, R);
+    d = macroLaneLorDir_[el];
 }
 
 // ── Stage 4: the output-mask authoring push (see the hpp decl) ─────────────────
@@ -712,6 +722,14 @@ void SequencerEngine::refreshVoiceLorLatches() {
     // dragged items. On release the suspend clears and the next boundary resumes.
     for (int item = 0; item < LOR_ITEMS; ++item)
         if (!lorCvSuspendMacro_[item]) voiceLorCvMacro_[item] = voiceLorCvPendMacro_[item];
+    // The Macro tier's per-lane CV commits on the same boundary and under the same
+    // suspend as its row. It latches HERE rather than in refreshLaneLatchesForVoice
+    // because that one runs per voice: with no Straits attached there are no poly
+    // voices, so a lane sample parked there would never commit and the Macro lane
+    // window would freeze at zero CV.
+    for (int el = 0; el < dotModular::NUM_STRANDS; ++el)
+        for (int item = 0; item < LOR_ITEMS; ++item)
+            if (!lorCvSuspendMacro_[item]) laneLorCvMacro_[el][item] = laneLorCvPendMacro_[el][item];
     for (int v = 0; v < kVoiceSlots; ++v)
         for (int item = 0; item < LOR_ITEMS; ++item)
             if (!(v == lorCvSuspendVoice_ && lorCvSuspendVoiceItems_[item]))
