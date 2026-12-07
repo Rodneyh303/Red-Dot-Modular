@@ -146,6 +146,7 @@ TESTS=(
   "test_lock_behaviour|$PE"
   "test_dice_undo|$PE"   # G1 of lock+undo sweep (#377): dice-undo RESTORE contract - undo/redo round-trip reproduces exact pre/post-roll pattern, ORDER-MATTERS (seed zeros drawCtr so ctr set after), rhythm/melody/qmix stream independence. restore*Dice replicated rack-free; SPSC diceUndoRing plumbing left to feel-test
   "test_macro_own_output|$PE $SE $GS"   # CC_PROMPT_macro_output_east_leak: the backwards-delegation contract — East's spread on an East-delegated lane must not reach Macro's prob OUT (who-responds at the source; the bars were already one-way-fixed)
+  "test_macro_lane_authority|$SE $GS $PE $CE"   # CC_PROMPT_MACRO_LANE_LOR_AUTHORITY: option C, the gate the four earlier fixes missed -- crosses the write/read boundary. numPolyVoices==0 (no poly expander), author a lane length of 32 through the GLOBAL store + pushMacroLaneLorEditor, assert the display seam macroLaneDisplayLor reads it back (not the 16 seed the per-voice row kept). FAILS on the pre-flip seam (per-voice read), PASSES once the seam reads effectiveMacroLaneLor
   "test_mode_b_gate|$SE $GS $PE"
   "test_mode_b_gap|$SE $GS $PE"
   "test_gate_mode_agnostic|$SE $GS $PE"
