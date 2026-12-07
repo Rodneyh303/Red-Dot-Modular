@@ -702,6 +702,16 @@ if [ -z "$filter" ] || [[ "edwidth" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+if [ -z "$filter" ] || [[ "polylanecoverage" == *"$filter"* ]]; then
+  echo "poly lane coverage:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  poly lane coverage SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_poly_lane_coverage.py"; then
+    note_fail "poly lane coverage"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "lanestrandtable" == *"$filter"* ]]; then
   echo "no lane->strand table:"
   if [ -z "$PYBIN" ]; then

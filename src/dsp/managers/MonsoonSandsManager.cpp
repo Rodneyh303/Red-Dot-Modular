@@ -450,10 +450,17 @@ void MonsoonSandsManager::processDNA(const MonsoonExpanderManager& expanderManag
                 // VAR/LEG (editor 5/6) now flow through the SAME core loop above (POLY_LANES=7),
                 // via cvId(5/6,item) + getMacroAtten(kMono, 5/6*4+item) + getLorBase(kMono, 5/6,·).
                 // The separate varleg V1 LOR block is RETIRED (sands consolidation Step 3): one
-                // CV/atten system, no varlegCvId/varlegAtten. VAR/LEG are never Macro-owned
-                // (monoOwnedByMacro returns false for lanes 5/6), so the core loop's Macro branch
-                // is skipped and the base+CV path runs — matching the old block's behaviour exactly
-                // (sendBlend is 0 for VAR/LEG, so the core loop's clamp(base+sendBlend) == clamp(base)).
+                // CV/atten system, no varlegCvId/varlegAtten.
+                // (CORRECTED 2026-12-08.) This went on to say "VAR/LEG are never Macro-owned
+                // (monoOwnedByMacro returns false for lanes 5/6), so the core loop's Macro
+                // branch is skipped". True of the PRE-consolidation owner store, which indexed
+                // v*5+lane and so read lanes 5/6 off the end of the row. The store is
+                // eastOwns[v*7 + lane] now and getOwnerEast/ownerIsEast are lane-generic with
+                // no bound, so monoOwnedByMacro answers for VAR/LEG exactly as it does for the
+                // other five and this loop delegates them like everything else. The note
+                // survived the widening and read as a deliberate rule, which is part of why the
+                // matching gap on the POLY path (splitWriteLane's five-lane unroll) went
+                // unexamined for so long.
             }
 
             // ── SPREAD: lock-gated (frozen pattern must not be re-spread). LOR above already ran.

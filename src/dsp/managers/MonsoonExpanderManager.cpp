@@ -612,7 +612,21 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
                 // Stage 2a: removed full-field applyPoly loop — engine refreshes at step advance
             }
 
-            // ── VAR/LEG spread (lanes 5/6): per-voice spread, WITH Macro blend ──────────────
+            // ── VAR/LEG (lanes 5/6): per-voice LOR + spread, WITH Macro blend ──────────────
+            // LOR WAS MISSING HERE. splitWriteLane was called for exactly five lanes --
+            // REST(382), MELODY(525), OCTAVE(548), ACCENT(573), QMIX(601) -- a hand unroll
+            // with no VARIATION or LEGATO, so in EAST_PLUS_MACRO a poly voice's VAR/LEG
+            // windows never took the ownership-resolved write. Their spread followed the
+            // owner (the loop below) while their LOR did not, so a delegated voice showed
+            // East's own window on those two lanes and Macro's on the other five -- visible
+            // as East and Macro disagreeing on VAR/LEG alone for V2+ while V1 agreed (the
+            // mono path at MonsoonSandsManager.cpp:381 already runs POLY_LANES).
+            // This is the same unroll that cost QMIX ("previously MISSING, so editing QMIX
+            // LOR on poly voices had no effect", :596) and VAR/LEG spread before it ("the
+            // two lanes that keep being forgotten", 2026-12-01). Rodney, 2026-12-08: "all
+            // the places where variation and legato are still an exception should not be
+            // exceptions ... INCLUDING delegation."
+            // lint_poly_lane_coverage.py now fails if any PL_* lane loses its write.
             // These lanes carry full per-voice Philox draws (slewedPolyVariation/Legato), so spread
             // is meaningful: applyPoly interpolates each voice's draw toward the mono (V1) anchor.
             // VAR/LEG now go through combineSpread — the SAME owner + Macro blend logic the 5 core
@@ -623,9 +637,15 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
             // SPR CV jack = cvId(lane,3); depth = getMacroAtten(slot, lane*4+3) — the UNIFIED store
             // VAR/LEG share with the 5 core lanes (sands consolidation Step 3).
             {
-                static constexpr int VARLEG_SPREAD_LANES[2] = { PL::PL_VARIATION, PL::PL_LEGATO };
+                static constexpr std::array<int, 2> VARLEG_LANES = { PL::PL_VARIATION, PL::PL_LEGATO };
                 for (int vl = 0; vl < 2; ++vl) {
-                    const int lane = VARLEG_SPREAD_LANES[vl];
+                    const int lane = VARLEG_LANES[vl];
+                    // LOR first, exactly as the QMIX block does it: LEN lands before ROT so
+                    // ROT's clamp hi is this lane's own length - 1 (the lanes' rule).
+                    const int vlLen = combineLOR(lane, 0, lane, 0, 1.f, (float)dotModular::kLaneLengthMax);
+                    const int vlOff = combineLOR(lane, 1, lane, 1, 0.f, (float)dotModular::kLaneOffsetMax);
+                    const int vlRot = combineLOR(lane, 2, lane, 2, 0.f, (float)std::max(0, vlLen - 1));
+                    splitWriteLane(lane, lane, vlLen, vlOff, vlRot);
                     float interp = math::clamp(mmOwn ? mmOwn->getSpread(slot, lane) : 0.f, -1.f, 1.f);
                     if (eastVisual && eastVisual->inputs[cvId(lane,3)].isConnected()) {
                         float att = mmOwn ? mmOwn->getMacroAtten(slot, lane*4 + 3) : 0.f;   // PER-VOICE SPR depth
