@@ -2054,6 +2054,32 @@ void Monsoon::process(const ProcessArgs& args) {
                 editor.voiceLorMacro, editor.voiceLorMacroDir,
                 editor.voiceLorEast, editor.voiceLorEastDir, resolvedVoiceLaneOwn_);
 
+        // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY option C) the Macro tier's per-lane LOR
+        // DISPLAY authority — the lane twin of the voice-range push above. UNGATED and
+        // with no topology test: the two gates the old display path carried (the MACRO_SOLE
+        // fan-out in the populate loop, bounded by effPolyVoices == 0 with no Straits) are
+        // exactly what swallowed the authored value, so the Macro editor showed its 16 seed
+        // forever. The authored base comes straight from editor.globalLor; the committed CV
+        // delta is the macro CV publishGlobal ALREADY resolved this block (dispatch(Control)
+        // ran above) — read off the surface's scratchpad as round(base+delta) − round(base),
+        // not recomputed. The populate loop still fans the base into the per-voice rows for
+        // PLAYBACK; this feeds the DISPLAY only. No lock gate: the display tracks the live
+        // authored window (sight leads sound), and playback keeps its own LOR latch in the
+        // populate loop.
+        {
+            auto* mVisLane = expanderManager.cachedMacroSandsVisual;
+            int laneCvDelta[dotModular::SandsGrid::POLY_LANES * 3] = {0};
+            if (mVisLane) {
+                for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+                    for (int item = 0; item < 3; ++item)
+                        laneCvDelta[lane * 3 + item] =
+                            (int)std::lround(mVisLane->macroBase[lane][item] + mVisLane->macroCVDelta[lane][item])
+                          - (int)std::lround(mVisLane->macroBase[lane][item]);
+            }
+            engine.pushMacroLaneLorEditor(editor.globalLor, editor.globalDir,
+                                          mVisLane ? laneCvDelta : nullptr);
+        }
+
         // UNIFIED ADDRESSING Stage 4: the OUTPUT-MASK rows (the one output layer) ->
         // the engine's mask store, the same one-block cadence. Runs AFTER the LOR push
         // so the anchor law re-pins against the CURRENT base rotation (the mask's

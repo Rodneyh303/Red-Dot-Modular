@@ -889,6 +889,22 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     std::array<LaneDir, kVoiceSlots> voiceLorDir_ = {};   // per-voice direction
     int     macroVoiceLor_[LOR_ITEMS]               = {};   // the Macro (global) voice range
     LaneDir macroVoiceLorDir_                       = LaneDir::Forward;
+    // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY option C) the Macro tier's LANE-level LOR gets
+    // its OWN engine authority, the lane twin of the voice-range row above
+    // (macroVoiceLor_ + effectiveMacroRowLor). Before this the Macro editor read a
+    // per-voice row (effectiveLaneLor(slot(macroLaneRepVoice()+1), ...)) that NOTHING
+    // writes with no poly expander — macroLaneRepVoice() never resolves the mono slot and
+    // the populate loop that fans Macro's value into the per-voice rows is bounded by
+    // effPolyVoices, which is 0 then — so the window showed its kDefaultPatternLen seed
+    // forever. These rows are the authored store (macroLaneLor_, pushed ungated from
+    // editor.globalLor) plus the committed CV delta (laneLorCvMacro_, the resolved macro
+    // CV publishGlobal already computes). Indexed [editor/PL lane 0..6][item]. The
+    // populate loop STILL fans the authored value into the per-voice rows for PLAYBACK;
+    // this pair is the DISPLAY authority only.
+    // std::array (the P-E array-guard's "prefer std::array", matching the laneLorCv_ family);
+    // dimensioned NUM_STRANDS (== PL_LANES == 7, static-asserted in ui/SandsGrid.hpp).
+    std::array<std::array<int, LOR_ITEMS>, dotModular::NUM_STRANDS> macroLaneLor_ = {};   // the Macro (global) per-lane LOR base
+    std::array<LaneDir, dotModular::NUM_STRANDS> macroLaneLorDir_ = {};   // per-lane direction (seeded Forward in reset())
     std::array<bool, kVoiceSlots> voiceLorLocalEast_ = {};   // false = follow Macro (default)
     // CC_PROMPT_UAS_CYCLE_PHRASE_MODE — per-row cycle mode. false = Custom (own authored L/O/R, the
     // pre-mode behaviour); true = Phrase (the voice window is LOCKED to the transport: O=0, R=the
@@ -1166,6 +1182,12 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // one storage, no mono twin).
     std::array<std::array<std::array<int, LOR_ITEMS>, dotModular::NUM_STRANDS>, kVoiceSlots> laneLorCvPend_ = {};
     std::array<std::array<std::array<int, LOR_ITEMS>, dotModular::NUM_STRANDS>, kVoiceSlots> laneLorCv_ = {};
+    // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY) the Macro tier's per-lane CV delta — the twin of
+    // voiceLorCvMacro_ one axis over (lanes, not the voice row). The manager resolves the
+    // macro CV once (publishGlobal → macroBase/macroCVDelta); the per-block push below
+    // lands it here as an integer {L,O,R} delta so effectiveMacroLaneLor shows live CV
+    // without re-resolving it. Zero with no jack patched — the authored base stands.
+    std::array<std::array<int, LOR_ITEMS>, dotModular::NUM_STRANDS> laneLorCvMacro_ = {};   // NUM_STRANDS == PL_LANES == 7
     // The row invariants (the authoring clamps, re-applied to the composed row):
     // L >= 1; O in [0, kMaskRing); R in [0, L-1] (the lanes' convention).
     static inline void lorRowClamp_(int& L, int& O, int& R) {
@@ -1311,6 +1333,51 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     void effectiveMacroRowLorLive(int& L, int& O, int& R, LaneDir& d) const {
         L = macroVoiceLor_[LOR_LEN]; O = macroVoiceLor_[LOR_OFF];
         R = macroVoiceLor_[LOR_ROT]; d = macroVoiceLorDir_;
+    }
+    // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY option C) the Macro tier's effective per-lane LOR
+    // — the lane twin of effectiveMacroRowLor: the authored base + the committed CV delta,
+    // then the row invariants. lane = editor/PL lane 0..6.
+    //
+    // NO phrase-window branch (the one place this deliberately differs from
+    // effectiveMacroRowLor, which §4 asked be ruled on). effectiveMacroRowLor rewrites its
+    // window from the transport because it IS the frame — the voice read window locked to
+    // the transport. A LANE is CONTENT within that frame: Phrase mode slides the frame
+    // (laneFrameSlide adds the global offset to O in the per-voice lane accessors), it does
+    // not replace the lane's authored L/O/R. Running phraseWindow_ here would overwrite L
+    // with the transport length and re-break exactly the bug this fixes — a lane dragged to
+    // 32 would redraw at the pattern length. So, like effectiveLaneLor/effectiveMonoLaneLor
+    // (neither of which calls phraseWindow_), this composes base+CV and clamps, and leaves
+    // the frame to the range row. It also omits laneFrameSlide: the Macro tier has no voice
+    // frame of its own (it IS the global frame, shown by the range strip), so the display
+    // is the pure authored lane window — the global-offset shift the old
+    // effectiveLaneLor(repSlot,...) borrowed from the per-voice accessor was a side effect,
+    // not the lane's own placement.
+    void effectiveMacroLaneLor(int lane, int& L, int& O, int& R, LaneDir& d) const {
+        const int el = (lane >= 0 && lane < PL_LANES) ? lane : PL_REST;
+        L = macroLaneLor_[el][LOR_LEN] + laneLorCvMacro_[el][LOR_LEN];
+        O = macroLaneLor_[el][LOR_OFF] + laneLorCvMacro_[el][LOR_OFF];
+        R = macroLaneLor_[el][LOR_ROT] + laneLorCvMacro_[el][LOR_ROT];
+        lorRowClamp_(L, O, R);
+        d = macroLaneLorDir_[el];
+    }
+    // The per-block push of the Macro lane rows (ungated — the display tracks the live
+    // authored base; PLAYBACK still latches at the boundary in the populate loop). base
+    // comes from editor.globalLor (lane*3 + item); dir from editor.globalDir (LaneDir
+    // order). cvDelta is the resolved macro-lane CV as an integer {L,O,R} per lane
+    // (publishGlobal's output), or nullptr when no Macro surface is present (base stands).
+    // Clamp domains mirror pushVoiceLorEditor: LEN 1..cap, OFF 0..ring-1, ROT 0..L-1.
+    void pushMacroLaneLorEditor(const float* globalLor, const float* globalDir, const int* cvDelta) {
+        auto lorInt = [](float x, float lo, float hi) -> int {
+            return (int)std::lround(std::clamp(x, lo, hi));
+        };
+        for (int lane = 0; lane < PL_LANES; ++lane) {
+            macroLaneLor_[lane][LOR_LEN] = lorInt(globalLor[lane * 3 + LOR_LEN], 1.f, (float)dotModular::kPatternLengthCap);
+            macroLaneLor_[lane][LOR_OFF] = lorInt(globalLor[lane * 3 + LOR_OFF], 0.f, (float)(dotModular::kMaskRing - 1));
+            macroLaneLor_[lane][LOR_ROT] = lorInt(globalLor[lane * 3 + LOR_ROT], 0.f, (float)std::max(0, macroLaneLor_[lane][LOR_LEN] - 1));
+            macroLaneLorDir_[lane]       = (LaneDir)lorInt(globalDir[lane], 0.f, 3.f);
+            for (int item = 0; item < LOR_ITEMS; ++item)
+                laneLorCvMacro_[lane][item] = cvDelta ? cvDelta[lane * 3 + item] : 0;
+        }
     }
     // Identity VALUES (cap/0/0/Forward) mean PASS-THROUGH — deliberately NOT the
     // mapped (L=cap) form, whose mod-cap bounding would move non-divisive lane
@@ -1736,6 +1803,13 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             if (!eastOwnsElement(v, dotModular::Element::voiceLane())) return v;
         return 1;
     }
+    // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §4) the DISPLAY SEAM the Macro feeds read — the
+    // one place the "which store does the Macro lane window come from" question is
+    // answered, so the standalone panel and the fold band cannot answer it differently.
+    // lane = editor/PL lane 0..6. Defined in the .cpp (the step-1 body mints a VoiceSlot
+    // through VoiceResolver, which cannot be included here — it includes THIS header).
+    void macroLaneDisplayLor(int lane, int& L, int& O, int& R, LaneDir& d) const;
+    void macroLaneDisplayPreview(int lane, int& L, int& O, int& R, LaneDir& d) const;
     // (C0 FAMILY 2) the mono strand step — the accessor feeds getStrandIdx (the ONE
     // read point for the mono strand windows; the transform itself unchanged).
     int monoLaneStep(int strand, int tick) const {

@@ -236,6 +236,17 @@ void SequencerEngine::reset() {
     }
     macroVoiceLor_[LOR_LEN] = kPatternLengthCap; macroVoiceLor_[LOR_OFF] = 0; macroVoiceLor_[LOR_ROT] = 0;
     macroVoiceLorDir_ = LaneDir::Forward;
+    // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY) the Macro per-lane rows seed to the lane-window
+    // default — kDefaultPatternLen, the SAME value the per-voice lane rows seed to above
+    // (§3: one fresh-state default). The ungated per-block push overwrites this from
+    // editor.globalLor; the seed is what a bare engine (or a test before any push) reads.
+    for (int lane = 0; lane < PL_LANES; ++lane) {
+        macroLaneLor_[lane][LOR_LEN] = kDefaultPatternLen;
+        macroLaneLor_[lane][LOR_OFF] = 0;
+        macroLaneLor_[lane][LOR_ROT] = 0;
+        macroLaneLorDir_[lane]       = LaneDir::Forward;
+        laneLorCvMacro_[lane][LOR_LEN] = 0; laneLorCvMacro_[lane][LOR_OFF] = 0; laneLorCvMacro_[lane][LOR_ROT] = 0;
+    }
     macroFrameRead_ = 0; macroFrameSign_ = 0;   // Stage 3: the Macro frame's caches too
     // Stage 4: the output mask seeds to CYCLE everywhere (the all-on degenerate mask,
     // today's behaviour) — no gating at defaults, the goldens' output path untouched.
@@ -350,6 +361,20 @@ void SequencerEngine::pushVoiceLorEditor(
         voiceLorDir_[v]            = (LaneDir)lorInt(eastDir[v], 0.f, 3.f);
         voiceLorLocalEast_[v]      = (localEast[v] != 0.f);
     }
+}
+
+// ── (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §4) the Macro lane DISPLAY SEAM ───────────
+// STEP 1 (this commit): the seam delegates to TODAY's read — the per-voice row through
+// the macro-row LOR representative — so the feeds change their call site with NO change
+// in what they show. The authority (macroLaneLor_ + effectiveMacroLaneLor) is already in
+// place but unread; the flip to it is a later commit, watched by test_macro_lane_authority.
+void SequencerEngine::macroLaneDisplayLor(int lane, int& L, int& O, int& R, LaneDir& d) const {
+    const auto repSlot = VoiceResolver::slot(macroLaneRepVoice() + 1);
+    effectiveLaneLor(repSlot, strandLaneId(lane), L, O, R, d);
+}
+void SequencerEngine::macroLaneDisplayPreview(int lane, int& L, int& O, int& R, LaneDir& d) const {
+    const auto repSlot = VoiceResolver::slot(macroLaneRepVoice() + 1);
+    effectiveLanePreview(repSlot, strandLaneId(lane), L, O, R, d);
 }
 
 // ── Stage 4: the output-mask authoring push (see the hpp decl) ─────────────────
