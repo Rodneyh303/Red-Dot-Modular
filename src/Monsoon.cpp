@@ -1693,7 +1693,10 @@ void Monsoon::process(const ProcessArgs& args) {
             modViz.melodyMix  = paramManager->getMelodyMixNorm();
             modViz.qmixMix    = paramManager->getQmixMixNorm();    // Task 4 (QMIX)
             modViz.activeCv3  = paramManager->anyCv3Modulated();
-            for (int i = 0; i < 5; ++i) modViz.cv3Lane[i] = paramManager->cv3LaneModulated(i);   // CV3 = 5 Big-5 targets (not POLY_LANES)
+            // CV3 has SIX axes, not five, and not lanes: R slew, M slew, R mix, M mix,
+            // Q slew, Q mix. cv3Offsets is [6] and cv3LaneModulated bounds at 5, so this
+            // loop stopping at 5 left Q mix with an offset no arc could show.
+            for (int i = 0; i < 6; ++i) modViz.cv3Lane[i] = paramManager->cv3LaneModulated(i);
             for (int i = 0; i < 12; ++i) modViz.semitone[i] = paramManager->getSemitoneNorm(i);
             modViz.octaveLo   = paramManager->getOctaveLoNorm();
             modViz.octaveHi   = paramManager->getOctaveHiNorm();

@@ -265,11 +265,26 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // deliberately false on Macro). Macro edits under lock still show the ghost echo.
         visualEditor->lockActiveFn = [this]() -> bool { auto* m = getMonsoon(); return m && m->engine.locked; };
         // LOR drag undo: Macro edits GLOBAL LOR (setGlobalLor, indexed by ENGINE lane). Only
-        // lanes 0..3 map to a global engine lane (VAR/LEG have no global LOR). Push a Rack
-        // history action; refresh the editor cache too (store->editor seed is event-driven).
+        // Every lane maps to a global engine lane. Push a Rack history action; refresh the
+        // editor cache too (store->editor seed is event-driven).
+        //
+        // This guard read `lane > 4` with "only MEL/OCT/REST/ACC/QMIX have global LOR (5
+        // poly lanes)" until 2026-12-07. That claim was false and the panel says so:
+        // StraitsSandsMacroVisual_48HP.svg carries input_cv_0..6 (28 jacks), param_atten
+        // (28), param_spr (7), param_dir (7), input_dir_mod (7) and output_prob (7), plus
+        // the voice lane's own set. Macro and East have the SAME lane complement; the only
+        // differences between the two tiers are global vs per-voice control and modulation,
+        // and sends running Macro -> East. Everything else on this path already used the
+        // full complement -- globalLor is 21 floats, gLaneOk admits 0..6,
+        // pushMacroLaneLorEditor pushes PL_LANES, and all three lane loops in
+        // MonsoonSandsManager run POLY_LANES -- so this early return was the one place
+        // VARIATION and LEGATO were refused, and it left their windows at a seed no UI
+        // could move while the strand write pushed that seed over East's authored value.
+        // A leftover of the 5->7 consolidation, the same era and the same class as the
+        // STRND table that had five of its seven entries in the pre-renumber order.
         visualEditor->onLorCommit = [this](int lane, const int before[3], const int after[3]) {
             auto* m = getMonsoon(); if (!m) return;
-            if (lane < 0 || lane > 4) return;   // only MEL/OCT/REST/ACC/QMIX have global LOR (5 poly lanes)
+            if (lane < 0 || lane >= dotModular::SandsGrid::POLY_LANES) return;
             const int bef0=before[0],bef1=before[1],bef2=before[2];
             const int aft0=after[0], aft1=after[1], aft2=after[2];
             auto* ed = visualEditor;
