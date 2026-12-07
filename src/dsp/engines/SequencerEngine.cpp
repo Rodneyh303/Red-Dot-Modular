@@ -364,17 +364,21 @@ void SequencerEngine::pushVoiceLorEditor(
 }
 
 // ── (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §4) the Macro lane DISPLAY SEAM ───────────
-// STEP 1 (this commit): the seam delegates to TODAY's read — the per-voice row through
-// the macro-row LOR representative — so the feeds change their call site with NO change
-// in what they show. The authority (macroLaneLor_ + effectiveMacroLaneLor) is already in
-// place but unread; the flip to it is a later commit, watched by test_macro_lane_authority.
+// FLIPPED (step 3): the seam reads the Macro tier's OWN per-lane authority
+// (effectiveMacroLaneLor = macroLaneLor_ base + laneLorCvMacro_ committed CV), the store
+// the Macro commit actually writes, instead of the per-voice row the populate loop only
+// fills when effPolyVoices > 0. This is the fix — the window a Macro lane is dragged to is
+// the window the editor shows, with or without a Straits attached. test_macro_lane_authority
+// asserts it (same test as step 2, unedited: 16 before, 32 after).
+//
+// The PREVIEW seam reads the SAME accessor: the Macro lane CV is resolved live each block
+// (publishGlobal), not latched behind a phrase edge, so committed == pending and the
+// wireframe (previewDiverged) stays hidden — one window on the grid, as before.
 void SequencerEngine::macroLaneDisplayLor(int lane, int& L, int& O, int& R, LaneDir& d) const {
-    const auto repSlot = VoiceResolver::slot(macroLaneRepVoice() + 1);
-    effectiveLaneLor(repSlot, strandLaneId(lane), L, O, R, d);
+    effectiveMacroLaneLor(lane, L, O, R, d);
 }
 void SequencerEngine::macroLaneDisplayPreview(int lane, int& L, int& O, int& R, LaneDir& d) const {
-    const auto repSlot = VoiceResolver::slot(macroLaneRepVoice() + 1);
-    effectiveLanePreview(repSlot, strandLaneId(lane), L, O, R, d);
+    effectiveMacroLaneLor(lane, L, O, R, d);
 }
 
 // ── Stage 4: the output-mask authoring push (see the hpp decl) ─────────────────
