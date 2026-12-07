@@ -1188,6 +1188,11 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // lands it here as an integer {L,O,R} delta so effectiveMacroLaneLor shows live CV
     // without re-resolving it. Zero with no jack patched — the authored base stands.
     std::array<std::array<int, LOR_ITEMS>, dotModular::NUM_STRANDS> laneLorCvMacro_ = {};   // NUM_STRANDS == PL_LANES == 7
+    // The pending twin, exactly as voiceLorCvPendMacro_ is the row's. The per-block push
+    // fills this; refreshVoiceLorLatches commits it into laneLorCvMacro_ under the Macro
+    // tier's own suspend rule. effectiveMacroLaneLor reads the committed sample, the
+    // preview reads this one, and the gap between them IS the modulation wireframe.
+    std::array<std::array<int, LOR_ITEMS>, dotModular::NUM_STRANDS> laneLorCvPendMacro_ = {};
     // The row invariants (the authoring clamps, re-applied to the composed row):
     // L >= 1; O in [0, kMaskRing); R in [0, L-1] (the lanes' convention).
     static inline void lorRowClamp_(int& L, int& O, int& R) {
@@ -1375,8 +1380,14 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             macroLaneLor_[lane][LOR_OFF] = lorInt(globalLor[lane * 3 + LOR_OFF], 0.f, (float)(dotModular::kMaskRing - 1));
             macroLaneLor_[lane][LOR_ROT] = lorInt(globalLor[lane * 3 + LOR_ROT], 0.f, (float)std::max(0, macroLaneLor_[lane][LOR_LEN] - 1));
             macroLaneLorDir_[lane]       = (LaneDir)lorInt(globalDir[lane], 0.f, 3.f);
+            // The push fills PENDING only, like every other CV push in this engine
+            // (pushVoiceLorCv -> voiceLorCvPendMacro_, pushLaneLorCvPoly ->
+            // laneLorCvPend_). refreshVoiceLorLatches copies pending -> committed at the
+            // boundary. Writing the committed array here instead collapsed the preview
+            // onto the effective read, which is what the modulation wireframe is drawn
+            // from, so the Macro arcs vanished while East's (on the per-voice pair) stayed.
             for (int item = 0; item < LOR_ITEMS; ++item)
-                laneLorCvMacro_[lane][item] = cvDelta ? cvDelta[lane * 3 + item] : 0;
+                laneLorCvPendMacro_[lane][item] = cvDelta ? cvDelta[lane * 3 + item] : 0;
         }
     }
     // Identity VALUES (cap/0/0/Forward) mean PASS-THROUGH — deliberately NOT the

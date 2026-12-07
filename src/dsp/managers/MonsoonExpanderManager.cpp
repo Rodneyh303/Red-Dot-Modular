@@ -982,23 +982,28 @@ void MonsoonExpanderManager::macroPopulationProduce_(SequencerEngine& engine) {
             // mirror cells (voice scope). The poly rows below only cache spread
             // values; their random_ cells refresh at step rate (cell scope).
             engine.pe.rebuildWarpMirrorVoice(0);
-            // Mono strand LOR from Macro globals (REST/MEL/OCT/ACC/QMIX strands).
-            // Note: These are in ENGINE lane order (REST=0, MEL=1, OCT=2, ACC=3, QMIX=4), not editor order.
-            // SANDS CONSOLIDATION Step 1: 7 poly lanes. STRND must have 7 entries (was 5 —
-            // lane 5/6 read OOB, causing the strand=12 StrandLedger CONFLICT warning).
-            static const int STRND[7] = { dotModular::STRAND_RHYTHM, dotModular::STRAND_MELODY,
-                                          dotModular::STRAND_OCTAVE, dotModular::STRAND_ACCENT,
-                                          dotModular::STRAND_QMIX,
-                                          dotModular::STRAND_VARIATION, dotModular::STRAND_LEGATO };
+            // Mono strand LOR from Macro globals. LANE INDEX == STRAND INDEX — the identity
+            // law stated at LaneMapping.hpp ("editor lane == strand index"), which the strand
+            // renumber (RHYTHM 2→3, ACCENT 3→4, VARIATION 4→5, LEGATO 5→6) exists to make true.
+            // There was a STRND[7] lookup here holding the PRE-renumber order
+            // {RHYTHM, MELODY, OCTAVE, ACCENT, QMIX, VARIATION, LEGATO} = {3,0,1,4,2,5,6},
+            // indexed by a PL_* lane. Five of the seven entries were wrong, so every Macro-
+            // authored window, rotation and direction for MELODY/OCTAVE/QMIX/REST/ACCENT
+            // landed on another lane's strand; VARIATION and LEGATO were the only fixed
+            // points, which is exactly how it presented in Rack ("only variation reverses").
+            // SANDS CONSOLIDATION Step 1 widened that table 5→7 and appended the two new
+            // entries in the NEW order while leaving the first five in the old one, which is
+            // why those two worked. test_lane_strand_identity pins the law; the lint forbids
+            // any lane->strand table from coming back.
             for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
                 // SCOPE (LOCK_SCOPE_MENU): per-strand — MELODY/OCTAVE = melody axis; QMIX = its OWN
                 // axis (SB_SANDS_Q); else rhythm.
-                const bool lorMelAxis = (STRND[lane] == dotModular::STRAND_MELODY || STRND[lane] == dotModular::STRAND_OCTAVE);
-                const bool lorLive = (STRND[lane] == dotModular::STRAND_QMIX)
+                const bool lorMelAxis = (lane == SequencerEngine::PL_MELODY || lane == SequencerEngine::PL_OCTAVE);
+                const bool lorLive = (lane == SequencerEngine::PL_QMIX)
                     ? (!engine.locked || (engine.scopeLiveMask & (1u << 13)) != 0)   // == dotModular::SB_SANDS_Q
                     : dotModular::LockManager::liveNow(dotModular::Control::Lor, engine.locked, engine.scopeLiveMask, lorMelAxis);
                 if (lorLive)   // LOR LATCH: skip re-push under lock
-                engine.setStrand(StrandWriter::MACRO, STRND[lane],
+                engine.setStrand(StrandWriter::MACRO, lane,
                                  (int)std::round(macroVis->macroBase[lane][0]),
                                  (int)std::round(macroVis->macroBase[lane][1]),
                                  (int)std::round(macroVis->macroBase[lane][2]));
