@@ -410,7 +410,14 @@ struct MonsoonExpanderManager {
         // of them through a second, DIFFERENTLY ordered permutation (TAPLANE2), so VARIATION
         // and LEGATO spread changes went unnoticed here too.
         std::array<std::array<float, 7>, 15> cachedSpread = {};  // pe.cachedPolySpread, v=1..15 x 7 lanes
-        std::array<std::array<float, 16>, 5> monoFinals = {};    // rhythm/accent/melody/octave/qmixRandom
+        // Seven lanes, indexed BY LANE. PatternEngine's seven named mono arrays are
+        // reference views onto random_[0][lane] (PatternEngine.hpp: "The 7 mono named
+        // arrays below are REFERENCE VIEWS onto random_[0][lane]"), so this reads the
+        // backing store directly and needs no table. It was five wide and filled through a
+        // monoFinalSrc[5] list ordered rhythm/accent/melody/octave/qmix -- {3,4,0,1,2}
+        // against STRAND_* -- a third permutation in this file, and one that left VARIATION
+        // and LEGATO mono probability changes unable to trigger a republish.
+        std::array<std::array<float, 16>, 7> monoFinals = {};    // random_[0][lane], first 16 steps
         std::array<std::array<int32_t, 3>, 7> strandLOR = {};  // the mono strands setStrand writes (reset foreign-writes these)
         uint8_t  liveR, liveM, liveQ, spreadInited;
     } popSig_{};
