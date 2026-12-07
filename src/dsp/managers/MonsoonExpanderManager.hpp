@@ -399,10 +399,17 @@ struct MonsoonExpanderManager {
         std::array<std::array<float, 4>, 7> macroBase = {};  // LOR items 0-2 + spread base item 3
         std::array<float, 7> preD3 = {};   // tappedDelta's item-3 endpoints (the spread taps read these)
         std::array<float, 7> postD3 = {};
-        std::array<std::array<float, 5>, 15> tapPost = {};   // getMacroTap(v, lane, 1), v=1..15 × REST/MEL/OCT/ACC/QMIX
+        // Seven lanes, indexed BY LANE. getMacroTap is editor.macroTap[(v*7 + lane)*2 + which]
+        // -- stride seven -- so a five-wide signature could never see a VARIATION or LEGATO
+        // tap change, and the republish it should have triggered never fired. It was five
+        // wide and read through a TAPLANE[5] permutation, so entry k was not lane k either.
+        std::array<std::array<float, 7>, 15> tapPost = {};   // getMacroTap(v, lane, 1), v=1..15 x 7 lanes
         // ── produced cells (self-healing read-backs) ──
         std::array<std::array<std::array<int32_t, 3>, 7>, 15> polyLOR = {};  // polyLenE/polyOffE/polyRotE, v=1..15 × 7 lanes
-        std::array<std::array<float, 5>, 15> cachedSpread = {};  // pe.cachedPolySpread, the 5 written lanes
+        // pe.cachedPolySpread is [voice][lane] over the full complement; this watched five
+        // of them through a second, DIFFERENTLY ordered permutation (TAPLANE2), so VARIATION
+        // and LEGATO spread changes went unnoticed here too.
+        std::array<std::array<float, 7>, 15> cachedSpread = {};  // pe.cachedPolySpread, v=1..15 x 7 lanes
         std::array<std::array<float, 16>, 5> monoFinals = {};    // rhythm/accent/melody/octave/qmixRandom
         std::array<std::array<int32_t, 3>, 7> strandLOR = {};  // the mono strands setStrand writes (reset foreign-writes these)
         uint8_t  liveR, liveM, liveQ, spreadInited;

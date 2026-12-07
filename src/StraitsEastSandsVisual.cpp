@@ -1907,7 +1907,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
 // ── Module process(): light latches + 3 poly probability CV outs (audio rate) ──
 void StraitsEastSandsVisual::process(const ProcessArgs&) {
     using namespace StraitsEastVisualIds;
-    // Phase 2: Now 5 poly lanes
+    // The full lane complement.
     for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
         // MVC step 1d: module process has no tab context; light the V1 owner (the OwnerCell
         // widget draws the live per-voice state via getOwnsFn). The store owner resolves

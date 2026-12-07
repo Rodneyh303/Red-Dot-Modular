@@ -728,7 +728,7 @@ dotModular::SandsTopology MonsoonExpanderManager::buildTopology_(const Sequencer
     // STEP 5b: populate per-voice East ownership so the topology can drive the POLY write
     // guards (not just presence/V1). Source is East's persistent ownerId (engine-ordered)
     // and monoOwnerId; converted to editor lane so topo speaks editor lane (decision 1).
-    // Now 5 poly lanes: MEL/OCT/QMIX/REST/ACC (editor order).
+    // The full lane complement, editor order (MEL/OCT/QMIX/REST/ACC/VAR/LEG).
     if (cachedEastSandsVisual) {
         Monsoon* mmTopo = owner;   // back-pointer (set in Monsoon::process)
         // CC_PROMPT_07 → layer-2 (ZAI_PROMPT_delegation_decision.md §2A): the ONE
@@ -800,25 +800,23 @@ bool MonsoonExpanderManager::macroPopulationCompare_(const SequencerEngine& engi
             { const float v = macroVis->macroPreDelta[l][3];  if (std::memcmp(&v, &sig.preD3[l], sizeof v) != 0) return true; }
             { const float v = macroVis->macroPostDelta[l][3]; if (std::memcmp(&v, &sig.postD3[l], sizeof v) != 0) return true; }
         }
-        static const int TAPLANE[5] = { PL::PL_REST, PL::PL_MELODY, PL::PL_OCTAVE, PL::PL_ACCENT, PL::PL_QMIX };
         // const_cast: the memo's signature takes Module* (a read-only resolve here;
         // the compare must not mutate anything — memcmp inputs only).
         if (const Monsoon* mmV = redDot::lookupMonsoon(const_cast<redDot::MacroTierSurface*>(macroVis)->asModule())) {
             for (int v = 1; v <= 15; ++v)
-                for (int k = 0; k < 5; ++k) {
-                    const float t = mmV->getMacroTap(v, TAPLANE[k], 1);
-                    if (std::memcmp(&t, &sig.tapPost[v - 1][k], sizeof t) != 0) return true;
+                for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
+                    const float t = mmV->getMacroTap(v, lane, 1);
+                    if (std::memcmp(&t, &sig.tapPost[v - 1][lane], sizeof t) != 0) return true;
                 }
         } else {
             // The null-host default the capture stores (the 1.f fill).
             for (int v = 1; v <= 15; ++v)
-                for (int k = 0; k < 5; ++k) {
+                for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
                     const float t = 1.f;
-                    if (std::memcmp(&t, &sig.tapPost[v - 1][k], sizeof t) != 0) return true;
+                    if (std::memcmp(&t, &sig.tapPost[v - 1][lane], sizeof t) != 0) return true;
                 }
         }
     }
-    static const int TAPLANE2[5] = { PL::PL_REST, PL::PL_ACCENT, PL::PL_MELODY, PL::PL_OCTAVE, PL::PL_QMIX };
     for (int v = 1; v <= 15; ++v) {
         const auto vs = dotModular::VoiceResolver::slot(v + 1);
         for (int lane = 0; lane < 7; ++lane) {
@@ -827,9 +825,9 @@ bool MonsoonExpanderManager::macroPopulationCompare_(const SequencerEngine& engi
             if (engine.polyOffE(vs, lid) != sig.polyLOR[v - 1][lane][1]) return true;
             if (engine.polyRotE(vs, lid) != sig.polyLOR[v - 1][lane][2]) return true;
         }
-        for (int k = 0; k < 5; ++k) {
-            const float s = engine.pe.cachedPolySpread[v][TAPLANE2[k]];
-            if (std::memcmp(&s, &sig.cachedSpread[v - 1][k], sizeof s) != 0) return true;
+        for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
+            const float s = engine.pe.cachedPolySpread[v][lane];
+            if (std::memcmp(&s, &sig.cachedSpread[v - 1][lane], sizeof s) != 0) return true;
         }
     }
     // Per-call (NOT static — a static local would freeze the first engine's array
@@ -869,18 +867,16 @@ void MonsoonExpanderManager::macroPopulationCapture_(const SequencerEngine& engi
             img.preD3[l]  = macroVis->macroPreDelta[l][3];
             img.postD3[l] = macroVis->macroPostDelta[l][3];
         }
-        static const int TAPLANE[5] = { PL::PL_REST, PL::PL_MELODY, PL::PL_OCTAVE, PL::PL_ACCENT, PL::PL_QMIX };
         for (int v = 1; v <= 15; ++v)
-            for (int k = 0; k < 5; ++k)
-                img.tapPost[v - 1][k] = 1.f;   // the null-host default the produce uses
+            for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+                img.tapPost[v - 1][lane] = 1.f;   // the null-host default the produce uses
         // const_cast: the memo's signature takes Module* (a read-only resolve here;
         // the capture must not mutate anything — memcmp inputs only).
         if (const Monsoon* mmV = redDot::lookupMonsoon(const_cast<redDot::MacroTierSurface*>(macroVis)->asModule()))
             for (int v = 1; v <= 15; ++v)
-                for (int k = 0; k < 5; ++k)
-                    img.tapPost[v - 1][k] = mmV->getMacroTap(v, TAPLANE[k], 1);
+                for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+                    img.tapPost[v - 1][lane] = mmV->getMacroTap(v, lane, 1);
     }
-    static const int TAPLANE2[5] = { PL::PL_REST, PL::PL_ACCENT, PL::PL_MELODY, PL::PL_OCTAVE, PL::PL_QMIX };
     for (int v = 1; v <= 15; ++v) {
         const auto vs = dotModular::VoiceResolver::slot(v + 1);
         for (int lane = 0; lane < 7; ++lane) {
@@ -889,8 +885,8 @@ void MonsoonExpanderManager::macroPopulationCapture_(const SequencerEngine& engi
             img.polyLOR[v - 1][lane][1] = engine.polyOffE(vs, lid);
             img.polyLOR[v - 1][lane][2] = engine.polyRotE(vs, lid);
         }
-        for (int k = 0; k < 5; ++k)
-            img.cachedSpread[v - 1][k] = engine.pe.cachedPolySpread[v][TAPLANE2[k]];
+        for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+            img.cachedSpread[v - 1][lane] = engine.pe.cachedPolySpread[v][lane];
     }
     std::memcpy(img.monoFinals[0].data(), engine.pe.rhythmRandom.data(),  16 * sizeof(float));
     std::memcpy(img.monoFinals[1].data(), engine.pe.accentRandom.data(),  16 * sizeof(float));

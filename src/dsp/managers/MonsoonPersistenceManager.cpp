@@ -247,7 +247,8 @@ json_t* PersistenceManager::toJson(Monsoon* m) {
     json_object_set_new(root, "editorMacroAtten", ma);
 
     // V1 (East-alone) LOR/spread backup + its written-once guard.
-    // 336 = 16 slots × 7 banks × 3 (MONO_LANES=7 incl QMIX/VAR/LEG); spread 80 = 16 × 5 poly lanes.
+    // 336 = 16 slots × 7 banks × 3 (MONO_LANES=7 incl QMIX/VAR/LEG); spread 112 = 16 × 7 lanes
+    // (the 80 = 16 × 5 this line used to claim is what Step 3 below replaced).
     json_t* lb = json_array();
     for (int i = 0; i < 336; ++i) json_array_append_new(lb, json_real(m->editor.lorBase[i]));
     json_object_set_new(root, "editorLorBase", lb);
