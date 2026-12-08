@@ -1185,10 +1185,10 @@ int main() {
     {
         // ALL-CYCLE DEFAULT: the identity push leaves every live voice ungated.
         SequencerEngine eng; eng.reset(); eng.numPolyVoices = 4;
-        uint64_t macroBits[1] = {65535ULL}; float macroKind = 0.f, macroFollowR = 0.f;
-        uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
-        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; eastFollowR[v]=0.f; localEast[v]=0.f; }
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        uint64_t macroBits[1] = {65535ULL}; float macroKind = 0.f;
+        uint64_t eastBits[16]; float eastKind[16], localEast[16];
+        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; localEast[v]=0.f; }
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         bool ungated = true;
         for (int s = 0; s < 16; ++s)
             for (int v = 0; v < 4; ++v)
@@ -1210,10 +1210,10 @@ int main() {
         // The overlay is the RING's all-on (the no-op sentinel — STEPS_32 2b: a 0xFFFF
         // pattern is a PARTIAL paint at ring 32 and would mute cells 16..31, cutting the
         // extended region; the painted-overlay composition is pinned separately below).
-        uint64_t macroBits[1] = {dotModular::kMaskLenMask}; float macroKind = 1.f, macroFollowR = 0.f;
-        uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
-        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; eastFollowR[v]=0.f; localEast[v]=0.f; }
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        uint64_t macroBits[1] = {dotModular::kMaskLenMask}; float macroKind = 1.f;
+        uint64_t eastBits[16]; float eastKind[16], localEast[16];
+        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; localEast[v]=0.f; }
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         eng.refreshVoiceLorLatches();   // (C1) accept the authored window at the edge
         bool winOK = true;
         for (int s = 0; s < 16; ++s)
@@ -1250,7 +1250,7 @@ int main() {
             uint64_t rb[1] = {65535ULL}; float rk = 1.f, rf = 0.f;   // abs1
             uint64_t reb[16]; float rek[16], ref[16], rle[16];
             for (int v = 0; v < 16; ++v) { reb[v]=65535ULL; rek[v]=0.f; ref[v]=0.f; rle[v]=0.f; }
-            r.pushMaskEditor(rb, rk, rf, reb, rek, ref, rle);
+            r.pushMaskEditor(rb, rk, reb, rek, rle);
             bool fullOK = true;
             for (int k = 0; k < dotModular::kMaskRing; ++k) {
                 r.advancePlayhead(+1);
@@ -1266,7 +1266,7 @@ int main() {
             }
             check(fullOK, "STAGE4: abs1's read is the CYCLE read at sounding steps (cell O+(k+R)%L) and follows the global step when silent — the range base only mutes");
             rk = 0.f;   // cycle: the SAME row confines the read
-            r.pushMaskEditor(rb, rk, rf, reb, rek, ref, rle);
+            r.pushMaskEditor(rb, rk, reb, rek, rle);
             // rho=R re-pin (the CC fix): the confined walk starts at WINDOW-STEP 7 = phrase 12.
             static const int kCycleReads[16] = {12,5,6,7,8,9,10,11,12,5,6,7,8,9,10,11};
             bool confOK = true;
@@ -1288,7 +1288,7 @@ int main() {
                 uint64_t qb[1] = {65535ULL}; float qk = 1.f, qf = 0.f;
                 uint64_t qeb[16]; float qek[16], qef[16], qle[16];
                 for (int v = 0; v < 16; ++v) { qeb[v]=65535ULL; qek[v]=0.f; qef[v]=0.f; qle[v]=0.f; }
-                q.pushMaskEditor(qb, qk, qf, qeb, qek, qef, qle);
+                q.pushMaskEditor(qb, qk, qeb, qek, qle);
                 bool revOK = true;
                 for (int k = 0; k < dotModular::kMaskRing; ++k) {
                     q.advancePlayhead(+1);
@@ -1309,7 +1309,7 @@ int main() {
         }
         // THE OVERLAY COMPOSES: abs1 + a painted pattern = the AND (in-window AND bit).
         macroBits[0] = 0x5F5FULL;   // a non-contiguous pattern over [13,1)
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         const uint64_t winPat = SequencerEngine::windowMaskBits(4, 13);   // the ring-wide play mask (Stage 2a)
         bool andOK = true;
         for (int s = 0; s < 16; ++s)
@@ -1318,7 +1318,7 @@ int main() {
         check(andOK, "STAGE4: the overlay ANDs — abs1 + paint = in-window AND bit (the composed gate)");
         // CYCLE + the overlay: the base passes; the painted pattern alone gates.
         macroKind = 0.f;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         bool cycOK = true;
         for (int s = 0; s < 16; ++s)
             cycOK = cycOK && eng.outputMaskPasses(M, s) == (((0x5F5Fu >> s) & 1u) != 0u);
@@ -1332,7 +1332,7 @@ int main() {
         eng.voiceLorRef(dotModular::VoiceResolver::slot(2), SequencerEngine::LOR_LEN)  = 6;
         eng.voiceLorRef(dotModular::VoiceResolver::slot(2), SequencerEngine::LOR_OFF)  = 9;
         eng.voiceLorLocalEast_[1] = true;   // V2's LOR row is its own (the abs1 region follows)
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         eng.refreshVoiceLorLatches();   // (C1) accept both rows (the Macro row + V2's own) at the edge
         const auto v2 = dotModular::VoiceResolver::slot(2);
         const auto v3 = dotModular::VoiceResolver::slot(3);
@@ -1352,32 +1352,31 @@ int main() {
         SequencerEngine eng; eng.reset();
         const auto M = dotModular::VoiceResolver::mono();
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 7;
-        uint64_t macroBits[1] = {1ULL << 2}; float macroKind = 2.f, macroFollowR = 0.f;
-        uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
-        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; eastFollowR[v]=0.f; localEast[v]=0.f; }
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        uint64_t macroBits[1] = {1ULL << 2}; float macroKind = 2.f;
+        uint64_t eastBits[16]; float eastKind[16], localEast[16];
+        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; localEast[v]=0.f; }
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         bool staticOK = true;
         for (int s = 0; s < 16; ++s) staticOK = staticOK && eng.outputMaskPasses(M, s) == (s == 2);
         check(staticOK, "STAGE4: painted abs2 — bit 2 plays at phrase step 3 alone (fixed to absolute steps)");
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 8;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         bool stillStatic = true;
         for (int s = 0; s < 16; ++s) stillStatic = stillStatic && eng.outputMaskPasses(M, s) == (s == 2);
         check(stillStatic, "STAGE4: abs2 is STATIC — an R turn does not move the mask");
-        macroFollowR = 1.f;   // switch the row to abs3: the SAME base state re-pins once
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
-        // (FOLLOW-R RETIRED 2026-11-21 — UAS RESOLVED block) pushing the flag is ignored: the painted
-        // mask is STATIC in global-step space whatever R does. (It used to re-pin one step EARLIER —
-        // right for a Forward voice, wrong for Reverse, and undefined for Pendulum/PingPong.)
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
+        // (FOLLOW-R RETIRED 2026-11-21, REMOVED 2026-12-08) the painted mask is STATIC in
+        // global-step space whatever R does. (It used to re-pin one step EARLIER — right for
+        // a Forward voice, wrong for Reverse, and undefined for Pendulum/PingPong.)
         check(eng.outputMaskPasses(M, 2) && !eng.outputMaskPasses(M, 1),
-              "STAGE4: follow-R RETIRED — the flag is ignored and an R turn does not move the painted mask (static)");
+              "STAGE4: a re-push at a turned R does not move the painted mask (static)");
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 7;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         check(eng.outputMaskPasses(M, 2) && !eng.outputMaskPasses(M, 1),
               "STAGE4: R back — the painted position is unchanged (it never moved)");
         macroBits[0] = 1ULL << 9;   // a REPAINT: re-anchors at the current base R
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 12;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         check(eng.outputMaskPasses(M, 9) && !eng.outputMaskPasses(M, 10),
               "STAGE4: a repaint lands where it is painted (static)");
         // (A4) THE FOLLOW-R EVALUATION HOOK (the doc's "the rotation MODULATION offsets
@@ -1400,12 +1399,12 @@ int main() {
         // DELEGATION: the MACRO tier is the GLOBAL mask (V1 + every follower read it);
         // a local-mask voice reads its own East row.
         SequencerEngine eng; eng.reset(); eng.numPolyVoices = 2;
-        uint64_t macroBits[1] = {1ULL << 4}; float macroKind = 2.f, macroFollowR = 0.f;
-        uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
-        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=2.f; eastFollowR[v]=0.f; localEast[v]=0.f; }
+        uint64_t macroBits[1] = {1ULL << 4}; float macroKind = 2.f;
+        uint64_t eastBits[16]; float eastKind[16], localEast[16];
+        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=2.f; localEast[v]=0.f; }
         eastBits[1] = 1ULL << 6;   // V2's own row: bit 6 (phrase step 7)
         localEast[1] = 1.f;               // V2 claims its own mask
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         const auto v2 = dotModular::VoiceResolver::slot(2);
         const auto v3 = dotModular::VoiceResolver::slot(3);
         bool delegOK = true;
@@ -1418,15 +1417,15 @@ int main() {
         check(delegOK, "STAGE4: delegation — a local-mask voice reads its own row; V1 + followers read the Macro mask");
     }
     {
-        // THE PUSH CLAMPS (STEPS_32 Stage 2a representation): kind 0..2 and the flag
-        // truthiness clamp as before; the BITS are the DECIDED uint64, and the store
+        // THE PUSH CLAMPS (STEPS_32 Stage 2a representation): kind 0..2 clamps as
+        // before; the BITS are the DECIDED uint64, and the store
         // boundary MASKS on the ring (lenMask) — over-ring bits are outside the mask's
         // domain and drop (the old float clamp 0..65535 is gone with the float wall).
         SequencerEngine eng; eng.reset();
-        uint64_t macroBits[1] = {~0ULL}; float macroKind = 7.4f, macroFollowR = 2.f;   // all-64: the over-ring bits drop
-        uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
-        for (int v = 0; v < 16; ++v) { eastBits[v]=0x1869FULL; eastKind[v]=-1.f; eastFollowR[v]=0.f; localEast[v]=0.5f; }   // 99999: over-ring
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        uint64_t macroBits[1] = {~0ULL}; float macroKind = 7.4f;   // all-64: the over-ring bits drop
+        uint64_t eastBits[16]; float eastKind[16], localEast[16];
+        for (int v = 0; v < 16; ++v) { eastBits[v]=0x1869FULL; eastKind[v]=-1.f; localEast[v]=0.5f; }   // 99999: over-ring
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         const auto v2 = dotModular::VoiceResolver::slot(2);
         // STEPS_32 2b: the ring mask law moved WITH the flip — the ring is 32, so the
         // store's all-on is 0xFFFFFFFF (was 0xFFFF) and 99999's bit 16 is now a LIVE
@@ -1436,7 +1435,7 @@ int main() {
                            && eng.maskKind_[v2.v] == 0           // -1 -> 0 (cycle)
                            && eng.maskAnchored_[v2.v] == 0x1869FULL // 99999 & lenMask -> 0x1869F (the ring mask law at 32 — the ANCHORED copy; the write-only maskPainted_ echo is retired)
                            && eng.maskLocalEast_[v2.v] == true;  // 0.5 -> local
-        check(clampsOK, "STAGE4: the push clamps to the store frame (kind 0..2, bits ring-masked uint64 — the ring's all-on 0xFFFFFFFF + bit 16 live since 2b, flags)");
+        check(clampsOK, "STAGE4: the push clamps to the store frame (kind 0..2, bits ring-masked uint64 — the ring's all-on 0xFFFFFFFF + bit 16 live since 2b, the local flag)");
         // and windowMaskBits (the "from range" preset's math) == the dynamic eval.
         // STEPS_32 2b: (4,13) extends [13,17); the wrap law re-authors at (4,30).
         const uint64_t w = SequencerEngine::windowMaskBits(4, 13);   // the ring-wide play mask
@@ -1460,10 +1459,10 @@ int main() {
         const auto M  = dotModular::VoiceResolver::mono();
         const auto v2 = dotModular::VoiceResolver::slot(2);
         const auto v3 = dotModular::VoiceResolver::slot(3);
-        uint64_t macroBits[1] = {dotModular::kMaskLenMask}; float macroKind = 0.f, macroFollowR = 0.f;   // the RING's all-on (the sentinel — 0xFFFFFFFF since 2b)
-        uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
-        for (int v = 0; v < 16; ++v) { eastBits[v]=dotModular::kMaskLenMask; eastKind[v]=0.f; eastFollowR[v]=0.f; localEast[v]=0.f; }
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        uint64_t macroBits[1] = {dotModular::kMaskLenMask}; float macroKind = 0.f;   // the RING's all-on (the sentinel — 0xFFFFFFFF since 2b)
+        uint64_t eastBits[16]; float eastKind[16], localEast[16];
+        for (int v = 0; v < 16; ++v) { eastBits[v]=dotModular::kMaskLenMask; eastKind[v]=0.f; localEast[v]=0.f; }
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         check(eng.effectiveOutputMask(M) == dotModular::kMaskLenMask && eng.effectiveOutputMaskMacro() == dotModular::kMaskLenMask,
               "STAGE4-DISP: cycle -> the all-on play set (the ring's all-on, 32 bits since 2b)");
         // DYNAMIC (abs1): the accessor == the voice LOR window bits (the composed base;
@@ -1474,28 +1473,27 @@ int main() {
         macroBits[0] = dotModular::kMaskLenMask;
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 4;
         eng.macroVoiceLorRef(SequencerEngine::LOR_OFF) = 13;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         eng.refreshVoiceLorLatches();   // (C1) accept at the edge
         check(eng.effectiveOutputMask(M) == SequencerEngine::windowMaskBits(4, 13)
            && eng.effectiveOutputMaskMacro() == SequencerEngine::windowMaskBits(4, 13),
               "STAGE4-DISP: abs1 -> the voice LOR window bits (13..16 at ring 32 — the old 16-wrap config extends, D3), macro tier the same");
-        // PAINTED: the anchored copy; abs3's re-pin ROTATES the returned bits (the
-        // visible follow-R effect), abs2 stays fixed.
+        // PAINTED: the anchored copy, fixed to absolute global steps — an R turn does
+        // not rotate the returned bits.
         macroKind = 2.f; macroBits[0] = 1ULL << 2;
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 7;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         check(eng.effectiveOutputMaskMacro() == (1ULL << 2),
               "STAGE4-DISP: painted -> the anchored working copy");
-        macroFollowR = 1.f;
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 8;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         check(eng.effectiveOutputMaskMacro() == (1ULL << 2),
-              "STAGE4-DISP: follow-R RETIRED — the returned bits stay at the painted cell when R turns (static)");
+              "STAGE4-DISP: the returned bits stay at the painted cell when R turns (static)");
         // DELEGATION: a local-mask voice's accessor reads its own row; a follower's
         // (and the macro accessor) read the Macro tier.
         for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=2.f; }
         eastBits[1] = 1ULL << 6; localEast[1] = 1.f;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         check(eng.effectiveOutputMask(v2) == (1ULL << 6)
            && eng.effectiveOutputMask(v3) == eng.effectiveOutputMaskMacro(),
               "STAGE4-DISP: delegation — the local voice's own row; the follower's == the macro accessor");
@@ -1610,14 +1608,14 @@ int main() {
               "(read 7), not at the window start (read 5) the retired edge law used");
     }
     {
-        // PAINTED FOLLOWS ROTATION, gate 1 (the sweep): with L=8 the painted figure
-        // moves by R minus its anchor as R sweeps 0..7 — and an authored R past the
+        // PAINTED vs ROTATION, gate 1 (the sweep): the painted figure does NOT move as
+        // R sweeps 0..7 at L=8 — and an authored R past the
         // window clamps to L-1, so the figure can NEVER travel to where R 8..15 would
         // have put it (the follow input is the RESTRICTED R).
         SequencerEngine eng; eng.reset();
-        uint64_t macroBits[1] = {1ULL << 2}; float macroKind = 2.f, macroFollowR = 1.f;
-        uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
-        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; eastFollowR[v]=0.f; localEast[v]=0.f; }
+        uint64_t macroBits[1] = {1ULL << 2}; float macroKind = 2.f;
+        uint64_t eastBits[16]; float eastKind[16], localEast[16];
+        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; localEast[v]=0.f; }
         float eastLor[48], eastDir[16], localEastFlag[16];
         for (int v = 0; v < 16; ++v) {
             eastLor[v*3+0] = 16.f; eastLor[v*3+1] = 0.f; eastLor[v*3+2] = 0.f;
@@ -1628,7 +1626,7 @@ int main() {
         for (int R = 0; R <= 7; ++R) {
             float lor[3] = {8.f, 0.f, (float)R};
             eng.pushVoiceLorEditor(lor, 0.f, eastLor, eastDir, localEastFlag);
-            eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+            eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
             // (FOLLOW-R RETIRED 2026-11-21) static: the figure stays on the painted cell for every R
             sweepOK = sweepOK && eng.outputMaskPasses(M, 2) && !eng.outputMaskPasses(M, ((2 - R) % 32 + 32) % 32 == 2 ? 3 : ((2 - R) % 32 + 32) % 32);
         }
@@ -1636,22 +1634,22 @@ int main() {
         // the figure can never reach where R 8..15 would have put it (bit 19 unreachable).
         float lor15[3] = {8.f, 0.f, 15.f};
         eng.pushVoiceLorEditor(lor15, 0.f, eastLor, eastDir, localEastFlag);
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         sweepOK = sweepOK && eng.outputMaskPasses(M, 2) && !eng.outputMaskPasses(M, 27) && !eng.outputMaskPasses(M, 19);
         check(sweepOK,
-              "CCFIX PAINTED SWEEP: follow-R RETIRED — the painted figure stays on its cell for every R in 0..7 and for the clamped authored R=15 (static)");
+              "CCFIX PAINTED SWEEP: the painted figure stays on its cell for every R in 0..7 and for the clamped authored R=15 (static)");
     }
     {
-        // PAINTED FOLLOWS ROTATION, gate 2 (the shrink re-pin): shrinking L below the
+        // PAINTED vs ROTATION, gate 2 (the shrink): shrinking L below the
         // current R clamps R at the authoring push, the mask's base R moves, and the
         // anchor RE-PINS by the clamp delta (the declared consequence — declared, not
         // hidden). L=16 R=12 paints bit 2 at phrase 2; shrinking to L=8 clamps R to 7
         // (delta -5) and the figure moves 5 steps LATER (bit 7).
         SequencerEngine eng; eng.reset();
         const auto M = dotModular::VoiceResolver::mono();
-        uint64_t macroBits[1] = {1ULL << 2}; float macroKind = 2.f, macroFollowR = 1.f;
-        uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
-        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; eastFollowR[v]=0.f; localEast[v]=0.f; }
+        uint64_t macroBits[1] = {1ULL << 2}; float macroKind = 2.f;
+        uint64_t eastBits[16]; float eastKind[16], localEast[16];
+        for (int v = 0; v < 16; ++v) { eastBits[v]=65535ULL; eastKind[v]=0.f; localEast[v]=0.f; }
         float eastLor[48], eastDir[16], localEastFlag[16];
         for (int v = 0; v < 16; ++v) {
             eastLor[v*3+0] = 16.f; eastLor[v*3+1] = 0.f; eastLor[v*3+2] = 0.f;
@@ -1659,11 +1657,11 @@ int main() {
         }
         float lor16[3] = {16.f, 0.f, 12.f};
         eng.pushVoiceLorEditor(lor16, 0.f, eastLor, eastDir, localEastFlag);
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         bool shrinkOK = eng.outputMaskPasses(M, 2);   // painted at R=12: bit 2 plays at phrase 2
         float lor8[3] = {8.f, 0.f, 12.f};            // the SAME authored R — L shrinks under it
         eng.pushVoiceLorEditor(lor8, 0.f, eastLor, eastDir, localEastFlag);
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         shrinkOK = shrinkOK && eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) == 7   // the authoring clamp still applies to R
                 && eng.outputMaskPasses(M, 2) && !eng.outputMaskPasses(M, 7);        // (FOLLOW-R RETIRED) static: no clamp-delta re-pin
         check(shrinkOK,

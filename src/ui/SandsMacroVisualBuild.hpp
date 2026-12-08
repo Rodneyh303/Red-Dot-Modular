@@ -230,11 +230,18 @@ void buildSandsMacroEditor(W* w, const ControlSite& site,
             false, true);
     };
 
-    // ── lane-length (LOR) drag → GLOBAL lane LOR. Only MEL/OCT/REST/ACC/QMIX (0..4) have a
-    //    global LOR; refresh the editor cache so the display tracks the committed value. ──
+    // ── lane-length (LOR) drag → GLOBAL lane LOR, for the FULL lane complement; refresh the
+    //    editor cache so the display tracks the committed value. ──
+    // This guard read `lane > 4` with "only MEL/OCT/REST/ACC/QMIX (0..4) have a global LOR"
+    // until 2026-12-08. That was false — the Macro panel carries input_cv_0..6 and Macro's
+    // lane complement is identical to East's — and it silently dropped every VARIATION and
+    // LEGATO window drag. Fixed on master in the standalone's inline copy (#484); this
+    // builder was extracted from that same code BEFORE the fix landed, so it kept the broken
+    // form, and resolving the master merge in the arc's favour would have reverted the fix.
+    // The two lanes that keep being forgotten, one more time.
     ed->onLorCommit = [resolveMon, ed](int lane, const int before[3], const int after[3]) {
         Monsoon* m = resolveMon(); if (!m) return;
-        if (lane < 0 || lane > 4) return;
+        if (lane < 0 || lane >= SandsGrid::POLY_LANES) return;
         const int b0=before[0], b1=before[1], b2=before[2];
         const int a0=after[0],  a1=after[1],  a2=after[2];
         redDot::applyAndPushStoreEdit<Monsoon>(m, "LOR edit",
@@ -356,7 +363,10 @@ void buildSandsMacroControls(W* w, const ControlSite& site,
             StraitsMacroVisualIds::PROB_OUT_START + el,
             std::function<void(redDot::GoldPolyPort*)>(themeOut));
 
-    // ── Left section: 5 poly lanes × (4 CV jacks + 4 attens + 1 spread) ──
+    // ── Left section: the FULL lane complement × (4 CV jacks + 4 attens + 1 spread) ──
+    // Seven, not five: the panel carries input_cv_0..6 (28 jacks), param_atten (28),
+    // param_spr (7), param_dir (7) and input_dir_mod (7). The loop below already ran
+    // POLY_LANES; only this comment said otherwise.
     // Anchor row = editor lane el; store/id = the same lane (identity).
     for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
         for (int c = 0; c < 4; ++c)

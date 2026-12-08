@@ -612,7 +612,21 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
                 // Stage 2a: removed full-field applyPoly loop — engine refreshes at step advance
             }
 
-            // ── VAR/LEG spread (lanes 5/6): per-voice spread, WITH Macro blend ──────────────
+            // ── VAR/LEG (lanes 5/6): per-voice LOR + spread, WITH Macro blend ──────────────
+            // LOR WAS MISSING HERE. splitWriteLane was called for exactly five lanes --
+            // REST(382), MELODY(525), OCTAVE(548), ACCENT(573), QMIX(601) -- a hand unroll
+            // with no VARIATION or LEGATO, so in EAST_PLUS_MACRO a poly voice's VAR/LEG
+            // windows never took the ownership-resolved write. Their spread followed the
+            // owner (the loop below) while their LOR did not, so a delegated voice showed
+            // East's own window on those two lanes and Macro's on the other five -- visible
+            // as East and Macro disagreeing on VAR/LEG alone for V2+ while V1 agreed (the
+            // mono path at MonsoonSandsManager.cpp:381 already runs POLY_LANES).
+            // This is the same unroll that cost QMIX ("previously MISSING, so editing QMIX
+            // LOR on poly voices had no effect", :596) and VAR/LEG spread before it ("the
+            // two lanes that keep being forgotten", 2026-12-01). Rodney, 2026-12-08: "all
+            // the places where variation and legato are still an exception should not be
+            // exceptions ... INCLUDING delegation."
+            // lint_poly_lane_coverage.py now fails if any PL_* lane loses its write.
             // These lanes carry full per-voice Philox draws (slewedPolyVariation/Legato), so spread
             // is meaningful: applyPoly interpolates each voice's draw toward the mono (V1) anchor.
             // VAR/LEG now go through combineSpread — the SAME owner + Macro blend logic the 5 core
@@ -623,9 +637,15 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
             // SPR CV jack = cvId(lane,3); depth = getMacroAtten(slot, lane*4+3) — the UNIFIED store
             // VAR/LEG share with the 5 core lanes (sands consolidation Step 3).
             {
-                static constexpr int VARLEG_SPREAD_LANES[2] = { PL::PL_VARIATION, PL::PL_LEGATO };
+                static constexpr std::array<int, 2> VARLEG_LANES = { PL::PL_VARIATION, PL::PL_LEGATO };
                 for (int vl = 0; vl < 2; ++vl) {
-                    const int lane = VARLEG_SPREAD_LANES[vl];
+                    const int lane = VARLEG_LANES[vl];
+                    // LOR first, exactly as the QMIX block does it: LEN lands before ROT so
+                    // ROT's clamp hi is this lane's own length - 1 (the lanes' rule).
+                    const int vlLen = combineLOR(lane, 0, lane, 0, 1.f, (float)dotModular::kLaneLengthMax);
+                    const int vlOff = combineLOR(lane, 1, lane, 1, 0.f, (float)dotModular::kLaneOffsetMax);
+                    const int vlRot = combineLOR(lane, 2, lane, 2, 0.f, (float)std::max(0, vlLen - 1));
+                    splitWriteLane(lane, lane, vlLen, vlOff, vlRot);
                     float interp = math::clamp(mmOwn ? mmOwn->getSpread(slot, lane) : 0.f, -1.f, 1.f);
                     if (eastVisual && eastVisual->inputs[cvId(lane,3)].isConnected()) {
                         float att = mmOwn ? mmOwn->getMacroAtten(slot, lane*4 + 3) : 0.f;   // PER-VOICE SPR depth
@@ -728,7 +748,7 @@ dotModular::SandsTopology MonsoonExpanderManager::buildTopology_(const Sequencer
     // STEP 5b: populate per-voice East ownership so the topology can drive the POLY write
     // guards (not just presence/V1). Source is East's persistent ownerId (engine-ordered)
     // and monoOwnerId; converted to editor lane so topo speaks editor lane (decision 1).
-    // Now 5 poly lanes: MEL/OCT/QMIX/REST/ACC (editor order).
+    // The full lane complement, editor order (MEL/OCT/QMIX/REST/ACC/VAR/LEG).
     if (cachedEastSandsVisual) {
         Monsoon* mmTopo = owner;   // back-pointer (set in Monsoon::process)
         // CC_PROMPT_07 → layer-2 (ZAI_PROMPT_delegation_decision.md §2A): the ONE
@@ -800,25 +820,23 @@ bool MonsoonExpanderManager::macroPopulationCompare_(const SequencerEngine& engi
             { const float v = macroVis->macroPreDelta[l][3];  if (std::memcmp(&v, &sig.preD3[l], sizeof v) != 0) return true; }
             { const float v = macroVis->macroPostDelta[l][3]; if (std::memcmp(&v, &sig.postD3[l], sizeof v) != 0) return true; }
         }
-        static const int TAPLANE[5] = { PL::PL_REST, PL::PL_MELODY, PL::PL_OCTAVE, PL::PL_ACCENT, PL::PL_QMIX };
         // const_cast: the memo's signature takes Module* (a read-only resolve here;
         // the compare must not mutate anything — memcmp inputs only).
         if (const Monsoon* mmV = redDot::lookupMonsoon(const_cast<redDot::MacroTierSurface*>(macroVis)->asModule())) {
             for (int v = 1; v <= 15; ++v)
-                for (int k = 0; k < 5; ++k) {
-                    const float t = mmV->getMacroTap(v, TAPLANE[k], 1);
-                    if (std::memcmp(&t, &sig.tapPost[v - 1][k], sizeof t) != 0) return true;
+                for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
+                    const float t = mmV->getMacroTap(v, lane, 1);
+                    if (std::memcmp(&t, &sig.tapPost[v - 1][lane], sizeof t) != 0) return true;
                 }
         } else {
             // The null-host default the capture stores (the 1.f fill).
             for (int v = 1; v <= 15; ++v)
-                for (int k = 0; k < 5; ++k) {
+                for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
                     const float t = 1.f;
-                    if (std::memcmp(&t, &sig.tapPost[v - 1][k], sizeof t) != 0) return true;
+                    if (std::memcmp(&t, &sig.tapPost[v - 1][lane], sizeof t) != 0) return true;
                 }
         }
     }
-    static const int TAPLANE2[5] = { PL::PL_REST, PL::PL_ACCENT, PL::PL_MELODY, PL::PL_OCTAVE, PL::PL_QMIX };
     for (int v = 1; v <= 15; ++v) {
         const auto vs = dotModular::VoiceResolver::slot(v + 1);
         for (int lane = 0; lane < 7; ++lane) {
@@ -827,19 +845,16 @@ bool MonsoonExpanderManager::macroPopulationCompare_(const SequencerEngine& engi
             if (engine.polyOffE(vs, lid) != sig.polyLOR[v - 1][lane][1]) return true;
             if (engine.polyRotE(vs, lid) != sig.polyLOR[v - 1][lane][2]) return true;
         }
-        for (int k = 0; k < 5; ++k) {
-            const float s = engine.pe.cachedPolySpread[v][TAPLANE2[k]];
-            if (std::memcmp(&s, &sig.cachedSpread[v - 1][k], sizeof s) != 0) return true;
+        for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
+            const float s = engine.pe.cachedPolySpread[v][lane];
+            if (std::memcmp(&s, &sig.cachedSpread[v - 1][lane], sizeof s) != 0) return true;
         }
     }
     // Per-call (NOT static — a static local would freeze the first engine's array
     // addresses; the audit's Finding-C rule). 5 pointers of stack, negligible.
-    const float* const monoFinalSrc[5] = {
-        engine.pe.rhythmRandom.data(), engine.pe.accentRandom.data(), engine.pe.melodyRandom.data(),
-        engine.pe.octaveRandom.data(), engine.pe.qmixRandom.data(),
-    };
-    for (int k = 0; k < 5; ++k)
-        if (std::memcmp(monoFinalSrc[k], sig.monoFinals[k].data(), sizeof sig.monoFinals[k]) != 0) return true;
+    for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+        if (std::memcmp(engine.pe.random_[0][lane].data(), sig.monoFinals[lane].data(),
+                        sizeof sig.monoFinals[lane]) != 0) return true;
     for (int s = 0; s < 7; ++s)
         for (int i = 0; i < 3; ++i)
             if (engine.lor(s, i) != sig.strandLOR[s][i]) return true;
@@ -869,18 +884,16 @@ void MonsoonExpanderManager::macroPopulationCapture_(const SequencerEngine& engi
             img.preD3[l]  = macroVis->macroPreDelta[l][3];
             img.postD3[l] = macroVis->macroPostDelta[l][3];
         }
-        static const int TAPLANE[5] = { PL::PL_REST, PL::PL_MELODY, PL::PL_OCTAVE, PL::PL_ACCENT, PL::PL_QMIX };
         for (int v = 1; v <= 15; ++v)
-            for (int k = 0; k < 5; ++k)
-                img.tapPost[v - 1][k] = 1.f;   // the null-host default the produce uses
+            for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+                img.tapPost[v - 1][lane] = 1.f;   // the null-host default the produce uses
         // const_cast: the memo's signature takes Module* (a read-only resolve here;
         // the capture must not mutate anything — memcmp inputs only).
         if (const Monsoon* mmV = redDot::lookupMonsoon(const_cast<redDot::MacroTierSurface*>(macroVis)->asModule()))
             for (int v = 1; v <= 15; ++v)
-                for (int k = 0; k < 5; ++k)
-                    img.tapPost[v - 1][k] = mmV->getMacroTap(v, TAPLANE[k], 1);
+                for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+                    img.tapPost[v - 1][lane] = mmV->getMacroTap(v, lane, 1);
     }
-    static const int TAPLANE2[5] = { PL::PL_REST, PL::PL_ACCENT, PL::PL_MELODY, PL::PL_OCTAVE, PL::PL_QMIX };
     for (int v = 1; v <= 15; ++v) {
         const auto vs = dotModular::VoiceResolver::slot(v + 1);
         for (int lane = 0; lane < 7; ++lane) {
@@ -889,14 +902,11 @@ void MonsoonExpanderManager::macroPopulationCapture_(const SequencerEngine& engi
             img.polyLOR[v - 1][lane][1] = engine.polyOffE(vs, lid);
             img.polyLOR[v - 1][lane][2] = engine.polyRotE(vs, lid);
         }
-        for (int k = 0; k < 5; ++k)
-            img.cachedSpread[v - 1][k] = engine.pe.cachedPolySpread[v][TAPLANE2[k]];
+        for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+            img.cachedSpread[v - 1][lane] = engine.pe.cachedPolySpread[v][lane];
     }
-    std::memcpy(img.monoFinals[0].data(), engine.pe.rhythmRandom.data(),  16 * sizeof(float));
-    std::memcpy(img.monoFinals[1].data(), engine.pe.accentRandom.data(),  16 * sizeof(float));
-    std::memcpy(img.monoFinals[2].data(), engine.pe.melodyRandom.data(),  16 * sizeof(float));
-    std::memcpy(img.monoFinals[3].data(), engine.pe.octaveRandom.data(),  16 * sizeof(float));
-    std::memcpy(img.monoFinals[4].data(), engine.pe.qmixRandom.data(),    16 * sizeof(float));
+    for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+        std::memcpy(img.monoFinals[lane].data(), engine.pe.random_[0][lane].data(), 16 * sizeof(float));
     for (int s = 0; s < 7; ++s) {
         img.strandLOR[s][0] = engine.lor(s, 0);
         img.strandLOR[s][1] = engine.lor(s, 1);
@@ -982,23 +992,28 @@ void MonsoonExpanderManager::macroPopulationProduce_(SequencerEngine& engine) {
             // mirror cells (voice scope). The poly rows below only cache spread
             // values; their random_ cells refresh at step rate (cell scope).
             engine.pe.rebuildWarpMirrorVoice(0);
-            // Mono strand LOR from Macro globals (REST/MEL/OCT/ACC/QMIX strands).
-            // Note: These are in ENGINE lane order (REST=0, MEL=1, OCT=2, ACC=3, QMIX=4), not editor order.
-            // SANDS CONSOLIDATION Step 1: 7 poly lanes. STRND must have 7 entries (was 5 —
-            // lane 5/6 read OOB, causing the strand=12 StrandLedger CONFLICT warning).
-            static const int STRND[7] = { dotModular::STRAND_RHYTHM, dotModular::STRAND_MELODY,
-                                          dotModular::STRAND_OCTAVE, dotModular::STRAND_ACCENT,
-                                          dotModular::STRAND_QMIX,
-                                          dotModular::STRAND_VARIATION, dotModular::STRAND_LEGATO };
+            // Mono strand LOR from Macro globals. LANE INDEX == STRAND INDEX — the identity
+            // law stated at LaneMapping.hpp ("editor lane == strand index"), which the strand
+            // renumber (RHYTHM 2→3, ACCENT 3→4, VARIATION 4→5, LEGATO 5→6) exists to make true.
+            // There was a STRND[7] lookup here holding the PRE-renumber order
+            // {RHYTHM, MELODY, OCTAVE, ACCENT, QMIX, VARIATION, LEGATO} = {3,0,1,4,2,5,6},
+            // indexed by a PL_* lane. Five of the seven entries were wrong, so every Macro-
+            // authored window, rotation and direction for MELODY/OCTAVE/QMIX/REST/ACCENT
+            // landed on another lane's strand; VARIATION and LEGATO were the only fixed
+            // points, which is exactly how it presented in Rack ("only variation reverses").
+            // SANDS CONSOLIDATION Step 1 widened that table 5→7 and appended the two new
+            // entries in the NEW order while leaving the first five in the old one, which is
+            // why those two worked. test_lane_strand_identity pins the law; the lint forbids
+            // any lane->strand table from coming back.
             for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
                 // SCOPE (LOCK_SCOPE_MENU): per-strand — MELODY/OCTAVE = melody axis; QMIX = its OWN
                 // axis (SB_SANDS_Q); else rhythm.
-                const bool lorMelAxis = (STRND[lane] == dotModular::STRAND_MELODY || STRND[lane] == dotModular::STRAND_OCTAVE);
-                const bool lorLive = (STRND[lane] == dotModular::STRAND_QMIX)
+                const bool lorMelAxis = (lane == SequencerEngine::PL_MELODY || lane == SequencerEngine::PL_OCTAVE);
+                const bool lorLive = (lane == SequencerEngine::PL_QMIX)
                     ? (!engine.locked || (engine.scopeLiveMask & (1u << 13)) != 0)   // == dotModular::SB_SANDS_Q
                     : dotModular::LockManager::liveNow(dotModular::Control::Lor, engine.locked, engine.scopeLiveMask, lorMelAxis);
                 if (lorLive)   // LOR LATCH: skip re-push under lock
-                engine.setStrand(StrandWriter::MACRO, STRND[lane],
+                engine.setStrand(StrandWriter::MACRO, lane,
                                  (int)std::round(macroVis->macroBase[lane][0]),
                                  (int)std::round(macroVis->macroBase[lane][1]),
                                  (int)std::round(macroVis->macroBase[lane][2]));

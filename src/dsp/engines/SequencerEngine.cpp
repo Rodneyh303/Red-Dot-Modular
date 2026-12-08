@@ -236,6 +236,17 @@ void SequencerEngine::reset() {
     }
     macroVoiceLor_[LOR_LEN] = kPatternLengthCap; macroVoiceLor_[LOR_OFF] = 0; macroVoiceLor_[LOR_ROT] = 0;
     macroVoiceLorDir_ = LaneDir::Forward;
+    // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY) the Macro per-lane rows seed to the lane-window
+    // default — kDefaultPatternLen, the SAME value the per-voice lane rows seed to above
+    // (§3: one fresh-state default). The ungated per-block push overwrites this from
+    // editor.globalLor; the seed is what a bare engine (or a test before any push) reads.
+    for (int lane = 0; lane < PL_LANES; ++lane) {
+        macroLaneLor_[lane][LOR_LEN] = kDefaultPatternLen;
+        macroLaneLor_[lane][LOR_OFF] = 0;
+        macroLaneLor_[lane][LOR_ROT] = 0;
+        macroLaneLorDir_[lane]       = LaneDir::Forward;
+        laneLorCvMacro_[lane][LOR_LEN] = 0; laneLorCvMacro_[lane][LOR_OFF] = 0; laneLorCvMacro_[lane][LOR_ROT] = 0;
+    }
     macroFrameRead_ = 0; macroFrameSign_ = 0;   // Stage 3: the Macro frame's caches too
     // Stage 4: the output mask seeds to CYCLE everywhere (the all-on degenerate mask,
     // today's behaviour) — no gating at defaults, the goldens' output path untouched.
@@ -352,24 +363,51 @@ void SequencerEngine::pushVoiceLorEditor(
     }
 }
 
+// ── (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §4) the Macro lane DISPLAY SEAM ───────────
+// FLIPPED (step 3): the seam reads the Macro tier's OWN per-lane authority
+// (effectiveMacroLaneLor = macroLaneLor_ base + laneLorCvMacro_ committed CV), the store
+// the Macro commit actually writes, instead of the per-voice row the populate loop only
+// fills when effPolyVoices > 0. This is the fix — the window a Macro lane is dragged to is
+// the window the editor shows, with or without a Straits attached. test_macro_lane_authority
+// asserts it (same test as step 2, unedited: 16 before, 32 after).
+//
+// The PREVIEW seam reads the SAME accessor: the Macro lane CV is resolved live each block
+// (publishGlobal), not latched behind a phrase edge, so committed == pending and the
+// wireframe (previewDiverged) stays hidden — one window on the grid, as before.
+void SequencerEngine::macroLaneDisplayLor(int lane, int& L, int& O, int& R, LaneDir& d) const {
+    effectiveMacroLaneLor(lane, L, O, R, d);
+}
+// The wireframe read: the authored base plus the PENDING CV, against
+// effectiveMacroLaneLor's base plus the COMMITTED one. The gap between the two is what
+// the editor draws as the modulation arc, so this must not delegate to the effective
+// read — doing so makes the two identical, the gap always zero, and the arcs invisible.
+// Mirrors effectiveMacroRowPreview, which is the row's version of exactly this.
+void SequencerEngine::macroLaneDisplayPreview(int lane, int& L, int& O, int& R, LaneDir& d) const {
+    const int el = (lane >= 0 && lane < PL_LANES) ? lane : PL_REST;
+    L = macroLaneLor_[el][LOR_LEN] + laneLorCvPendMacro_[el][LOR_LEN];
+    O = macroLaneLor_[el][LOR_OFF] + laneLorCvPendMacro_[el][LOR_OFF];
+    R = macroLaneLor_[el][LOR_ROT] + laneLorCvPendMacro_[el][LOR_ROT];
+    lorRowClamp_(L, O, R);
+    d = macroLaneLorDir_[el];
+}
+
 // ── Stage 4: the output-mask authoring push (see the hpp decl) ─────────────────
 // The EditorState mask rows are the single authoring authority; this ONE copy per
 // control block is the only path they reach the output layer through (the push
 // runs AFTER pushVoiceLorEditor so the base rotation it re-pins against is the
 // current one). Clamps: kind 0..2; the pattern bits arrive as the DECIDED uint64
 // integer representation, ring-masked (the store boundary clamps on write).
-// followR/local != 0. The ALL-CYCLE default (kinds 0, patterns all-on) lands
+// local != 0. The ALL-CYCLE default (kinds 0, patterns all-on) lands
 // byte-identically on the reset() seed — no gating anywhere, the goldens' output
 // path is untouched. The ANCHOR LAW lives here (the push IS the per-block
 // "per step" check): a pushed pattern that differs from the last pushed pattern is
-// a PAINT (or a patch load) — the working copy re-anchors at the pushed base R;
-// an unchanged pattern whose base R moved is a KNOB TURN — the working copy
-// re-pins (rotates delta steps EARLIER, the content direction) so mask-step-1
-// stays pinned to the base rotation. followR-off rows (abs2) never re-pin.
+// a PAINT (or a patch load) and the working copy re-anchors. There is no R term —
+// the painted mask is fixed to absolute phrase steps, so nothing re-pins on a base
+// knob turn.
 void SequencerEngine::pushMaskEditor(
-    const uint64_t* macroPatternBits, float macroKind, float macroFollowR,
+    const uint64_t* macroPatternBits, float macroKind,
     const uint64_t* eastPatternBits, const float* eastKind,
-    const float* eastFollowR, const float* localEast) {
+    const float* localEast) {
     auto kindInt = [](float x) -> int {
         return (int)std::lround(std::clamp(x, 0.f, 2.f));
     };
@@ -381,12 +419,10 @@ void SequencerEngine::pushMaskEditor(
         const uint64_t painted = macroPatternBits[0] & kMaskLenMask;
         const int kind         = kindInt(macroKind);
         // (FOLLOW-R RETIRED 2026-11-21 — UAS "[RESOLVED] CYCLE-CONSISTENT ABSOLUTE MODE";
-        // machinery DELETED 2026-11-30) the painted mask is STATIC: fixed to global-step
-        // positions, independent of R and voice direction. The stored/loaded follow-R flag
-        // is still ACCEPTED here and ignored, so a patch saved with it on simply plays
-        // static — test_follow_r_retired pins that. There is no anchor R and no re-pin:
-        // maskMacroLastPushed_ alone decides when to re-anchor (repaint or load).
-        (void)macroFollowR;
+        // machinery DELETED 2026-11-30; the accept-and-ignore PARAMETERS and the saved
+        // keys DELETED 2026-12-08) the painted mask is STATIC: fixed to global-step
+        // positions, independent of R and voice direction. There is no anchor R and no
+        // re-pin: maskMacroLastPushed_ alone decides when to re-anchor (repaint or load).
         if (painted != maskMacroLastPushed_) {              // repaint / load: re-anchor
             maskMacroAnchored_    = painted;
             maskMacroLastPushed_  = painted;
@@ -396,7 +432,6 @@ void SequencerEngine::pushMaskEditor(
     for (int v = 0; v < kVoiceSlots; ++v) {
         const uint64_t painted = eastPatternBits[v] & kMaskLenMask;
         const int      kind    = kindInt(eastKind[v]);
-        (void)eastFollowR;   // (FOLLOW-R RETIRED — see the macro tier above) accepted, ignored: static
         maskLocalEast_[v]      = (localEast[v] != 0.f);
         if (painted != maskLastPushed_[v]) {                    // repaint / load: re-anchor
             maskAnchored_[v]    = painted;
@@ -683,6 +718,14 @@ void SequencerEngine::refreshVoiceLorLatches() {
     // dragged items. On release the suspend clears and the next boundary resumes.
     for (int item = 0; item < LOR_ITEMS; ++item)
         if (!lorCvSuspendMacro_[item]) voiceLorCvMacro_[item] = voiceLorCvPendMacro_[item];
+    // The Macro tier's per-lane CV commits on the same boundary and under the same
+    // suspend as its row. It latches HERE rather than in refreshLaneLatchesForVoice
+    // because that one runs per voice: with no Straits attached there are no poly
+    // voices, so a lane sample parked there would never commit and the Macro lane
+    // window would freeze at zero CV.
+    for (int el = 0; el < dotModular::NUM_STRANDS; ++el)
+        for (int item = 0; item < LOR_ITEMS; ++item)
+            if (!lorCvSuspendMacro_[item]) laneLorCvMacro_[el][item] = laneLorCvPendMacro_[el][item];
     for (int v = 0; v < kVoiceSlots; ++v)
         for (int item = 0; item < LOR_ITEMS; ++item)
             if (!(v == lorCvSuspendVoice_ && lorCvSuspendVoiceItems_[item]))

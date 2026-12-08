@@ -1640,7 +1640,7 @@ void Monsoon::process(const ProcessArgs& args) {
 
 
 
-    // ── Modulation-viz snapshot (normalised effective big-5 values) ──
+    // ── Modulation-viz snapshot (normalised effective big-6 values) ──
     // Published EVERY sample (not throttled) so the knob mod-arcs' modulated value
     // tracks the live param with ≤1-sample lag. When this was throttled, a manual
     // knob turn raced ahead of the snapshot by up to a throttle interval, and the
@@ -1682,10 +1682,11 @@ void Monsoon::process(const ProcessArgs& args) {
             modViz.accent    = accentEff;
             const bool causewayRestMod   = std::fabs(restEff   - restBase)   > 1e-4f;
             const bool causewayAccentMod = std::fabs(accentEff - accentBase) > 1e-4f;
-            modViz.active    = paramManager->anyBig5Modulated() || causewayRestMod || causewayAccentMod;
-            for (int i = 0; i < 5; ++i) modViz.big5Lane[i] = paramManager->big5LaneModulated(i);
-            modViz.big5Lane[3] = modViz.big5Lane[3] || causewayRestMod;    // lane 3 = rest
-            modViz.big5Lane[4] = modViz.big5Lane[4] || causewayAccentMod;  // lane 4 = accent
+            modViz.qmixLevel = paramManager->getQmixLevel();   // native 0..1, Junction row 5
+            modViz.active    = paramManager->anyBig6Modulated() || causewayRestMod || causewayAccentMod;
+            for (int i = 0; i < 6; ++i) modViz.big6Lane[i] = paramManager->big6LaneModulated(i);
+            modViz.big6Lane[3] = modViz.big6Lane[3] || causewayRestMod;    // lane 3 = rest
+            modViz.big6Lane[4] = modViz.big6Lane[4] || causewayAccentMod;  // lane 4 = accent
             modViz.rhythmSlew = paramManager->getRhythmSlewNorm();
             modViz.melodySlew = paramManager->getMelodySlewNorm();
             modViz.qmixSlew   = paramManager->getQmixSlewNorm();   // Task 4 (QMIX)
@@ -1693,7 +1694,10 @@ void Monsoon::process(const ProcessArgs& args) {
             modViz.melodyMix  = paramManager->getMelodyMixNorm();
             modViz.qmixMix    = paramManager->getQmixMixNorm();    // Task 4 (QMIX)
             modViz.activeCv3  = paramManager->anyCv3Modulated();
-            for (int i = 0; i < 5; ++i) modViz.cv3Lane[i] = paramManager->cv3LaneModulated(i);   // CV3 = 5 Big-5 targets (not POLY_LANES)
+            // CV3 has SIX axes, not five, and not lanes: R slew, M slew, R mix, M mix,
+            // Q slew, Q mix. cv3Offsets is [6] and cv3LaneModulated bounds at 5, so this
+            // loop stopping at 5 left Q mix with an offset no arc could show.
+            for (int i = 0; i < 6; ++i) modViz.cv3Lane[i] = paramManager->cv3LaneModulated(i);
             for (int i = 0; i < 12; ++i) modViz.semitone[i] = paramManager->getSemitoneNorm(i);
             modViz.octaveLo   = paramManager->getOctaveLoNorm();
             modViz.octaveHi   = paramManager->getOctaveHiNorm();
@@ -1920,7 +1924,11 @@ void Monsoon::process(const ProcessArgs& args) {
         MONSOON_PROF_BEGIN(ctrl_dna);   // dna: spreadTargetMode mirror + Sands pipeline
         // Mirror the per-lane spread target mode onto the engine so the spread path
         // (which only has PatternEngine&) can read it without a Monsoon pointer.
-        for (int l = 0; l < 5; ++l)
+        // All seven: the store is spreadTargetMode[7], the accessors bound at < 7, and
+        // PatternEngine's mirror is std::array<uint8_t, PL_LANES>. This loop ran to 5, so
+        // VARIATION's and LEGATO's target mode never reached the engine and sat at their
+        // init value whatever the UI said. (2026-12-08, the five-lane sweep.)
+        for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l)
             engine.pe.spreadTargetMode[l] = getSpreadTargetMode(l);
         engine.beginStrandWriteBlock();   // reset the per-block strand-writer ledger (ships; logs only)
         // Back-pointer set BEFORE processDNA: the SandsManager gMon null-walk rescue
@@ -2054,14 +2062,40 @@ void Monsoon::process(const ProcessArgs& args) {
                 editor.voiceLorMacro, editor.voiceLorMacroDir,
                 editor.voiceLorEast, editor.voiceLorEastDir, resolvedVoiceLaneOwn_);
 
+        // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY option C) the Macro tier's per-lane LOR
+        // DISPLAY authority — the lane twin of the voice-range push above. UNGATED and
+        // with no topology test: the two gates the old display path carried (the MACRO_SOLE
+        // fan-out in the populate loop, bounded by effPolyVoices == 0 with no Straits) are
+        // exactly what swallowed the authored value, so the Macro editor showed its 16 seed
+        // forever. The authored base comes straight from editor.globalLor; the committed CV
+        // delta is the macro CV publishGlobal ALREADY resolved this block (dispatch(Control)
+        // ran above) — read off the surface's scratchpad as round(base+delta) − round(base),
+        // not recomputed. The populate loop still fans the base into the per-voice rows for
+        // PLAYBACK; this feeds the DISPLAY only. No lock gate: the display tracks the live
+        // authored window (sight leads sound), and playback keeps its own LOR latch in the
+        // populate loop.
+        {
+            auto* mVisLane = expanderManager.cachedMacroSandsVisual;
+            int laneCvDelta[dotModular::SandsGrid::POLY_LANES * 3] = {0};
+            if (mVisLane) {
+                for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
+                    for (int item = 0; item < 3; ++item)
+                        laneCvDelta[lane * 3 + item] =
+                            (int)std::lround(mVisLane->macroBase[lane][item] + mVisLane->macroCVDelta[lane][item])
+                          - (int)std::lround(mVisLane->macroBase[lane][item]);
+            }
+            engine.pushMacroLaneLorEditor(editor.globalLor, editor.globalDir,
+                                          mVisLane ? laneCvDelta : nullptr);
+        }
+
         // UNIFIED ADDRESSING Stage 4: the OUTPUT-MASK rows (the one output layer) ->
         // the engine's mask store, the same one-block cadence. Runs AFTER the LOR push
         // so the anchor law re-pins against the CURRENT base rotation (the mask's
         // mask-step-1 pinned to the row's R). All-cycle defaults are byte-neutral: no
         // gating anywhere, the output path is untouched at defaults.
         engine.pushMaskEditor(
-            &editor.maskMacroPatternBits, editor.maskMacroKind, editor.maskMacroFollowR,
-            editor.maskEastPatternBits, editor.maskEastKind, editor.maskEastFollowR,
+            &editor.maskMacroPatternBits, editor.maskMacroKind,
+            editor.maskEastPatternBits, editor.maskEastKind,
             resolvedMaskOwn_);   // CA4: resolved, like the voice lane above
 
         // (B) VOICE-LOR PARITY: the L/O/R CV fold — the voice range's mod jacks, applied

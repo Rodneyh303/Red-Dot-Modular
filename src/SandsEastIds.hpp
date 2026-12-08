@@ -24,6 +24,8 @@
 //   - src/SandsEastIdsCheck.cpp is compiled against Rack and static_asserts these counts
 //     against StraitsEastVisualIds and SandsDistributionIds themselves.
 
+#include "SandsTierIds.hpp"   // bandLocalToGlobal — the ONE band-union mapper (shared with SandsMacroIds)
+
 namespace redDot {
 namespace sandsEast {
 
@@ -82,12 +84,10 @@ constexpr int outputCount(int bandId) {
 }
 
 constexpr int globalInput(int bandId, int localId) {
-    const int base = inputBase(bandId), n = inputCount(bandId);
-    return (base < 0 || localId < 0 || localId >= n) ? -1 : base + localId;
+    return sandsTierIds::bandLocalToGlobal(inputBase(bandId), inputCount(bandId), localId);
 }
 constexpr int globalOutput(int bandId, int localId) {
-    const int base = outputBase(bandId), n = outputCount(bandId);
-    return (base < 0 || localId < 0 || localId >= n) ? -1 : base + localId;
+    return sandsTierIds::bandLocalToGlobal(outputBase(bandId), outputCount(bandId), localId);
 }
 
 }  // namespace sandsEast

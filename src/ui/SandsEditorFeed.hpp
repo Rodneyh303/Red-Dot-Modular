@@ -64,18 +64,21 @@ inline void feedMacroEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) 
     // VoiceSlot, not int: VoiceResolver::slot returns a typed slot and the engine's
     // per-voice accessors take it, so the type stops a raw voice number being passed as a
     // slot (they differ -- slot 0 is the mono voice).
-    const int  repVoice = eng.macroLaneRepVoice();
-    const auto repSlot  = dotModular::VoiceResolver::slot(repVoice + 1);
+    // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §4) the window and wireframe read the Macro lane
+    // DISPLAY SEAM — the one answer to "which store is the Macro lane window", shared with
+    // the standalone panel's feed so the two cannot diverge. It resolves to Macro's own
+    // per-lane authority (macroLaneLor_ + CV), not a per-voice row nothing writes with no
+    // Straits attached — the fix for the window stuck at 16.
     for (int l = 0; l < lanes; ++l) {
         int ownLen = 16, ownOff = 0, ownRot = 0;
         SequencerEngine::LaneDir ownDir;
-        eng.effectiveLaneLor(repSlot, eng.strandLaneId(l), ownLen, ownOff, ownRot, ownDir);
+        eng.macroLaneDisplayLor(l, ownLen, ownOff, ownRot, ownDir);
         ownLen = std::max(1, ownLen);
         ed->setLaneDisplayLOR(l, ownLen, ownOff, ownRot);
 
         int pl = ownLen, po = ownOff, pr = ownRot;
         SequencerEngine::LaneDir pd;
-        eng.effectiveLanePreview(repSlot, eng.strandLaneId(l), pl, po, pr, pd);
+        eng.macroLaneDisplayPreview(l, pl, po, pr, pd);
         ed->setLanePreviewLOR(l, pl, po, pr);
 
         int vt = 0, vs = 1;

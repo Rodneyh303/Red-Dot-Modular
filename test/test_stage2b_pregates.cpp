@@ -193,10 +193,10 @@ static void pushPaintedMasks(SequencerEngine& eng, bool macroPainted, int eastVo
     const float macroKind = macroPainted ? 2.f : 0.f;                            // MASK_PAINTED / MASK_CYCLE
 
     uint64_t eastBits[16];
-    float    eastKind[16], eastFollowR[16], localEast[16];
+    float    eastKind[16], localEast[16];
     for (int v = 0; v < 16; ++v) {
         eastBits[v] = dotModular::kMaskLenMask;   // CYCLE default — the all-on degenerate
-        eastKind[v] = 0.f; eastFollowR[v] = 0.f; localEast[v] = 0.f;
+        eastKind[v] = 0.f; localEast[v] = 0.f;
     }
     if (eastVoiceA > 0) {   // voice number 1..16 → array index v-1
         eastBits[eastVoiceA - 1] = 0x6D5A3C96ULL & 0xFFFFULL;
@@ -212,7 +212,7 @@ static void pushPaintedMasks(SequencerEngine& eng, bool macroPainted, int eastVo
         eng.voiceLorRef(vs, SequencerEngine::LOR_LEN) = dynLen;
         eng.voiceLorRef(vs, SequencerEngine::LOR_OFF) = dynOff;
     }
-    eng.pushMaskEditor(macroBits, macroKind, 0.f, eastBits, eastKind, eastFollowR, localEast);
+    eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
 }
 
 // Voice-LOR windows (the lanes' OWN wrap boundary — live parameter, ≤ cap here).

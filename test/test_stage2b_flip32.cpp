@@ -134,14 +134,14 @@ int main() {
     {
         SequencerEngine eng; eng.reset();
         const auto M = dm::VoiceResolver::mono();
-        uint64_t macroBits[1]; float macroKind = 2.f, macroFollowR = 0.f;   // painted
-        uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
-        for (int v = 0; v < 16; ++v) { eastBits[v]=dm::kMaskLenMask; eastKind[v]=0.f; eastFollowR[v]=0.f; localEast[v]=0.f; }
+        uint64_t macroBits[1]; float macroKind = 2.f;   // painted
+        uint64_t eastBits[16]; float eastKind[16], localEast[16];
+        for (int v = 0; v < 16; ++v) { eastBits[v]=dm::kMaskLenMask; eastKind[v]=0.f; localEast[v]=0.f; }
         // every single cell 0..31 authors, stores and gates EXACTLY there
         bool allCells = true;
         for (int i = 0; i < dm::kMaskRing; ++i) {
             macroBits[0] = (uint64_t)1 << i;
-            eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+            eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
             for (int s = 0; s < dm::kMaskRing; ++s)
                 allCells = allCells && eng.outputMaskPasses(M, s) == (s == i);
         }
@@ -150,7 +150,7 @@ int main() {
         const auto v2 = dm::VoiceResolver::slot(2);
         macroBits[0] = dm::kMaskLenMask;
         eastBits[1] = (uint64_t)1 << 20; eastKind[1] = 2.f; localEast[1] = 1.f;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         bool eastOK = true;
         for (int s = 0; s < dm::kMaskRing; ++s)
             eastOK = eastOK && eng.outputMaskPasses(v2, s) == (s == 20);
@@ -159,7 +159,7 @@ int main() {
         // sentinel (bits >= the ring DROP — the 64-headroom law at the 32 ring).
         macroBits[0] = ~0ULL;
         eastBits[1] = dm::kMaskLenMask; eastKind[1] = 0.f; localEast[1] = 0.f;
-        eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+        eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
         bool sentinelOK = eng.maskMacroAnchored_ == dm::kMaskLenMask;
         for (int s = 0; s < dm::kMaskRing; ++s) sentinelOK = sentinelOK && eng.outputMaskPasses(M, s);
         check(sentinelOK, "~0ULL stores as the ring's all-on (0xFFFFFFFF) and passes all 32 cells (bits >= 32 drop — the 64-headroom law)");

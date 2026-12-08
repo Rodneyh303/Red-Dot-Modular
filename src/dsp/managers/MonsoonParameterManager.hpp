@@ -80,17 +80,20 @@ public:
     float getRestNorm()      const { return getRest(); }
     float getAccentNorm()    const { return getAccent(); }
     /// True if any big-5 modulation source is currently contributing an offset.
-    bool  anyBig5Modulated() const {
-        for (int i = 0; i < 5; ++i) if (junctionOffsets[i] != 0.f) return true;
-        for (int i = 0; i < 5; ++i) if (cv2Offsets[i]   != 0.f) return true;
+    bool  anyBig6Modulated() const {
+        for (int i = 0; i < 6; ++i) if (junctionOffsets[i] != 0.f) return true;
+        for (int i = 0; i < 6; ++i) if (cv2Offsets[i]   != 0.f) return true;
         return false;
     }
-    // Per-LANE modulation test (0=note,1=variation,2=legato,3=rest,4=accent). The
-    // mod-arcs must gate on THEIR OWN lane — using the global anyBig5Modulated()
-    // marked every big-5 arc active whenever ANY lane was modulated, so turning an
+    // Per-LANE modulation test (0=note,1=variation,2=legato,3=rest,4=accent,5=qmix).
+    // The mod-arcs must gate on THEIR OWN lane — using the global anyBig6Modulated()
+    // marked every big-6 arc active whenever ANY lane was modulated, so turning an
     // unmodulated knob (while another lane was modulated) drew a stray arc/trail.
-    bool  big5LaneModulated(int lane) const {
-        if (lane < 0 || lane > 4) return false;
+    // BOTH arrays are 6 wide even though CV2 has no q-mix mode: this reads
+    // cv2Offsets[lane] unconditionally, so widening junctionOffsets alone would read
+    // cv2Offsets[5] out of bounds. Index 5 of cv2Offsets is simply never written.
+    bool  big6LaneModulated(int lane) const {
+        if (lane < 0 || lane > 5) return false;
         return junctionOffsets[lane] != 0.f || cv2Offsets[lane] != 0.f;
     }
     /// Slew effective values (bipolar -1..+1); mix still 0..1. True if any CV3 offset active.
@@ -113,7 +116,7 @@ public:
     }
     // Per-LANE CV3 test (0=rhythmSlew,1=melodySlew,2=rhythmMix,3=melodyMix,
     // 4=qmixSlew,5=qmixMix — Task 4 appended QMIX at the end so R/M lane indices
-    // stay stable). Same fix as big5LaneModulated: the slew/mix arcs must gate on
+    // stay stable). Same fix as big6LaneModulated: the slew/mix arcs must gate on
     // THEIR OWN lane, else modulating one (e.g. rhythm slew) marks all active and
     // they trail when turned.
     bool  cv3LaneModulated(int lane) const {
@@ -128,7 +131,7 @@ public:
     /// (i.e. expander/CV1 is modulating it). Compared with a small epsilon.
     bool  anyPitchModulated() const;
     // Per-LANE pitch modulation test (0..11 = semitones, 12 = octaveLo, 13 = octaveHi).
-    // Same per-lane fix as big5/cv3: each light slider's arc must gate on ITS OWN
+    // Same per-lane fix as big6/cv3: each light slider's arc must gate on ITS OWN
     // lane, else modulating one pitch element marks the whole group active and the
     // others trail when turned manually. Defined in the .cpp (needs the getters).
     bool  pitchLaneModulated(int lane) const;
@@ -196,22 +199,26 @@ public:
     
     // ──── CV2 Offset Management ──────────────────────────────────────────────
     
-    /// Set CV2 offset for a parameter (0 = note value, 1 = variation, 2 = legato, 3 = rest, 4 = accent)
-    void setCv2Offset(int paramIdx, float offset) { // Now supports 5 parameters (0-4)
+    /// Set CV2 offset for a parameter (0 = note value, 1 = variation, 2 = legato, 3 = rest, 4 = accent).
+    /// There is NO q-mix mode on CV2 — its mode 5 is already the quantiser input
+    /// (MODE_COLLAPSE_6_TO_3 "CV2 role clash"), so index 5 of cv2Offsets stays unwritten.
+    /// Q-mix reaches the big-6 path through the Junction only.
+    void setCv2Offset(int paramIdx, float offset) { // 5 CV2 targets (0-4); see above
         if (paramIdx >= 0 && paramIdx < 5) {
             cv2Offsets[paramIdx] = offset;
         }
     }
     
-    /// Get all CV2 offsets (for debugging/persistence) - now 5 elements
+    /// Get all CV2 offsets (for debugging/persistence) — 6 elements, index 5 unwritten
     const float* getCv2Offsets() const { return cv2Offsets; }
     const float* getCv3Offsets() const { return cv3Offsets; }
     const float* getJunctionOffsets() const { return junctionOffsets; }
     
     /// Clear all CV2 offsets
     void clearCv2Offsets() {
-        for (int i = 0; i < 4; ++i) cv2Offsets[i] = 0.f;
-        for (int i = 0; i < 5; ++i) cv2Offsets[i] = 0.f;
+        // (was two loops, i<4 then i<5 — a width migration that added a line instead of
+        // editing one. The second superseded the first, so it never misbehaved.)
+        for (int i = 0; i < 6; ++i) cv2Offsets[i] = 0.f;
     }
 
     // ──── CV3 Offset Management ──────────────────────────────────────────────
@@ -229,13 +236,15 @@ public:
     }
 
     // ──── Junction Expander Offset Management ───────────────────────────────────
-    // Big-5 CV (x attenuverter) offsets from the Junction expander, summed into the
-    // matching getters. Index: 0 note value, 1 variation, 2 legato, 3 rest, 4 accent.
+    // Big-6 CV (x attenuverter) offsets from the Junction expander, summed into the
+    // matching getters. Index: 0 note value, 1 variation, 2 legato, 3 rest, 4 accent,
+    // 5 q-mix (added 2026-12-08 — q-mix is one of Monsoon's big knobs and was the only
+    // one with no Junction row).
     void setJunctionOffset(int i, float offset) {
-        if (i >= 0 && i < 5) junctionOffsets[i] = offset;
+        if (i >= 0 && i < 6) junctionOffsets[i] = offset;
     }
     void clearJunctionOffsets() {
-        for (int i = 0; i < 5; ++i) junctionOffsets[i] = 0.f;
+        for (int i = 0; i < 6; ++i) junctionOffsets[i] = 0.f;
     }
 
     // CV1 BPM Offset
@@ -248,13 +257,13 @@ private:
     MonsoonStraitsExpander** cachedPolyVoiceExpander;
     
     // CV2-aware offsets for note value, variation, legato, rest, accent
-    float cv2Offsets[5] = {0.f, 0.f, 0.f, 0.f, 0.f}; // Increased size for Accent
+    float cv2Offsets[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f}; // 6 to match junctionOffsets; [5] unwritten (no CV2 q-mix mode)
     // CV3 offsets for rhythm slew, melody slew, rhythm mix, melody mix,
     // qmix slew, qmix mix (Task 4 appended QMIX at 4,5 — R/M indices unchanged)
     float cv3Offsets[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
     std::array<float, 3> scrubCvScale_ = {32.f, 32.f, 32.f};   // Part B: active scrub range per stream (R/M/Q)
     // Junction expander offsets: note value, variation, legato, rest, accent
-    float junctionOffsets[5] = {0.f, 0.f, 0.f, 0.f, 0.f};
+    float junctionOffsets[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f};   // 5 = q-mix
     
     // Transient CV1 mode offsets (never persisted)
     float cv1LoOffset = 0.f;

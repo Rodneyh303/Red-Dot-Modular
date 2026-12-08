@@ -1890,8 +1890,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             visualEditor->previewViz = monsoon->modVizEast;
             // The mask surface reads the ENGINE's effective pattern (the UI-completion
             // unify — display-reads-engine): cycle = all-lit (visibly different from
-            // Range), range = the window, painted = the ANCHORED working copy (which
-            // ROTATES with R when follow-R is on — the visible effect). The window
+            // Range), range = the window, painted = the ANCHORED working copy (STATIC:
+            // fixed to absolute global steps, R does not move it). The window
             // edge markers (the LOR editing affordance) still draw alongside.
             visualEditor->setRangeMask(true,
                 eng.effectiveOutputMask(dotModular::VoiceResolver::slot(v + 1)));
@@ -1907,7 +1907,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
 // ── Module process(): light latches + 3 poly probability CV outs (audio rate) ──
 void StraitsEastSandsVisual::process(const ProcessArgs&) {
     using namespace StraitsEastVisualIds;
-    // Phase 2: Now 5 poly lanes
+    // The full lane complement.
     for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
         // MVC step 1d: module process has no tab context; light the V1 owner (the OwnerCell
         // widget draws the live per-voice state via getOwnsFn). The store owner resolves

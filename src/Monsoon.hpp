@@ -526,15 +526,17 @@ namespace MonsoonIds {
         NUM_RAFFLES_INPUTS
     };
 
-    // ── Junction expander (the big-5 pattern-knob modulation) ───────────────────
-    // 5 CV + attenuverters summing into NOTE VALUE / VARIATION / LEGATO / REST /
-    // ACCENT. Own port enums (0-based).
+    // ── Junction expander (the big-6 pattern-knob modulation) ───────────────────
+    // 6 CV + attenuverters summing into NOTE VALUE / VARIATION / LEGATO / REST /
+    // ACCENT / QMIX. Own port enums (0-based). QMIX added 2026-12-08: it is one of
+    // Monsoon's big knobs and was the only one Junction could not reach.
     enum JunctionParamIds {
         JUNCTION_NOTEVAL_ATT = 0,
         JUNCTION_VARIATION_ATT,
         JUNCTION_LEGATO_ATT,
         JUNCTION_REST_ATT,
         JUNCTION_ACCENT_ATT,
+        JUNCTION_QMIX_ATT,
         NUM_JUNCTION_PARAMS
     };
     enum JunctionInputIds {
@@ -543,6 +545,7 @@ namespace MonsoonIds {
         JUNCTION_LEGATO_CV,
         JUNCTION_REST_CV,
         JUNCTION_ACCENT_CV,
+        JUNCTION_QMIX_CV,
         NUM_JUNCTION_INPUTS
     };
 
@@ -873,7 +876,7 @@ struct Monsoon : Module {
     // isActive is gated by the relevant flag (read directly here, or via
     // findMonsoonEitherSide from the expander widgets).
     bool modVizMonsoonMelody = true;  // the 12 semitone + 2 octave pitch sliders (Interchange)
-    bool modVizMonsoonOther  = true;  // big-5 knobs + slew/mix (Junction/CV2/CV3/Raffles)
+    bool modVizMonsoonOther  = true;  // big-6 knobs + slew/mix (Junction/CV2/CV3/Raffles)
     bool modVizEast          = true;  // Straits East per-voice rest + spread arcs
     bool modVizWest          = true;  // Straits West per-voice rest arcs
     bool modVizMacro         = true;  // Macro spread arcs
@@ -889,9 +892,10 @@ struct Monsoon : Module {
     // is harmless for a visual. Extend this struct as more controls are covered
     // (slew/mix/bpm/global len-off/pitch/per-voice rest).
     struct ModViz {
-        // Big-5 effective values, normalised 0..1 (NOTE_VALUE is /8).
+        // Big-6 effective values, normalised 0..1 (NOTE_VALUE is /8).
         float noteValue = 0.f, variation = 0.f, legato = 0.f, rest = 0.f, accent = 0.f;
-        bool  active = false;   // any big-5 modulation source present this frame
+        float qmixLevel = 0.f;  // the q-mix THRESHOLD knob, native 0..1 (Junction row 5)
+        bool  active = false;   // any big-6 modulation source present this frame
         // Slew + mix effective values, normalised 0..1 (all native 0..1).
         // Modulated via CV3 (cv3Offsets). activeCv3 gates their arcs.
         float rhythmSlew = 0.f, melodySlew = 0.f, rhythmMix = 0.f, melodyMix = 0.f;
@@ -907,8 +911,17 @@ struct Monsoon : Module {
         // Each arc gates on ITS OWN lane so an unmodulated knob never draws even when
         // a sibling lane is modulated. Kept at struct END to avoid shifting the
         // offsets of the fields above (ABI hygiene for incremental builds).
-        bool  big5Lane[5] = {false,false,false,false,false};
-        bool  cv3Lane[5]  = {false,false,false,false,false};  // 5 poly lanes: REST/MEL/OCT/ACC/QMIX
+        // The Junction expander's CV targets: NOTEVAL, VARIATION, LEGATO, REST, ACCENT.
+        // Five because Junction_panel_dark.svg carries five CV jacks and no QMIX one.
+        // NOT the Sands poly lanes, which are seven on both Macro and East.
+        bool  big6Lane[6] = {false,false,false,false,false,false};   // 5 = q-mix level
+        // The CV3 AXES, not lanes: R slew(0), M slew(1), R mix(2), M mix(3), Q slew(4),
+        // Q mix(5) -- the same order as ParameterManager::cv3Offsets, which is [6] and
+        // whose cv3LaneModulated() bounds at 5. This was [5] with the comment "5 poly
+        // lanes: REST/MEL/OCT/ACC/QMIX", wrong in both the space and the count: Q mix had
+        // an offset the arc could never show, because the copy loop in Monsoon.cpp stopped
+        // at 5 and there was no sixth flag to copy into.
+        bool  cv3Lane[6]  = {false,false,false,false,false,false};
         // Per-lane pitch flags: 0..11 = semitones, 12 = octaveLo, 13 = octaveHi.
         bool  pitchLane[14] = {false};
     } modViz;
@@ -1017,7 +1030,12 @@ struct Monsoon : Module {
         // them off the module directly — i.e. for global scope the VIEW was the MODEL,
         // the one real MVC break. They now live here, so Macro is a view like East/Mono.
         // SANDS CONSOLIDATION Step 1: 7 poly lanes (REST/MEL/OCT/ACC/QMIX/VAR/LEG, engine order).
-        float globalLor[21]    = {0};   // 7 poly lanes × 3 (lane*3 + c, c: 0=len 1=off 2=rot)
+        // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §3) the length item (c=0) of every lane seeds
+        // to kDefaultPatternLen (16), NOT 0 — the ONE fresh-state default, matching the
+        // engine's per-voice rows and SandsLaneWindowCore. A 0 seed read back as a length of
+        // 1 through the new effectiveMacroLaneLor (lorRowClamp_ floors L at 1); 16 is the
+        // classic fresh pattern. off/rot stay 0. (lane*3 + c, c: 0=len 1=off 2=rot.)
+        float globalLor[21]    = {16,0,0, 16,0,0, 16,0,0, 16,0,0, 16,0,0, 16,0,0, 16,0,0};   // 7 poly lanes × 3
         float globalSpread[7]  = {0};   // 7 poly lanes
         float globalAtten[28]  = {0};   // 7 poly lanes × 4 cols (lane*4 + col, col 0..2 = LOR items, 3 = spread)
         float globalTap[14]    = {0};   // 7 poly lanes × 2 (lane*2 + (0 = LOR tap, 1 = spread tap))
@@ -1103,8 +1121,8 @@ struct Monsoon : Module {
         // maskLocalEastMask[v] picks (0 = follow Macro, the default). Kind: 0 = CYCLE
         // (the all-on degenerate mask — today's behaviour, the DEFAULT), 1 = DYNAMIC
         // (the range-as-mask, derived from the row's O/L = absolute-1), 2 = PAINTED
-        // (the fixed-rotatable pattern; followR picks the rotation source: 0 = static
-        // absolute steps = absolute-2, !=0 = follows the row's R = absolute-3).
+        // (the fixed-rotatable pattern, STATIC: fixed to absolute global steps —
+        // follow-R retired 2026-11-21 and removed entirely 2026-12-08).
         // Patterns are the DECIDED uint64 play masks, LENGTH-MASKED on the frame RING
         // (dotModular::kMaskLenMask — the STEPS_32 Stage 2a integer representation; bit c
         // = phrase step c+1 plays; the ring's all-on = the default). The old float
@@ -1119,13 +1137,11 @@ struct Monsoon : Module {
         // Saved patches load their own kinds verbatim. Kept at struct END (ABI hygiene).
         float maskMacroKind        = 0.f;     // CYCLE (the corrected model's default base)
         uint64_t maskMacroPatternBits = dotModular::kMaskLenMask;
-        float maskMacroFollowR     = 0.f;     // the painted kind's rotation source
         float maskEastKind[16]         = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};   // per-voice kind (CYCLE default)
         uint64_t maskEastPatternBits[16] = {dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,
                                             dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,
                                             dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,
                                             dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask};
-        float maskEastFollowR[16]      = {};
         float maskLocalEastMask[16]    = {};   // 0 = follow the MACRO mask (default)
     } editor;
 
@@ -1210,11 +1226,6 @@ struct Monsoon : Module {
     void  setMaskMacroKind(float x)       { editor.maskMacroKind = x; }
     uint64_t getMaskMacroPatternBits() const { return editor.maskMacroPatternBits; }
     void  setMaskMacroPatternBits(uint64_t x){ editor.maskMacroPatternBits = x & dotModular::kMaskLenMask; }
-    // (FOLLOW-R RETIRED 2026-11-21 — UAS RESOLVED block) the painted mask is static; the stored key is
-    // still saved/loaded for patch compatibility but never acts. The getters report 0 and the
-    // setters are no-ops so no UI path can re-arm it or block painting on it.
-    float getMaskMacroFollowR() const     { return 0.f; }
-    void  setMaskMacroFollowR(float)      { }
     // per-cell view over the bit pattern (the paint surface reads/writes cells)
     bool  getMaskMacroCell(int c) const {
         return (c >= 0 && c < dotModular::kMaskRing) && (((editor.maskMacroPatternBits >> c) & 1ULL) != 0); }
@@ -1227,8 +1238,6 @@ struct Monsoon : Module {
     uint64_t getMaskEastPatternBits(int v) const { return vLorOk(v) ? editor.maskEastPatternBits[v] : 0ULL; }
     void  setMaskEastPatternBits(int v, uint64_t x) {
         if (vLorOk(v)) editor.maskEastPatternBits[v] = x & dotModular::kMaskLenMask; }
-    float getMaskEastFollowR(int) const       { return 0.f; }   // (FOLLOW-R RETIRED — see the macro accessor)
-    void  setMaskEastFollowR(int, float)      { }
     bool  getMaskEastCell(int v, int c) const {
         return (vLorOk(v) && c >= 0 && c < dotModular::kMaskRing) && (((editor.maskEastPatternBits[v] >> c) & 1ULL) != 0); }
     void  setMaskEastCell(int v, int c, bool play) {
@@ -1240,12 +1249,10 @@ struct Monsoon : Module {
     // Reset a mask row to the CYCLE base + all-on (the as-if-no-mask escape hatch;
     // the abs1 region is the voice LOR — no separate mask range exists).
     void resetMaskMacro() {
-        editor.maskMacroKind = 0.f; editor.maskMacroPatternBits = dotModular::kMaskLenMask;
-        editor.maskMacroFollowR = 0.f; }
+        editor.maskMacroKind = 0.f; editor.maskMacroPatternBits = dotModular::kMaskLenMask; }
     void resetMaskEast(int v) {
         if (!vLorOk(v)) return;
-        editor.maskEastKind[v] = 0.f; editor.maskEastPatternBits[v] = dotModular::kMaskLenMask;
-        editor.maskEastFollowR[v] = 0.f; }
+        editor.maskEastKind[v] = 0.f; editor.maskEastPatternBits[v] = dotModular::kMaskLenMask; }
 
     //  MONO slice accessors (Mono Sands de-param) 
     // monoAtten: lane 0..5 (editor order), col 0..3 (0..2 = LOR len/off/rot, 3 = spread).
@@ -1615,7 +1622,9 @@ struct Monsoon : Module {
         if (getSpreadApplyOnModeChange(lane)) applySpreadDefault(lane);
     }
 
-    // MACRO accessors — stride 5 poly lanes (QMIX-widened; was 4). laneCol spans lane*4+col over
+    // MACRO accessors — stride POLY_LANES (seven). getMacroTap is (v*7 + lane)*2 + which;
+    // the comment here read "stride 5 poly lanes" while the code one line down strided 7.
+    // laneCol spans lane*4+col over
     // 5 lanes → row stride 20 for macroAtten (was 16). lane 0..4, item/col 0..3, v 0..15.
     // V1→voice-0 unification: eastOwns has 16 rows (0..15). Row 0 = V1 (was 15);
     // rows 1..15 = V2..V16 (poly bank index + 1). Phase A: V1 = index 0, consistent

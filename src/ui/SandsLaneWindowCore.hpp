@@ -23,7 +23,12 @@
 namespace redDot {
 
 struct SandsLaneWindowCore {
-    int length = dotModular::kPatternLengthCap;    // How many steps active  (EDIT value)
+    // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §3) the ONE fresh-state lane-window default,
+    // kDefaultPatternLen (16) — the same value the engine's per-voice rows and the Macro
+    // lane store seed to, so a fresh Macro lane reads one length everywhere instead of the
+    // three that disagreed (this core's 32, the engine rows' 16, globalLor's 0). Moving it
+    // to the cap is the deferred round (SequencerEngine.cpp), not this task's to make.
+    int length = dotModular::kDefaultPatternLen;   // How many steps active  (EDIT value)
     int offset = 0;             // Window start            (EDIT value)
     int rotation = 0;           // Rotation within window  (EDIT value)
 
@@ -32,7 +37,7 @@ struct SandsLaneWindowCore {
     // frame with the engine's CV-applied values via setDisplayLOR(), so the
     // window + markers track modulation. Editing/drag use the EDIT values
     // (editStartBar/editEndBar), so display is non-destructive.
-    int dispLength   = dotModular::kPatternLengthCap;
+    int dispLength   = dotModular::kDefaultPatternLen;   // (§3) same fresh-state default as `length`
     int dispOffset   = 0;
     int dispRotation = 0;
     void setDisplayLOR(int len, int off, int rot) {

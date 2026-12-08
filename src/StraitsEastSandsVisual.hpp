@@ -7,6 +7,7 @@
 #include "ui/SandsSnap.hpp"      // the Sands subpanel snap cluster (the Straits resnap pattern, family-parameterised)
 #include "ui/RateManager.hpp"        // THE compute-rate authority (CC_PROMPT_RATE_MANAGER_START, S5): the detector + prob-out tiers
 #include "Monsoon.hpp"
+#include "SandsTierIds.hpp"   // the ONE copy of the tier id formulas (shared with Macro; CC_PROMPT_SHARED_TIER_IDS)
 
 using namespace rack;
 using namespace MonsoonIds;
@@ -17,7 +18,9 @@ namespace StraitsEastVisualIds {
     static constexpr float W_MM        = 264.16f;  // 52HP exactly (was 261.84 = "48HP + 9mm (w-level) + 9mm (warp-edit)"; re-widened so the drawn art fills the whole-HP box Rack's setPanel rounds to — the Distribution expander seats against this edge)
     static constexpr float WLEVEL_X    = 88.f;     // w-level knob column (the OLD ED_X slot)
     // ED_X/ED_W ALIAS dotModular::SandsGrid, the authority -- see the note in
-    // StraitsSandsMacroVisual.hpp. Five copies of one number, nothing checking them.
+    // StraitsSandsMacroVisual.hpp. The old five copies (here, Macro, SandsGrid, and the two
+    // panel generators) are kept in step now: the C++ three by the alias, the two generators
+    // by test/lint_editor_width_authority.py.
     static constexpr float ED_X        = dotModular::SandsGrid::ED_X;   // +9mm: w-level col left of grid
     static constexpr float ED_W        = dotModular::SandsGrid::ED_W;
     static constexpr float OWNER_X     = 214.f;
@@ -106,13 +109,13 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         NUM_SPREAD_PARAMS = OWN_DISP_START + 4           // = 38
     };
     // Owner display proxy (selected-voice view). lane 0..3.
-    static inline int ownerDispId(int lane) { return OWN_DISP_START + lane; }
+    static inline int ownerDispId(int lane) { return redDot::sandsTierIds::laneId(OWN_DISP_START, lane); }
     // VAR/LEG delegation display proxy (selected-voice view). lane 0=VAR, 1=LEG.
-    static inline int varlegDelegDispId(int lane) { return VARLEG_DELEG_DISP_START + lane; }
+    static inline int varlegDelegDispId(int lane) { return redDot::sandsTierIds::laneId(VARLEG_DELEG_DISP_START, lane); }
     // Direction display proxy (selected-voice view). lane = editor lane 0..5.
-    static inline int dirDispId(int lane) { return DIR_DISP_START + lane; }
+    static inline int dirDispId(int lane) { return redDot::sandsTierIds::laneId(DIR_DISP_START, lane); }
     // Selected-voice display proxy (physical knob binds here).
-    static inline int attenDispId(int lane, int col) { return ATTEN_START + lane*4 + col; }
+    static inline int attenDispId(int lane, int col) { return redDot::sandsTierIds::laneColId(ATTEN_START, lane, col); }
     // Per-voice CV depth (real store) MIGRATED to Monsoon::editor.macroAtten -- use
     // monsoon->getMacroAtten/setMacroAtten(v, lane*4+col). (attenDispId above stays local.)
     // VAR/LEG CV-depth display proxy (selected-voice view). lane 0=VAR, 1=LEG; col 0..2.
@@ -139,11 +142,11 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         VLOR_DELEG_MOD = VLOR_DIR_MOD + 1,            // = 46 — the voice row's delegation gate-mod
         NUM_INPUTS = VLOR_DELEG_MOD + 1               // = 47
     };
-    static inline int dirModId(int lane) { return DIR_MOD_START + lane; }
-    static inline int delegModId(int lane) { return DELEG_MOD_START + lane; }
-    static inline int cvId(int lane, int col) { return CV_START + lane*4 + col; }
+    static inline int dirModId(int lane) { return redDot::sandsTierIds::laneId(DIR_MOD_START, lane); }
+    static inline int delegModId(int lane) { return redDot::sandsTierIds::laneId(DELEG_MOD_START, lane); }
+    static inline int cvId(int lane, int col) { return redDot::sandsTierIds::laneColId(CV_START, lane, col); }
     // The voice-range row's jacks (item 0/1/2 = L/O/R; the gate-mods are singleton ids).
-    static inline int vlCvId(int item) { return VLOR_CV_START + item; }
+    static inline int vlCvId(int item) { return redDot::sandsTierIds::laneId(VLOR_CV_START, item); }
     static inline int vlorDirModId()   { return VLOR_DIR_MOD; }
     static inline int vlorDelegModId() { return VLOR_DELEG_MOD; }
     // varlegCvId RETIRED: VAR/LEG CV jacks are now cvId(5, col) (VAR) / cvId(6, col) (LEG),
@@ -243,14 +246,18 @@ struct StraitsEastSandsVisual : Module {
     // Per-voice, per-lane EFFECTIVE spread (interp param + per-voice/lane CV·att,
     // clamped, after combineSpread) — published by MonsoonExpanderManager each
     // sync so the East spread trimpot mod-arc can show the viewed voice's value.
-    // lane: 0=REST 1=MELODY 2=OCTAVE 3=ACCENT 4=QMIX. Bipolar-ish 0..1 interp domain.
-    // 5 poly lanes (QMIX-widened; was [15][4]). The spread-arc getModNorm reads lane up to 4.
-    std::array<std::array<float, dotModular::SandsGrid::POLY_LANES>, kVoiceSlots> polySpreadEffective = {};   // 5 lanes (REST/MEL/OCT/ACC/QMIX)
+    // Indexed by EDITOR lane, identity (StraitsEastSandsVisual.cpp: `const int lane = el`),
+    // over the full complement: 0=MEL 1=OCT 2=QMIX 3=REST 4=ACC 5=VAR 6=LEG. Bipolar-ish
+    // 0..1 interp domain. The array has always been POLY_LANES wide; the comment here said
+    // five lanes in REST-first order, wrong in both the count and the order.
+    std::array<std::array<float, dotModular::SandsGrid::POLY_LANES>, kVoiceSlots> polySpreadEffective = {};
 
     // Probability CV out config (persisted): scale 0=0..1V,1=0..5V,2=0..10V; S&H vs
     // continuous. probHeld/probLastStep per (lane, channel) for S&H (ch0=master, 1..15
-    // = voices → index [lane][0..15]). 5 poly lanes (QMIX-widened; was [4][16] — the
-    // process() prob-out S&H loop writes lane up to POLY_LANES-1=4, so [4] overflowed).
+    // = voices → index [lane][0..15]). The full complement: the process() prob-out S&H loop
+    // writes lane up to POLY_LANES-1, which is 6. (This read "5 poly lanes ... up to
+    // POLY_LANES-1=4"; the arrays were already POLY_LANES wide, only the arithmetic in the
+    // comment was stale.)
     std::array<std::array<float, kVoiceSlots>, dotModular::SandsGrid::POLY_LANES> probHeld = {};
     std::array<std::array<int, kVoiceSlots>, dotModular::SandsGrid::POLY_LANES> probLastStep{};
 

@@ -30,11 +30,13 @@ struct MonsoonJunctionExpander : Module {
         configParam(MonsoonIds::JUNCTION_LEGATO_ATT,    -1.f, 1.f, 0.f, "Legato CV attenuverter");
         configParam(MonsoonIds::JUNCTION_REST_ATT,      -1.f, 1.f, 0.f, "Rest CV attenuverter");
         configParam(MonsoonIds::JUNCTION_ACCENT_ATT,    -1.f, 1.f, 0.f, "Accent CV attenuverter");
+        configParam(MonsoonIds::JUNCTION_QMIX_ATT,     -1.f, 1.f, 0.f, "Q-mix CV attenuverter");
         configInput(MonsoonIds::JUNCTION_NOTEVAL_CV,   "Note value CV");
         configInput(MonsoonIds::JUNCTION_VARIATION_CV, "Variation CV");
         configInput(MonsoonIds::JUNCTION_LEGATO_CV,    "Legato CV");
         configInput(MonsoonIds::JUNCTION_REST_CV,      "Rest CV");
         configInput(MonsoonIds::JUNCTION_ACCENT_CV,    "Accent CV");
+        configInput(MonsoonIds::JUNCTION_QMIX_CV,      "Q-mix CV");
     }
     void process(const ProcessArgs& args) override {}
 };

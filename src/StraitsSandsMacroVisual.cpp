@@ -588,30 +588,24 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // is handled by the delegation P-items (P4/P5/P6), not by hiding.
         for (rack::Widget* w : leftAttenuverters) if (w) w->visible = true;
         {
-            // (CC_PROMPT_LANE_RANGE_DISPLAY_UNIFY Stage A) the lane-RANGE display reads
-            // the engine's LATCHED authority — effectiveLaneLor (base live + CV committed
-            // at the voice-frame edge) through the macro-row LOR representative, the SAME
-            // voice macroLaneDisplay uses — so the range, the playhead and the audio walk
-            // one window. Was `macroBase + macroCVDelta` (the manager's applyMacroCV
-            // recomputed it live every control block → the range glided at video rate).
-            // The send/tap deltas (macroPreDelta/macroPostDelta) keep their own reads;
-            // macroCVDelta remains the SEND source — only this RANGE display stopped
-            // reading it. l = editor lane == strand index (the unified addressing).
-            const int repVoice = eng.macroLaneRepVoice();
+            // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §4) the lane-RANGE display reads the Macro
+            // lane DISPLAY SEAM — the SAME one feedMacroEditor uses, so this standalone feed
+            // and the fold band cannot drift. It resolves to Macro's OWN per-lane authority
+            // (macroLaneLor_ + CV), not the per-voice row the old effectiveLaneLor(repSlot,
+            // ...) read — which nothing writes with no poly expander, so the window was
+            // stuck at the kDefaultPatternLen seed (MACRO_EAST_DIVERGENCE_REVIEW Finding 1).
             for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {
                 int ownLen, ownOff, ownRot; SequencerEngine::LaneDir ownDir;
-                eng.effectiveLaneLor(dotModular::VoiceResolver::slot(repVoice + 1),
-                                     eng.strandLaneId(l), ownLen, ownOff, ownRot, ownDir);
+                eng.macroLaneDisplayLor(l, ownLen, ownOff, ownRot, ownDir);
                 ownLen = std::max(1, ownLen);
                 visualEditor->setLaneDisplayLOR(l, ownLen, ownOff, ownRot);
-                // (Stage B, the FINAL MODEL) the lane's WIREFRAME row — base + PENDING
-                // (the live-modulated window) through the SAME representative; drawn
-                // only when the surface's modViz flag is on AND it diverges from the
-                // committed window (no CV ⇒ no wireframe).
+                // (Stage B, the FINAL MODEL) the lane's WIREFRAME row — the preview seam;
+                // drawn only when the surface's modViz flag is on AND it diverges from the
+                // committed window (macro CV is not latched, so preview == committed and
+                // the wireframe stays hidden).
                 {
                     int pl_, po_, pr_; SequencerEngine::LaneDir pd_;
-                    eng.effectiveLanePreview(dotModular::VoiceResolver::slot(repVoice + 1),
-                                             eng.strandLaneId(l), pl_, po_, pr_, pd_);
+                    eng.macroLaneDisplayPreview(l, pl_, po_, pr_, pd_);
                     visualEditor->setLanePreviewLOR(l, pl_, po_, pr_);
                 }
                 // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the DERIVED VIEW replaces the
@@ -690,8 +684,8 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             visualEditor->previewViz = monsoon->modVizMacro;
             // The mask surface reads the ENGINE's effective pattern (the UI-completion
             // unify — display-reads-engine, East's twin note): cycle = all-lit, range
-            // = the window, painted = the ANCHORED working copy (rotates with R when
-            // follow-R is on).
+            // = the window, painted = the ANCHORED working copy (STATIC: fixed to
+            // absolute global steps, R does not move it).
             visualEditor->setRangeMask(true, eng.effectiveOutputMaskMacro());
         }
     }

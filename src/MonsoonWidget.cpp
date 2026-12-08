@@ -533,7 +533,7 @@ MonsoonWidget::MonsoonWidget(Monsoon* module) {
             std::function<void(redDot::Scrub_Small_Cog*)>([this, module](redDot::Scrub_Small_Cog* k){ k->activeLimitFn = [module]() { return module ? redDot::scrub::maxScrubForK(module->engine.pe.melodyWin_.phraseDepth()) : redDot::scrub::SCRUB_K; }; queueModArc(this, module, k, [](const Monsoon::ModViz& m){return m.melodyMix;}, [](const Monsoon::ModViz& m){return m.cv3Lane[3];}, 0.30f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
         // Task 4 (QMIX): Mix Q mirrors Mix R/M (Scrub_Small_Cog + mod arc). Was param_LAST_TRIAL_R_PARAM.
         bindParam<redDot::Scrub_Small_Cog>("param_QMIX_MIX_PARAM", MonsoonIds::QMIX_MIX_PARAM,
-            std::function<void(redDot::Scrub_Small_Cog*)>([this, module](redDot::Scrub_Small_Cog* k){ k->activeLimitFn = [module]() { return module ? redDot::scrub::maxScrubForK(module->engine.pe.qmixWin_.phraseDepth()) : redDot::scrub::SCRUB_K; }; queueModArc(this, module, k, [](const Monsoon::ModViz& m){return m.qmixMix;}, [](const Monsoon::ModViz& m){return m.cv3Lane[4];}, 0.30f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+            std::function<void(redDot::Scrub_Small_Cog*)>([this, module](redDot::Scrub_Small_Cog* k){ k->activeLimitFn = [module]() { return module ? redDot::scrub::maxScrubForK(module->engine.pe.qmixWin_.phraseDepth()) : redDot::scrub::SCRUB_K; }; queueModArc(this, module, k, [](const Monsoon::ModViz& m){return m.qmixMix;}, [](const Monsoon::ModViz& m){return m.cv3Lane[5];}, 0.30f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
 
         // Part B (CC_PROMPT_SCRUB32): per-stream MA DEPTH — plain snapped trims on the
         // provisional right strip (ids frozen; geometry temporary until the panel rework).
@@ -614,7 +614,7 @@ MonsoonWidget::MonsoonWidget(Monsoon* module) {
         // (Legacy Monsoon-side expander indicator lights removed — each expander
         // now shows its own dot.modular red-dot "connected" light instead.)
 
-        // The big-5 arcs are queued + flushed inside applyTheme() (called above).
+        // The big-6 arcs are queued + flushed inside applyTheme() (called above).
         // The slew/mix arcs (and any slider arcs) are queued in THIS constructor
         // AFTER that applyTheme() flush, so they need their own flush here or they
         // never get built. flushModArcs clears the pending list, so this only
@@ -722,46 +722,46 @@ void MonsoonWidget::applyTheme() {
         // live in res/panels/Monsoon_panel_*_monsoon.svg (components layer).
         if (lightTheme) {
             bindParam<redDot::Dark_Medium_Cog> ("param_NOTE_VALUE_PARAM",     MonsoonIds::NOTE_VALUE_PARAM,
-                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.noteValue;}, [](const Monsoon::ModViz& v){return v.big5Lane[0];}, 0.50f,[](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.noteValue;}, [](const Monsoon::ModViz& v){return v.big6Lane[0];}, 0.50f,[](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             bindParam<redDot::Dark_Medium_Cog>("param_VARIATION_PARAM",      MonsoonIds::VARIATION_PARAM,
-                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.variation;}, [](const Monsoon::ModViz& v){return v.big5Lane[1];},0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.variation;}, [](const Monsoon::ModViz& v){return v.big6Lane[1];},0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             bindParam<redDot::Dark_Medium_Cog>("param_LEGATO_PARAM",         MonsoonIds::LEGATO_PARAM,
-                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.legato;}, [](const Monsoon::ModViz& v){return v.big5Lane[2];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.legato;}, [](const Monsoon::ModViz& v){return v.big6Lane[2];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             bindParam<redDot::Dark_Medium_Cog>("param_REST_PARAM",           MonsoonIds::REST_PARAM,
-                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.rest;}, [](const Monsoon::ModViz& v){return v.big5Lane[3];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.rest;}, [](const Monsoon::ModViz& v){return v.big6Lane[3];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             bindParam<redDot::Dark_Medium_Cog>("param_ACCENT_KNOB",          MonsoonIds::ACCENT_KNOB,
-                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.accent;}, [](const Monsoon::ModViz& v){return v.big5Lane[4];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.accent;}, [](const Monsoon::ModViz& v){return v.big6Lane[4];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             // Q-mix LEVEL — the 6th Big-Five knob (same Dark_Medium_Cog + mod-ring treatment as ACCENT).
-            // NOTE: ModViz has no q-mix-LEVEL modulation field yet (big5Lane is sized 5), so the arc's
-            // isActive is FALSE — the ring is wired identically but won't draw until q-mix-level mod
-            // plumbing lands. getModNorm reads the param's own value as a harmless placeholder.
+            // Q-MIX LEVEL arc, live since 2026-12-08: Junction row 5 feeds junctionOffsets[5]
+            // into getQmixLevel, ModViz carries qmixLevel, and big6Lane[5] gates it. (Was
+            // stubbed to value 0 / isActive false while there was no q-mix-level mod path.)
             bindParam<redDot::Dark_Medium_Cog>("param_QMIX_LEVEL_PARAM",     MonsoonIds::QMIX_LEVEL_PARAM,
-                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return 0.f;}, [](const Monsoon::ModViz& v){return false;}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::Dark_Medium_Cog*)>([this, m](redDot::Dark_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.qmixLevel;}, [](const Monsoon::ModViz& v){return v.big6Lane[5];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
 
             bindParam<redDot::Dark_Small_Cog>     ("param_BPM_PARAM",            MonsoonIds::BPM_PARAM);
             bindParam<redDot::Dark_Small_Cog>     ("param_PATTERN_LENGTH_PARAM", MonsoonIds::PATTERN_LENGTH_PARAM);
             bindParam<redDot::Dark_Small_Cog>     ("param_PATTERN_OFFSET_PARAM", MonsoonIds::PATTERN_OFFSET_PARAM);
         } else {
             bindParam<redDot::OffWhite_Medium_Cog>("param_NOTE_VALUE_PARAM",     MonsoonIds::NOTE_VALUE_PARAM,
-                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.noteValue;}, [](const Monsoon::ModViz& v){return v.big5Lane[0];},0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.noteValue;}, [](const Monsoon::ModViz& v){return v.big6Lane[0];},0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             bindParam<redDot::OffWhite_Medium_Cog>("param_VARIATION_PARAM",      MonsoonIds::VARIATION_PARAM,
-                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.variation;}, [](const Monsoon::ModViz& v){return v.big5Lane[1];},0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.variation;}, [](const Monsoon::ModViz& v){return v.big6Lane[1];},0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             bindParam<redDot::OffWhite_Medium_Cog>("param_LEGATO_PARAM",         MonsoonIds::LEGATO_PARAM,
-                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.legato;}, [](const Monsoon::ModViz& v){return v.big5Lane[2];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.legato;}, [](const Monsoon::ModViz& v){return v.big6Lane[2];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             bindParam<redDot::OffWhite_Medium_Cog>("param_REST_PARAM",           MonsoonIds::REST_PARAM,
-                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.rest;}, [](const Monsoon::ModViz& v){return v.big5Lane[3];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.rest;}, [](const Monsoon::ModViz& v){return v.big6Lane[3];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             bindParam<redDot::OffWhite_Medium_Cog>("param_ACCENT_KNOB",          MonsoonIds::ACCENT_KNOB,
-                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.accent;}, [](const Monsoon::ModViz& v){return v.big5Lane[4];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.accent;}, [](const Monsoon::ModViz& v){return v.big6Lane[4];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
             // Q-mix LEVEL — 6th Big-Five knob (light theme twin; see the dark-branch note on the null arc).
             bindParam<redDot::OffWhite_Medium_Cog>("param_QMIX_LEVEL_PARAM",     MonsoonIds::QMIX_LEVEL_PARAM,
-                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return 0.f;}, [](const Monsoon::ModViz& v){return false;}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
+                std::function<void(redDot::OffWhite_Medium_Cog*)>([this, m](redDot::OffWhite_Medium_Cog* k){ queueModArc(this, m, k, [](const Monsoon::ModViz& v){return v.qmixLevel;}, [](const Monsoon::ModViz& v){return v.big6Lane[5];}, 0.50f, [](const Monsoon& mm){return mm.modVizMonsoonOther;}); }));
 
             bindParam<redDot::Dark_Small_Cog>      ("param_BPM_PARAM",            MonsoonIds::BPM_PARAM);
             bindParam<redDot::Dark_Small_Cog>      ("param_PATTERN_LENGTH_PARAM", MonsoonIds::PATTERN_LENGTH_PARAM);
             bindParam<redDot::Dark_Small_Cog>      ("param_PATTERN_OFFSET_PARAM", MonsoonIds::PATTERN_OFFSET_PARAM);
         }
 
-        // All big-5 knobs are bound; build their modulation-arc overlays on top.
+        // All big-6 knobs are bound; build their modulation-arc overlays on top.
         flushModArcs(this, m);
     }
 
@@ -1670,7 +1670,10 @@ void MonsoonWidget::appendContextMenu(ui::Menu* menu) {
                 sub->addChild(new ui::MenuSeparator);
                 // ── Module-level: apply each lane's own current-mode default ──
                 sub->addChild(createMenuItem("Apply defaults to all lanes", "",
-                    [=]() { for (int l = 0; l < 5; ++l) m->applySpreadDefault(l); }));
+                    // ALL lanes means all seven -- the panel carries param_spr_0..6 and the
+                    // store is 7 wide. This ran to 5, so the item did not do what it said for
+                    // VARIATION and LEGATO.
+                    [=]() { for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) m->applySpreadDefault(l); }));
             }));
         }
 

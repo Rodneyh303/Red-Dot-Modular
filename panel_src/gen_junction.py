@@ -7,7 +7,7 @@ Buginese maritime heritage referenced at Bugis (the area's name traces to the
 seafaring Bugis people). Black panel, gold knob trim, red detailing, white text.
 
 Geometry matches the in-use Junction panel: 120x380 px (mm coords at 75 DPI).
-Controls live at y>=60mm; the pinisi occupies the header (y ~ 8..50mm).
+Controls live at y>=61mm; the pinisi occupies the header (y ~ 8..50mm).
 Screws drawn in C++ (RedScrew) — not painted here. nanosvg-safe: solid fills,
 no gradients/masks/text/url.
 """
@@ -116,9 +116,14 @@ def panel(theme):
     # control wells with KIT ID markers, matching the Junction module's controls
     # (same geometry). Row order = NOTEVAL, VARIATION, LEGATO, REST, ACCENT;
     # per row: input=<NAME>_CV jack, param=<NAME>_ATT trim.
-    # 12mm pitch — shares Raffles' bottom five rows (68/80/92/104/116) so the knob rows line up
-    ROWS=[68.,80.,92.,104.,116.]; JACK_X=14.; ATT_X=30.
-    NAMES=["NOTEVAL","VARIATION","LEGATO","REST","ACCENT"]
+    # 11mm pitch, six rows between the title (y=50) and the connect mark (y=124).
+    # (Was five rows at 12mm with a comment claiming it shared "Raffles' bottom five
+    # rows (68/80/92/104/116)". Raffles' rows are 44/56/72/92 with a global pair at
+    # 116 — only 116 ever coincided, so the claim was false and the pitch was free.
+    # QMIX added 2026-12-08: it is one of Monsoon's big knobs and was the only one
+    # with no Junction row.)
+    ROWS=[61.,72.,83.,94.,105.,116.]; JACK_X=14.; ATT_X=30.
+    NAMES=["NOTEVAL","VARIATION","LEGATO","REST","ACCENT","QMIX"]
     o.append('<g id="components">')
     for i, y in enumerate(ROWS):
         o.append(jack_well(t, JACK_X, y, cid=f"input_JUNCTION_{NAMES[i]}_CV"))

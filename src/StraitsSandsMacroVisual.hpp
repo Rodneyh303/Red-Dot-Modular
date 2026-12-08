@@ -11,6 +11,7 @@
 #include "ui/SandsSnap.hpp"      // the Sands subpanel snap cluster (the Straits resnap pattern, family-parameterised)
 #include "ui/RateManager.hpp"    // THE compute-rate authority (CC_PROMPT_RATE_MANAGER_START, S5): the sweep is a Control producer
 #include "dsp/MacroTierSurface.hpp"   // the Macro tier's shared surface
+#include "SandsTierIds.hpp"   // the ONE copy of the tier id formulas (shared with East; CC_PROMPT_SHARED_TIER_IDS)
 
 using namespace rack;
 using namespace MonsoonIds;
@@ -62,8 +63,10 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     static constexpr float SPREAD_X = 80.f; // per-lane spread base trimpot
     // ED_X/ED_W ALIAS dotModular::SandsGrid, which is the authority. They were separate
     // literals here, in StraitsEastSandsVisual.hpp and in SandsGrid.hpp -- three copies of
-    // one number in C++ plus two more in the panel generators, with nothing checking they
-    // agreed. Doubling ED_W for a 64-step grid had to be right in all five.
+    // one number in C++ plus two more in the panel generators. The C++ copies are aliases now,
+    // so the compiler keeps them in step, and test/lint_editor_width_authority.py keeps the
+    // generator copies (which cannot see the C++ constant) in step too -- doubling ED_W for a
+    // 64-step grid stays one edit, and a generator drifting off it fails that gate.
     static constexpr float ED_X   = dotModular::SandsGrid::ED_X;   // +9mm: w-level column sits left of the grid
     static constexpr float ED_W   = dotModular::SandsGrid::ED_W;   // editor width
     // Mirror TAB_TOP_OFFSET_MM in gen_macro_mono.py (extra top margin; 0.5cm=5mm).
@@ -124,12 +127,12 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
                       :               6;  // PL_QMIX (lane 2) shares OCTAVE block (as before: old 'else')
         return GLOBAL_DNA_START + blk + c;
     }
-    static inline int sendDispId(int lane, int item) { return SEND_DISP_START + lane*4 + item; }
+    static inline int sendDispId(int lane, int item) { return redDot::sandsTierIds::laneColId(SEND_DISP_START, lane, item); }
     static inline int tapLorId(int lane) { return TAP_START + lane*2 + 0; }
     static inline int tapSprId(int lane) { return TAP_START + lane*2 + 1; }
     static inline int tapIdForItem(int lane, int item) { return (item==3) ? tapSprId(lane) : tapLorId(lane); }
-    static inline int attenId(int lane, int c) { return ATTEN_START + lane*4 + c; }
-    static inline int dirDispId(int lane) { return DIR_DISP_START + lane; }
+    static inline int attenId(int lane, int c) { return redDot::sandsTierIds::laneColId(ATTEN_START, lane, c); }
+    static inline int dirDispId(int lane) { return redDot::sandsTierIds::laneId(DIR_DISP_START, lane); }
 
     // ── Per-voice Macro→voice mix-in send (RELOCATED from East under the control
     //    inversion). Conceptually a MACRO concern: "per voice, how much of Macro's
@@ -159,10 +162,10 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         VLOR_DIR_MOD = VLOR_CV_START + 3,                                    // = 38
         NUM_INPUTS = VLOR_DIR_MOD + 1                                        // = 39
     };
-    static inline int dirModId(int lane) { return DIR_MOD_START + lane; }
-    static inline int cvId(int lane, int c) { return CV_START + lane*4 + c; }
+    static inline int dirModId(int lane) { return redDot::sandsTierIds::laneId(DIR_MOD_START, lane); }
+    static inline int cvId(int lane, int c) { return redDot::sandsTierIds::laneColId(CV_START, lane, c); }
     // The Macro voice-range row's jacks (item 0/1/2 = L/O/R; mono, the global row).
-    static inline int vlCvId(int item) { return VLOR_CV_START + item; }
+    static inline int vlCvId(int item) { return redDot::sandsTierIds::laneId(VLOR_CV_START, item); }
     static inline int vlorDirModId()   { return VLOR_DIR_MOD; }
 
     // ── Output IDs ────────────────────────────────────────────────────────

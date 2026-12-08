@@ -71,19 +71,19 @@ int main() {
     const uint64_t ALL = dotModular::kMaskLenMask;   // the ring's all-on
 
     // ── THE EDITOR-STORE SHAPES (Monsoon's arrays — where the UI writes) ────────
-    uint64_t macroBits = ALL; float macroKind = 0.f, macroFollowR = 0.f;
-    uint64_t eastBits[16];      float eastKind[16], eastFollowR[16], eastLocal[16];
+    uint64_t macroBits = ALL; float macroKind = 0.f;
+    uint64_t eastBits[16];      float eastKind[16], eastLocal[16];
     float eastLor[16 * 3], eastLorDir[16], eastLorLocal[16];
     float macroLor[3] = {16, 0, 0}; float macroLorDir = 0.f;
     for (int v = 0; v < 16; ++v) {
-        eastBits[v] = ALL; eastKind[v] = 0.f; eastFollowR[v] = 0.f; eastLocal[v] = 0.f;
+        eastBits[v] = ALL; eastKind[v] = 0.f; eastLocal[v] = 0.f;
         eastLor[v * 3 + 0] = 16; eastLor[v * 3 + 1] = 0; eastLor[v * 3 + 2] = 0;
         eastLorDir[v] = 0.f; eastLorLocal[v] = 0.f;
     }
     SequencerEngine eng;
     auto pushLor = [&]() { eng.pushVoiceLorEditor(macroLor, macroLorDir, eastLor, eastLorDir, eastLorLocal); };
-    auto pushMask = [&]() { eng.pushMaskEditor(&macroBits, macroKind, macroFollowR,
-                                               eastBits, eastKind, eastFollowR, eastLocal); };
+    auto pushMask = [&]() { eng.pushMaskEditor(&macroBits, macroKind,
+                                               eastBits, eastKind, eastLocal); };
     auto passes = [&](int slot, int s) { return eng.outputMaskPasses(VoiceResolver::slot(slot + 1), s); };
 
     // ── GATE 1: the defaults (all-on cycle) == NO gate ───────────────────────────

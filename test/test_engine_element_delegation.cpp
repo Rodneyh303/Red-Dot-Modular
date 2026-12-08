@@ -41,14 +41,13 @@ static int checks   = 0;
 // Push the mask tier for every voice: localEast[v] decides mask ownership.
 static void pushMask(SequencerEngine& eng, const bool* localEastPerVoice) {
     uint64_t macroBits[1] = { dotModular::kMaskLenMask };
-    float macroKind = 0.f, macroFollowR = 0.f;
-    uint64_t eastBits[16]; float eastKind[16], eastFollowR[16], localEast[16];
+    float macroKind = 0.f;
+    uint64_t eastBits[16]; float eastKind[16], localEast[16];
     for (int v = 0; v < 16; ++v) {
         eastBits[v] = dotModular::kMaskLenMask;
-        eastKind[v] = 0.f; eastFollowR[v] = 0.f;
-        localEast[v] = localEastPerVoice[v] ? 1.f : 0.f;
+        eastKind[v] = 0.f; localEast[v] = localEastPerVoice[v] ? 1.f : 0.f;
     }
-    eng.pushMaskEditor(macroBits, macroKind, macroFollowR, eastBits, eastKind, eastFollowR, localEast);
+    eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
 }
 
 int main() {

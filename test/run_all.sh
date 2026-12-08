@@ -147,6 +147,10 @@ TESTS=(
   "test_lock_behaviour|$PE"
   "test_dice_undo|$PE"   # G1 of lock+undo sweep (#377): dice-undo RESTORE contract - undo/redo round-trip reproduces exact pre/post-roll pattern, ORDER-MATTERS (seed zeros drawCtr so ctr set after), rhythm/melody/qmix stream independence. restore*Dice replicated rack-free; SPSC diceUndoRing plumbing left to feel-test
   "test_macro_own_output|$PE $SE $GS"   # CC_PROMPT_macro_output_east_leak: the backwards-delegation contract — East's spread on an East-delegated lane must not reach Macro's prob OUT (who-responds at the source; the bars were already one-way-fixed)
+  "test_macro_lane_authority|$SE $GS $PE $CE"   # CC_PROMPT_MACRO_LANE_LOR_AUTHORITY: option C, the gate the four earlier fixes missed -- crosses the write/read boundary. numPolyVoices==0 (no poly expander), author a lane length of 32 through the GLOBAL store + pushMacroLaneLorEditor, assert the display seam macroLaneDisplayLor reads it back (not the 16 seed the per-voice row kept). FAILS on the pre-flip seam (per-voice read), PASSES once the seam reads effectiveMacroLaneLor
+  "test_lane_strand_identity|$SE $GS $PE $CE"   # LaneMapping's "editor lane == strand index" law, both directions. A STRND[7] table in MonsoonExpanderManager held the PRE-renumber order {3,0,1,4,2,5,6} indexed by a PL_* lane: 5 of 7 entries wrong, so a window dragged on MELODY landed on REST. VARIATION/LEGATO were its only fixed points, which is why only variation reversed in Rack
+  "test_tier_id_formulas|"   # CC_PROMPT_SHARED_TIER_IDS: the ONE copy of the tier id arithmetic (src/SandsTierIds.hpp) produces exactly what Macro's and East's per-tier copies did. lint_tier_id_formulas.py stops a SECOND copy appearing; this pins THIS copy, swept over the full lane/column space plus the mapper's three sentinels. Rack-free (constexpr int over ints).
+  "test_macro_lane_mod_arcs|$SE $GS $PE $CE"   # the Macro modulation wireframe: before the latch the preview must lead the effective read by the un-latched CV, after it the two converge. macroLaneDisplayPreview had been written as a delegation to effectiveMacroLaneLor, making the gap identically zero and the arcs invisible
   "test_mode_b_gate|$SE $GS $PE"
   "test_mode_b_gap|$SE $GS $PE"
   "test_gate_mode_agnostic|$SE $GS $PE"
@@ -233,7 +237,7 @@ TESTS=(
   "test_phase_holder_bridge|$SE $GS $PE $CE"   # CA5 (CC_PROMPT_REVERSE_COMPLETIONS_THEN_CA5 Part 2) — the PhaseHolder extraction's BYTE-IDENTICAL bridge: the "maintain a walk PHASE congruent to a driver coordinate, re-seed when the walk KEY changes" lifecycle (five inline copies in tickHolders + the anchorTransport re-rolls) is ONE law in PositionResolver::PhaseHolder. THREE gates: (1) the closed-form grid — the moved law vs a VERBATIM copy of the shipped ternary, 705k cells over (phase x storedKey x key x t0 x k x period), both arms of both laws; (2) the engine-march congruence — every holder's phase stays congruent to its driver t0 mod its CURRENT period across forward, the RETRACE (advancePlayhead(-1)), the STOP (the offsets-only refresh, k=0), the ANCHOR (anchorTransport, the re-seed form) and the FREE-RUN (G=10 with a shorter lane — the 2026-11-21 carry-over's rig); (3) the resolver characterization (the doc's untested list) — the host stop/rewind/phase-snap effects on entryDir_/readCoord pinned AS SHIPPED: a stop moves nothing, a rewind walks the SAME coordinate backwards (the TRUE-RETRACE convention — the doc's cleaner read = f(t-t0, config) fold is NOT byte-identical under reversal, the retrace is path-dependent by design, so the entryDir_ model stays), a snap feeds its own raw phrase, a window change re-anchors entryDir_ while an in-window column survives. walkKeyOf UNCHANGED (the parent-cycle blind spot stays the engine's key policy — the gated, reproduce-first next step owns it)
   "test_reverse_rotation_anchor|$SE $GS $PE $CE"   # CC_PROMPT_POSITION_RESOLVER_SLICE2_DERIVE — THE ORACLE (the reverse-rotation acceptance test, the whole point of slice 2): the voice rotation must sync at the FIRST-PLAYED step of the phrase — forward startStep (the lower bound), reverse endStep (the O+L upper bound) — in BOTH directions and after a mid-run direction change. Was anchored to globalWalk_==0 (the FORWARD entry only) so in reverse the rotation landed mid-phrase: the REVERSE and FWD->REV gates FAILED on the pre-slice engine (15 checks — the honest reproduction; FORWARD passed, confirming the forward anchor). THE FIX (slice 2): the derive's CYCLE branches fold the resolver's TRANSPORT-SIGNED phrase coordinate (+phrasePos forward / -phrasePos reverse — 0 at the entry in BOTH directions by construction, the SAME traversal that produces the played column), so the rotation anchor is phrasePos==0, direction-agnostic. Gates: (1) the read never leaves the window; (2) at every phrase entry (t % lenG == 0) the read == rot (O + R%L ring-wrapped) — forward AND reverse; (3) FWD->REV: every reverse entry (stepIndex == endStep, the direction-stable truth) reads rot. The sweep: Rodney's config {8,4,8,0,3} + voice-shorter {8,4,7,1,4} + full-ring non-dividing {16,0,7,2,4} + odd window {12,5,5,2,3}
   "test_variation_centre_hold|$SE $GS $PE $CE"   # CC_PROMPT_VARIATION_CENTRE: knob 0.5 == repeat-in-place (no forward creep) — the gate-mode centre. THE BUG (verified): at p==0 the HOLD is correct but every held rise called scanHold_ (the freeze fix) unconditionally, and with |p|==0 the escape never comes (~1/|p| = inf) so scanOfsV_[0] grew without bound — the VARIATION lane / chevron creeping forward indefinitely at the neutral centre. THE FIX: scanHold_(p) self-gates on |p| > kVariationCentreEps (1e-3f — knob 0.5 maps to exactly 0; CV2/Junction noise to ~10mV holds cleanly; an intentional 1% knob = 0.01 still scans); the resolved mono p threads in from the two HOLD branches. GATES: p==0 — every rise HOLDS + scanOfsV_[0] stays 0 + stepAdvanceScanDelta == 0 (the chevron sits still) — FAILED pre-fix, PASSES after; p>0 — every held rise grows the scan +1 (mod varLen), motion re-anchors, the delta forward-signed (the freeze fix UNCHANGED); p<0 — the same law, the delta backward-signed (unchanged); the eps boundary — 5e-4 holds cleanly, 0.01 scans. Variation stays COUPLED to direction (the sign of p) — purely the centre. Reproduce-first: the p==0 gates failed on the pre-fix engine (the honest creep reproduction)
-  "test_follow_r_retired|$SE $GS $PE $CE"   # FOLLOW-R (abs3) RETIRED (Rodney 2026-11-21, UAS RESOLVED block): the painted mask is STATIC in global-step space; the stored/loaded follow-R flag is read and ignored, so a patch saved with it ON plays static for every voice direction (the old re-pin shifted EARLIER for all directions — wrong for Reverse, undefined for Pendulum/PingPong). 8 failures before
+  "test_painted_mask_static|$SE $GS $PE $CE"   # PAINTED MASK IS STATIC (follow-R/abs3 RETIRED Rodney 2026-11-21, machinery deleted 2026-11-30, the accept-and-ignore params + save/load keys deleted 2026-12-08): the painted mask holds its absolute global steps for every R and every voice direction (the old re-pin shifted EARLIER for all directions — wrong for Reverse, undefined for Pendulum/PingPong). 8 failures before
   "test_abs_cycle_consistent|$SE $GS $PE $CE"   # CYCLE-CONSISTENT ABSOLUTE MODE (Rodney 2026-11-21, UAS doc RESOLVED block): abs1 (range base) == cycle + a mute. At every SOUNDING step the voice read AND the per-strand lane ticks equal cycle mode's; the probability-lane latch edge fires at the SAME steps as cycle (the voice range edge, not the global edge, not the mid-range entry); silent steps put the playhead on the global step; exactly min(L,G) steps sound per pass. Sweeps O/R/direction incl. O not a multiple of L, a ring-wrapping window and L not dividing G. 2886 failures on the old full-phrase abs1 read
   "test_polymeter_realignment|$SE $GS $PE $CE"   # CLAIM A7 (CLAIMS_EVIDENCE.md): per-lane LOR polymeter — length-7 vs length-5 in a 16/32 global: tick = t mod L, realign at lcm, 35 distinct joint states, reverse retraces. Observation recorded in the header (lanes restart at the global edge for G other than 16/32)
   "test_engine_reverse_roundtrip|$SE $GS $PE $CE"   # CLAIM A1: forward N then reverse N — column retraces in every config (4 directions x cycle/abs1 x O/R/L); lanes+read retrace exactly with no voice window. KNOWN GAP reported (not failed): with a voice window the read/lane ticks come back one step ahead under reverse transport (rotation-anchored convention)
@@ -700,6 +704,26 @@ if [ -z "$filter" ] || [[ "edwidth" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+if [ -z "$filter" ] || [[ "polylanecoverage" == *"$filter"* ]]; then
+  echo "poly lane coverage:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  poly lane coverage SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_poly_lane_coverage.py"; then
+    note_fail "poly lane coverage"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "lanestrandtable" == *"$filter"* ]]; then
+  echo "no lane->strand table:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  no lane->strand table SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_no_lane_strand_table.py"; then
+    note_fail "no lane->strand table"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "folddpi" == *"$filter"* ]]; then
   echo "fold dpi vs SDK:"
   if [ -z "$PYBIN" ]; then
@@ -805,6 +829,39 @@ if [ -z "$filter" ] || [[ "distgeom" == *"$filter"* ]]; then
 "
   elif ! "$PYBIN" "$here/lint_dist_band_geometry.py"; then
     note_fail "dist band geometry"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "modarcpairing" == *"$filter"* ]]; then
+  echo "mod-arc gate pairing:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  mod-arc gate pairing SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_mod_arc_gate_pairing.py"; then
+    note_fail "mod-arc gate pairing"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "nofollowr" == *"$filter"* ]]; then
+  echo "no follow-R:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  no follow-R SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_no_follow_r.py"; then
+    note_fail "no follow-R"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "tierids" == *"$filter"* ]]; then
+  echo "tier id formulas:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  tier id formulas SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_tier_id_formulas.py"; then
+    note_fail "tier id formulas"
   fi
   echo "-----"
 fi

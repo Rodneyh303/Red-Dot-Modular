@@ -110,7 +110,19 @@ UNCONVERTED = {
     # all three at once (Sikit shares it), which is why they carry the same count.
     "Colonnades":                   2,
     "ColonnadesDuo":                2,
-    "MonsoonJunctionExpander":      5,
+    # 5 -> 6 on 2026-12-08: Rodney authorised a q-mix row, so Junction covers all six of
+    # Monsoon's big knobs rather than five. The gate's rule 2 (an unconverted band must not
+    # drift upward) is deliberately overridden for this one entry, with his ruling recorded
+    # here rather than the number quietly edited. It does not change Junction's conversion
+    # job in kind — five attenuverters become six, one decision either way.
+    # His reasoning: adding the row is the SMALLER change now, and these six sites come back
+    # to the budget by DEPRECATING Junction rather than converting it. Causeway already does
+    # REST/ACCENT/QMIX including mono (ch0 + the MONO_*_ATT trims); once it also carries
+    # VARIATION, LEGATO and a mono NOTE VALUE, Junction is redundant. That is sequenced
+    # macro -> east -> straits -> causeway, so it is some way off (ROADMAP_SEQUENCING.md §8).
+    # Do NOT read this entry as a precedent that the list may grow: it is a deferral with a
+    # named end state, not a conversion that was skipped.
+    "MonsoonJunctionExpander":      6,
     "MonsoonRafflesExpander":       6,
     "MonsoonInterchangeExpander":   3,
     "MonsoonShophouseExpander":     4,

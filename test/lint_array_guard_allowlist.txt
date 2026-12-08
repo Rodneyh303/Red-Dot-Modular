@@ -101,7 +101,6 @@ src/dsp/gates/GateState.hpp:semiPlayRemain
 src/dsp/gates/GateState.hpp:semiQuantPlayRemain
 src/dsp/managers/MonsoonExpanderManager.cpp:TAPLANE
 src/dsp/managers/MonsoonExpanderManager.cpp:TAPLANE2
-src/dsp/managers/MonsoonExpanderManager.cpp:VARLEG_SPREAD_LANES
 src/dsp/managers/MonsoonExpanderManager.cpp:cachedSpread
 src/dsp/managers/MonsoonExpanderManager.cpp:macroBase
 src/dsp/managers/MonsoonExpanderManager.cpp:monoFinals
