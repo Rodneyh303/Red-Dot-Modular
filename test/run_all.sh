@@ -148,6 +148,7 @@ TESTS=(
   "test_macro_own_output|$PE $SE $GS"   # CC_PROMPT_macro_output_east_leak: the backwards-delegation contract — East's spread on an East-delegated lane must not reach Macro's prob OUT (who-responds at the source; the bars were already one-way-fixed)
   "test_macro_lane_authority|$SE $GS $PE $CE"   # CC_PROMPT_MACRO_LANE_LOR_AUTHORITY: option C, the gate the four earlier fixes missed -- crosses the write/read boundary. numPolyVoices==0 (no poly expander), author a lane length of 32 through the GLOBAL store + pushMacroLaneLorEditor, assert the display seam macroLaneDisplayLor reads it back (not the 16 seed the per-voice row kept). FAILS on the pre-flip seam (per-voice read), PASSES once the seam reads effectiveMacroLaneLor
   "test_lane_strand_identity|$SE $GS $PE $CE"   # LaneMapping's "editor lane == strand index" law, both directions. A STRND[7] table in MonsoonExpanderManager held the PRE-renumber order {3,0,1,4,2,5,6} indexed by a PL_* lane: 5 of 7 entries wrong, so a window dragged on MELODY landed on REST. VARIATION/LEGATO were its only fixed points, which is why only variation reversed in Rack
+  "test_tier_id_formulas|"   # CC_PROMPT_SHARED_TIER_IDS: the ONE copy of the tier id arithmetic (src/SandsTierIds.hpp) produces exactly what Macro's and East's per-tier copies did. lint_tier_id_formulas.py stops a SECOND copy appearing; this pins THIS copy, swept over the full lane/column space plus the mapper's three sentinels. Rack-free (constexpr int over ints).
   "test_macro_lane_mod_arcs|$SE $GS $PE $CE"   # the Macro modulation wireframe: before the latch the preview must lead the effective read by the un-latched CV, after it the two converge. macroLaneDisplayPreview had been written as a delegation to effectiveMacroLaneLor, making the gap identically zero and the arcs invisible
   "test_mode_b_gate|$SE $GS $PE"
   "test_mode_b_gap|$SE $GS $PE"
@@ -812,6 +813,17 @@ if [ -z "$filter" ] || [[ "nofollowr" == *"$filter"* ]]; then
 "
   elif ! "$PYBIN" "$here/lint_no_follow_r.py"; then
     note_fail "no follow-R"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "tierids" == *"$filter"* ]]; then
+  echo "tier id formulas:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  tier id formulas SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_tier_id_formulas.py"; then
+    note_fail "tier id formulas"
   fi
   echo "-----"
 fi
