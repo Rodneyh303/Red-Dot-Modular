@@ -816,6 +816,17 @@ if [ -z "$filter" ] || [[ "nofollowr" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+if [ -z "$filter" ] || [[ "tierids" == *"$filter"* ]]; then
+  echo "tier id formulas:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  tier id formulas SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_tier_id_formulas.py"; then
+    note_fail "tier id formulas"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "gatespending" == *"$filter"* ]]; then
   echo "gates pending restore:"
   if [ -z "$PYBIN" ]; then
