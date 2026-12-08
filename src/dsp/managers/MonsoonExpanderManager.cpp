@@ -805,7 +805,6 @@ bool MonsoonExpanderManager::macroPopulationActive_(const SequencerEngine& engin
 // compare); the early-out matters most here — 315 polyLOR reads + 75 tap reads sit
 // behind the first fields.
 bool MonsoonExpanderManager::macroPopulationCompare_(const SequencerEngine& engine) const {
-    using PL = SequencerEngine;
     const PopulationSig& sig = popSig_;
     if ((uint64_t)(uintptr_t)cachedMacroSandsVisual    != sig.macroVis)    return true;
     if ((uint64_t)(uintptr_t)cachedEastSandsVisual     != sig.eastVisual)  return true;
@@ -869,7 +868,6 @@ bool MonsoonExpanderManager::macroPopulationCompare_(const SequencerEngine& engi
 // (runs only after a produce — the rare path; the img{} zero-init keeps the
 // null-presence regions at zero, exactly as the byte image had them).
 void MonsoonExpanderManager::macroPopulationCapture_(const SequencerEngine& engine) {
-    using PL = SequencerEngine;
     PopulationSig img{};
     img.macroVis   = (uint64_t)(uintptr_t)cachedMacroSandsVisual;
     img.eastVisual = (uint64_t)(uintptr_t)cachedEastSandsVisual;
