@@ -210,7 +210,8 @@ public:
     
     /// Clear all CV2 offsets
     void clearCv2Offsets() {
-        for (int i = 0; i < 4; ++i) cv2Offsets[i] = 0.f;
+        // (was two loops, i<4 then i<5 — a width migration that added a line instead of
+        // editing one. The second superseded the first, so it never misbehaved.)
         for (int i = 0; i < 5; ++i) cv2Offsets[i] = 0.f;
     }
 
