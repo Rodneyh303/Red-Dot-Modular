@@ -239,6 +239,17 @@ void buildSandsMacroEditor(W* w, const ControlSite& site,
     // builder was extracted from that same code BEFORE the fix landed, so it kept the broken
     // form, and resolving the master merge in the arc's favour would have reverted the fix.
     // The two lanes that keep being forgotten, one more time.
+    // LIVE per-move write (the onRangeEdit twin): the store follows the hand so the drop has
+    // nothing to catch up on. No history action here -- onLorCommit below pushes the one undo
+    // entry on release. The band never had saveLOR's accidental live write, which is why it
+    // flickered on drop long before the standalone did.
+    ed->onLorEdit = [resolveMon](int lane, int L, int O, int R) {
+        Monsoon* m = resolveMon(); if (!m) return;
+        if (lane < 0 || lane >= SandsGrid::POLY_LANES) return;
+        m->setGlobalLor(lane, 0, (float)std::max(1, L));
+        m->setGlobalLor(lane, 1, (float)O);
+        m->setGlobalLor(lane, 2, (float)R);
+    };
     ed->onLorCommit = [resolveMon, ed](int lane, const int before[3], const int after[3]) {
         Monsoon* m = resolveMon(); if (!m) return;
         if (lane < 0 || lane >= SandsGrid::POLY_LANES) return;
@@ -254,16 +265,6 @@ void buildSandsMacroEditor(W* w, const ControlSite& site,
                     ed->currentState.lanes[lane].length   = std::max(1, L);
                     ed->currentState.lanes[lane].offset   = O;
                     ed->currentState.lanes[lane].rotation = R;
-                    // ...and into the DISPLAY values, which is what the renderer actually reads
-                    // (dispLength/dispOffset/dispRotation). Without this the drop flickers: the
-                    // per-item drag guard in setLaneDisplayLOR freezes disp* while the gesture is
-                    // live, the MOVE handler keeps them on the hand via syncDisplayToEdit, and on
-                    // RELEASE the guard lifts while the store -> engine push has not landed yet --
-                    // so the next feed writes the PRE-drag window back for a frame or two. Writing
-                    // only the edit values left that window open. Same lock guard as the move
-                    // handler: under lock the display must stay frozen at the committed position,
-                    // because display-vs-edit divergence is what draws the ghost echo.
-                    if (!ed->lockActive()) ed->currentState.lanes[lane].syncDisplayToEdit();
                 }
             },
             false, true);
