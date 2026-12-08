@@ -36,10 +36,19 @@ REPO = os.path.dirname(HERE)
 SRC = os.path.join(REPO, "src")
 SHARED_REL = os.path.join("src", "SandsTierIds.hpp")
 
-# <IDENT>_START + <word> * 4 + ...  -- the lane/column jack formula. The trailing '+' keeps
+# <IDENT> + <word> * 4 + ...  -- the lane/column jack formula. The trailing '+' keeps
 # enum bases like `CV_START + POLY_LANES * 4,` (no `+ col`) out, and `\w+` (no '::') keeps the
 # namespaced `CV_START + dotModular::SandsGrid::POLY_LANES * 4` out too.
-LANECOL_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*_START\s*\+\s*\w+\s*\*\s*4\s*\+")
+#
+# THE BASE IS ANY IDENTIFIER, not just <IDENT>_START. The first version required the base to
+# end in _START, which matched today's call sites (CV_START, ATTEN_START, SEND_DISP_START) but
+# NOT the one the prompt exists to prevent: Rodney's named risk is "SandsFold maps its jacks as
+# kMacroHostInBase + macroCvId(...). East's band will need kEastHostInBase + East's cvId(...)",
+# and neither of those ends in _START (kEastHostInBase is real, SandsEastIds.hpp:47). A probe
+# file spelling `kEastHostInBase + lane*4 + col` passed the gate clean -- the exact shape it was
+# written to catch. Dropping the suffix costs nothing: the base-agnostic pattern has ZERO other
+# hits across src/ (238 files), so the restriction bought no noise reduction, only the hole.
+LANECOL_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\+\s*\w+\s*\*\s*4\s*\+")
 # ... ? -1 : <word> + <word>  -- the band mapper's guarded return. `? -1 : +1` / `? -1 : deg`
 # and the other sentinel ternaries in src/ do not have an addition on the right.
 MAPPER_RE = re.compile(r"\?\s*-1\s*:\s*\w+\s*\+\s*\w+")
