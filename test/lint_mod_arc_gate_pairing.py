@@ -8,7 +8,7 @@ someone else's flag and you get both halves of a visible bug: the knob trails a
 stray arc whenever the OTHER axis is modulated, and its own modulation draws
 nothing.
 
-The comments above `big5LaneModulated` and `cv3LaneModulated` in
+The comments above `big6LaneModulated` and `cv3LaneModulated` in
 MonsoonParameterManager.hpp both record this as the bug they were written to fix.
 It came back anyway: when CV3 went 5 -> 6 axes for QMIX (Task 4), the array, the
 setter, the bound and the fill loop were all widened, and the ARC at
@@ -42,20 +42,21 @@ CV3 = {            # setCv3Offset: "0=R Slew, 1=M Slew, 2=R Mix, 3=M Mix, 4=Q Sl
     "qmixSlew": 4,
     "qmixMix": 5,
 }
-BIG5 = {           # big5LaneModulated: "0=note,1=variation,2=legato,3=rest,4=accent"
+BIG6 = {           # big6LaneModulated: "0=note,1=variation,2=legato,3=rest,4=accent,5=qmix"
     "noteValue": 0,
     "variation": 1,
     "legato": 2,
     "rest": 3,
     "accent": 4,
+    "qmixLevel": 5,
 }
-MAPS = {"cv3Lane": CV3, "big5Lane": BIG5}
+MAPS = {"cv3Lane": CV3, "big6Lane": BIG6}
 
 # return m.<value>;} ... return m.<store>[<idx>]   (the two lambdas of one queueModArc)
 PAIR = re.compile(
     r"return\s+[mv]\.([A-Za-z0-9_]+)\s*;\s*\}"      # the value lambda
     r".*?"                                           # the arg between them
-    r"return\s+[mv]\.(cv3Lane|big5Lane)\[(\d+)\]"    # the gate lambda
+    r"return\s+[mv]\.(cv3Lane|big6Lane)\[(\d+)\]"    # the gate lambda
 )
 
 
@@ -88,7 +89,7 @@ def main():
     # Widening guard: the tester's bound must match the map size, so adding an axis
     # on one side without the other is caught here.
     ptext = PARAMS.read_text(encoding="utf-8", errors="replace")
-    for fn, store in (("cv3LaneModulated", "cv3Lane"), ("big5LaneModulated", "big5Lane")):
+    for fn, store in (("cv3LaneModulated", "cv3Lane"), ("big6LaneModulated", "big6Lane")):
         m = re.search(rf"bool\s+{fn}\(int lane\).*?lane\s*>\s*(\d+)", ptext, re.S)
         if not m:
             bad.append(f"MonsoonParameterManager.hpp: could not read {fn}'s lane bound")
@@ -109,7 +110,7 @@ def main():
 
     print(
         f"lint_mod_arc_gate_pairing: OK — {checked} arc(s) gate on their own axis; "
-        "cv3Lane and big5Lane bounds match their maps"
+        "cv3Lane and big6Lane bounds match their maps"
     )
     return 0
 

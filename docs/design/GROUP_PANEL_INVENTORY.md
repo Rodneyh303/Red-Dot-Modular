@@ -40,7 +40,7 @@ Causeway (future, Straits-like poly fold).
 - Tuning authority: **0/1 of {Colonnades | Colonnades Duo | Sikit}** — mutually exclusive (one
   tuning/scale authority per Monsoon; single writer of weight[]/cents[] — MicroTuning pairing).
   KNOBS (faders/cents) + file load. (Colonnades=12 faders+cents; Duo=24; Sikit=12 cents only.)
-- **0/1 Junction** — Big-5 pattern-knob CV mod (note value, variation, legato, rest, accent). JACKS.
+- **0/1 Junction** — Big-6 pattern-knob CV mod (note value, variation, legato, rest, accent, q-mix). JACKS.
 - **0/1 Raffles** — dice/draw CV (slew/mix) + die-action gates. JACKS.
 - **0/1/2 Interchange** — semitone + octave CV mod. TWO is meaningful ONLY with Colonnades Duo:
   each Interchange drives one 12-degree half (targetHalf 1 -> 0..11, 2 -> 12..23); a 2nd on a

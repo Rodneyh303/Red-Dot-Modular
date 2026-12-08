@@ -80,6 +80,18 @@ MODULATES (counter-scrub, addressing) sweeps slew/mix -> blocked until fixed.
 7. **Finish Straits** — panel art, VAR/LEG lanes. (Range lane moved to #3 addressing.)
 8. **Causeway** — LAST. CV-mod expander; inherits Straits wave/seam helpers + owner model; modulates
    features that must exist first.
+   **Causeway unlocks JUNCTION'S DEPRECATION** (Rodney, 2026-12-08). Causeway's CV inputs are 16-channel
+   with ch0 = mono and it carries MONO_REST_ATT / MONO_ACCENT_ATT / MONO_QMIX_ATT, so for REST, ACCENT
+   and QMIX it already does everything Junction does — Junction is duplication on those three today.
+   What Causeway lacks is VARIATION and LEGATO (both poly lanes since the 5->7 consolidation, so they
+   belong there anyway) and NOTE VALUE, which is global and would need a mono-only row. Give Causeway
+   those three and Junction is fully redundant and can go.
+   The ordering is macro -> east -> straits -> causeway: fixing Causeway comes after Straits, which
+   comes after East, which comes after Macro. Junction stays as-is until then — on 2026-12-08 it gained
+   a sixth row (q-mix) rather than waiting, because that was the smaller change, and its six param
+   sites come back to the de-param budget when it is deprecated rather than converted. The Junction
+   CONCEPT — a column of CV + attenuverter rows feeding a host's knobs — is reusable for another
+   module later, so deprecating it is not discarding the panel.
 
 ### Counter-scrub display idea (maybe) — override display slew during scrub, via LOCK MODE
 During counter-scrub you navigate by POSITION in the probability sequence -> want to SEE the underlying
