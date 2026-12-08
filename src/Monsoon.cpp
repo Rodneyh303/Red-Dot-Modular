@@ -1693,7 +1693,10 @@ void Monsoon::process(const ProcessArgs& args) {
             modViz.melodyMix  = paramManager->getMelodyMixNorm();
             modViz.qmixMix    = paramManager->getQmixMixNorm();    // Task 4 (QMIX)
             modViz.activeCv3  = paramManager->anyCv3Modulated();
-            for (int i = 0; i < 5; ++i) modViz.cv3Lane[i] = paramManager->cv3LaneModulated(i);   // CV3 = 5 Big-5 targets (not POLY_LANES)
+            // CV3 has SIX axes, not five, and not lanes: R slew, M slew, R mix, M mix,
+            // Q slew, Q mix. cv3Offsets is [6] and cv3LaneModulated bounds at 5, so this
+            // loop stopping at 5 left Q mix with an offset no arc could show.
+            for (int i = 0; i < 6; ++i) modViz.cv3Lane[i] = paramManager->cv3LaneModulated(i);
             for (int i = 0; i < 12; ++i) modViz.semitone[i] = paramManager->getSemitoneNorm(i);
             modViz.octaveLo   = paramManager->getOctaveLoNorm();
             modViz.octaveHi   = paramManager->getOctaveHiNorm();
@@ -1920,7 +1923,11 @@ void Monsoon::process(const ProcessArgs& args) {
         MONSOON_PROF_BEGIN(ctrl_dna);   // dna: spreadTargetMode mirror + Sands pipeline
         // Mirror the per-lane spread target mode onto the engine so the spread path
         // (which only has PatternEngine&) can read it without a Monsoon pointer.
-        for (int l = 0; l < 5; ++l)
+        // All seven: the store is spreadTargetMode[7], the accessors bound at < 7, and
+        // PatternEngine's mirror is std::array<uint8_t, PL_LANES>. This loop ran to 5, so
+        // VARIATION's and LEGATO's target mode never reached the engine and sat at their
+        // init value whatever the UI said. (2026-12-08, the five-lane sweep.)
+        for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l)
             engine.pe.spreadTargetMode[l] = getSpreadTargetMode(l);
         engine.beginStrandWriteBlock();   // reset the per-block strand-writer ledger (ships; logs only)
         // Back-pointer set BEFORE processDNA: the SandsManager gMon null-walk rescue

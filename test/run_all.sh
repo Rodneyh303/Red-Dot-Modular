@@ -147,6 +147,8 @@ TESTS=(
   "test_dice_undo|$PE"   # G1 of lock+undo sweep (#377): dice-undo RESTORE contract - undo/redo round-trip reproduces exact pre/post-roll pattern, ORDER-MATTERS (seed zeros drawCtr so ctr set after), rhythm/melody/qmix stream independence. restore*Dice replicated rack-free; SPSC diceUndoRing plumbing left to feel-test
   "test_macro_own_output|$PE $SE $GS"   # CC_PROMPT_macro_output_east_leak: the backwards-delegation contract — East's spread on an East-delegated lane must not reach Macro's prob OUT (who-responds at the source; the bars were already one-way-fixed)
   "test_macro_lane_authority|$SE $GS $PE $CE"   # CC_PROMPT_MACRO_LANE_LOR_AUTHORITY: option C, the gate the four earlier fixes missed -- crosses the write/read boundary. numPolyVoices==0 (no poly expander), author a lane length of 32 through the GLOBAL store + pushMacroLaneLorEditor, assert the display seam macroLaneDisplayLor reads it back (not the 16 seed the per-voice row kept). FAILS on the pre-flip seam (per-voice read), PASSES once the seam reads effectiveMacroLaneLor
+  "test_lane_strand_identity|$SE $GS $PE $CE"   # LaneMapping's "editor lane == strand index" law, both directions. A STRND[7] table in MonsoonExpanderManager held the PRE-renumber order {3,0,1,4,2,5,6} indexed by a PL_* lane: 5 of 7 entries wrong, so a window dragged on MELODY landed on REST. VARIATION/LEGATO were its only fixed points, which is why only variation reversed in Rack
+  "test_macro_lane_mod_arcs|$SE $GS $PE $CE"   # the Macro modulation wireframe: before the latch the preview must lead the effective read by the un-latched CV, after it the two converge. macroLaneDisplayPreview had been written as a delegation to effectiveMacroLaneLor, making the gap identically zero and the arcs invisible
   "test_mode_b_gate|$SE $GS $PE"
   "test_mode_b_gap|$SE $GS $PE"
   "test_gate_mode_agnostic|$SE $GS $PE"
@@ -696,6 +698,26 @@ if [ -z "$filter" ] || [[ "edwidth" == *"$filter"* ]]; then
     printf "  \033[33m?\033[0m  editor width authority SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_editor_width_authority.py"; then
     note_fail "editor width authority"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "polylanecoverage" == *"$filter"* ]]; then
+  echo "poly lane coverage:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  poly lane coverage SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_poly_lane_coverage.py"; then
+    note_fail "poly lane coverage"
+  fi
+  echo "-----"
+fi
+
+if [ -z "$filter" ] || [[ "lanestrandtable" == *"$filter"* ]]; then
+  echo "no lane->strand table:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \033[33m?\033[0m  no lane->strand table SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_no_lane_strand_table.py"; then
+    note_fail "no lane->strand table"
   fi
   echo "-----"
 fi

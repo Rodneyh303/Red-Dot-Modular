@@ -907,8 +907,17 @@ struct Monsoon : Module {
         // Each arc gates on ITS OWN lane so an unmodulated knob never draws even when
         // a sibling lane is modulated. Kept at struct END to avoid shifting the
         // offsets of the fields above (ABI hygiene for incremental builds).
+        // The Junction expander's CV targets: NOTEVAL, VARIATION, LEGATO, REST, ACCENT.
+        // Five because Junction_panel_dark.svg carries five CV jacks and no QMIX one.
+        // NOT the Sands poly lanes, which are seven on both Macro and East.
         bool  big5Lane[5] = {false,false,false,false,false};
-        bool  cv3Lane[5]  = {false,false,false,false,false};  // 5 poly lanes: REST/MEL/OCT/ACC/QMIX
+        // The CV3 AXES, not lanes: R slew(0), M slew(1), R mix(2), M mix(3), Q slew(4),
+        // Q mix(5) -- the same order as ParameterManager::cv3Offsets, which is [6] and
+        // whose cv3LaneModulated() bounds at 5. This was [5] with the comment "5 poly
+        // lanes: REST/MEL/OCT/ACC/QMIX", wrong in both the space and the count: Q mix had
+        // an offset the arc could never show, because the copy loop in Monsoon.cpp stopped
+        // at 5 and there was no sixth flag to copy into.
+        bool  cv3Lane[6]  = {false,false,false,false,false,false};
         // Per-lane pitch flags: 0..11 = semitones, 12 = octaveLo, 13 = octaveHi.
         bool  pitchLane[14] = {false};
     } modViz;
@@ -1620,7 +1629,9 @@ struct Monsoon : Module {
         if (getSpreadApplyOnModeChange(lane)) applySpreadDefault(lane);
     }
 
-    // MACRO accessors — stride 5 poly lanes (QMIX-widened; was 4). laneCol spans lane*4+col over
+    // MACRO accessors — stride POLY_LANES (seven). getMacroTap is (v*7 + lane)*2 + which;
+    // the comment here read "stride 5 poly lanes" while the code one line down strided 7.
+    // laneCol spans lane*4+col over
     // 5 lanes → row stride 20 for macroAtten (was 16). lane 0..4, item/col 0..3, v 0..15.
     // V1→voice-0 unification: eastOwns has 16 rows (0..15). Row 0 = V1 (was 15);
     // rows 1..15 = V2..V16 (poly bank index + 1). Phase A: V1 = index 0, consistent

@@ -243,14 +243,18 @@ struct StraitsEastSandsVisual : Module {
     // Per-voice, per-lane EFFECTIVE spread (interp param + per-voice/lane CV·att,
     // clamped, after combineSpread) — published by MonsoonExpanderManager each
     // sync so the East spread trimpot mod-arc can show the viewed voice's value.
-    // lane: 0=REST 1=MELODY 2=OCTAVE 3=ACCENT 4=QMIX. Bipolar-ish 0..1 interp domain.
-    // 5 poly lanes (QMIX-widened; was [15][4]). The spread-arc getModNorm reads lane up to 4.
-    std::array<std::array<float, dotModular::SandsGrid::POLY_LANES>, kVoiceSlots> polySpreadEffective = {};   // 5 lanes (REST/MEL/OCT/ACC/QMIX)
+    // Indexed by EDITOR lane, identity (StraitsEastSandsVisual.cpp: `const int lane = el`),
+    // over the full complement: 0=MEL 1=OCT 2=QMIX 3=REST 4=ACC 5=VAR 6=LEG. Bipolar-ish
+    // 0..1 interp domain. The array has always been POLY_LANES wide; the comment here said
+    // five lanes in REST-first order, wrong in both the count and the order.
+    std::array<std::array<float, dotModular::SandsGrid::POLY_LANES>, kVoiceSlots> polySpreadEffective = {};
 
     // Probability CV out config (persisted): scale 0=0..1V,1=0..5V,2=0..10V; S&H vs
     // continuous. probHeld/probLastStep per (lane, channel) for S&H (ch0=master, 1..15
-    // = voices → index [lane][0..15]). 5 poly lanes (QMIX-widened; was [4][16] — the
-    // process() prob-out S&H loop writes lane up to POLY_LANES-1=4, so [4] overflowed).
+    // = voices → index [lane][0..15]). The full complement: the process() prob-out S&H loop
+    // writes lane up to POLY_LANES-1, which is 6. (This read "5 poly lanes ... up to
+    // POLY_LANES-1=4"; the arrays were already POLY_LANES wide, only the arithmetic in the
+    // comment was stale.)
     std::array<std::array<float, kVoiceSlots>, dotModular::SandsGrid::POLY_LANES> probHeld = {};
     std::array<std::array<int, kVoiceSlots>, dotModular::SandsGrid::POLY_LANES> probLastStep{};
 

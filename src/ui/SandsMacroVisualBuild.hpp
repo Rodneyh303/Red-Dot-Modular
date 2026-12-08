@@ -84,7 +84,10 @@ void buildSandsMacroControls(W* w, const ControlSite& site,
             StraitsMacroVisualIds::PROB_OUT_START + el,
             std::function<void(redDot::GoldPolyPort*)>(themeOut));
 
-    // ── Left section: 5 poly lanes × (4 CV jacks + 4 attens + 1 spread) ──
+    // ── Left section: the FULL lane complement × (4 CV jacks + 4 attens + 1 spread) ──
+    // Seven, not five: the panel carries input_cv_0..6 (28 jacks), param_atten (28),
+    // param_spr (7), param_dir (7) and input_dir_mod (7). The loop below already ran
+    // POLY_LANES; only this comment said otherwise.
     // Anchor row = editor lane el; store/id = the same lane (identity).
     for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
         for (int c = 0; c < 4; ++c)

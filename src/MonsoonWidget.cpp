@@ -1670,7 +1670,10 @@ void MonsoonWidget::appendContextMenu(ui::Menu* menu) {
                 sub->addChild(new ui::MenuSeparator);
                 // ── Module-level: apply each lane's own current-mode default ──
                 sub->addChild(createMenuItem("Apply defaults to all lanes", "",
-                    [=]() { for (int l = 0; l < 5; ++l) m->applySpreadDefault(l); }));
+                    // ALL lanes means all seven -- the panel carries param_spr_0..6 and the
+                    // store is 7 wide. This ran to 5, so the item did not do what it said for
+                    // VARIATION and LEGATO.
+                    [=]() { for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) m->applySpreadDefault(l); }));
             }));
         }
 
