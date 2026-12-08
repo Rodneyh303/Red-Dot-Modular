@@ -526,15 +526,17 @@ namespace MonsoonIds {
         NUM_RAFFLES_INPUTS
     };
 
-    // ── Junction expander (the big-5 pattern-knob modulation) ───────────────────
-    // 5 CV + attenuverters summing into NOTE VALUE / VARIATION / LEGATO / REST /
-    // ACCENT. Own port enums (0-based).
+    // ── Junction expander (the big-6 pattern-knob modulation) ───────────────────
+    // 6 CV + attenuverters summing into NOTE VALUE / VARIATION / LEGATO / REST /
+    // ACCENT / QMIX. Own port enums (0-based). QMIX added 2026-12-08: it is one of
+    // Monsoon's big knobs and was the only one Junction could not reach.
     enum JunctionParamIds {
         JUNCTION_NOTEVAL_ATT = 0,
         JUNCTION_VARIATION_ATT,
         JUNCTION_LEGATO_ATT,
         JUNCTION_REST_ATT,
         JUNCTION_ACCENT_ATT,
+        JUNCTION_QMIX_ATT,
         NUM_JUNCTION_PARAMS
     };
     enum JunctionInputIds {
@@ -543,6 +545,7 @@ namespace MonsoonIds {
         JUNCTION_LEGATO_CV,
         JUNCTION_REST_CV,
         JUNCTION_ACCENT_CV,
+        JUNCTION_QMIX_CV,
         NUM_JUNCTION_INPUTS
     };
 
@@ -873,7 +876,7 @@ struct Monsoon : Module {
     // isActive is gated by the relevant flag (read directly here, or via
     // findMonsoonEitherSide from the expander widgets).
     bool modVizMonsoonMelody = true;  // the 12 semitone + 2 octave pitch sliders (Interchange)
-    bool modVizMonsoonOther  = true;  // big-5 knobs + slew/mix (Junction/CV2/CV3/Raffles)
+    bool modVizMonsoonOther  = true;  // big-6 knobs + slew/mix (Junction/CV2/CV3/Raffles)
     bool modVizEast          = true;  // Straits East per-voice rest + spread arcs
     bool modVizWest          = true;  // Straits West per-voice rest arcs
     bool modVizMacro         = true;  // Macro spread arcs
@@ -889,9 +892,10 @@ struct Monsoon : Module {
     // is harmless for a visual. Extend this struct as more controls are covered
     // (slew/mix/bpm/global len-off/pitch/per-voice rest).
     struct ModViz {
-        // Big-5 effective values, normalised 0..1 (NOTE_VALUE is /8).
+        // Big-6 effective values, normalised 0..1 (NOTE_VALUE is /8).
         float noteValue = 0.f, variation = 0.f, legato = 0.f, rest = 0.f, accent = 0.f;
-        bool  active = false;   // any big-5 modulation source present this frame
+        float qmixLevel = 0.f;  // the q-mix THRESHOLD knob, native 0..1 (Junction row 5)
+        bool  active = false;   // any big-6 modulation source present this frame
         // Slew + mix effective values, normalised 0..1 (all native 0..1).
         // Modulated via CV3 (cv3Offsets). activeCv3 gates their arcs.
         float rhythmSlew = 0.f, melodySlew = 0.f, rhythmMix = 0.f, melodyMix = 0.f;
@@ -910,7 +914,7 @@ struct Monsoon : Module {
         // The Junction expander's CV targets: NOTEVAL, VARIATION, LEGATO, REST, ACCENT.
         // Five because Junction_panel_dark.svg carries five CV jacks and no QMIX one.
         // NOT the Sands poly lanes, which are seven on both Macro and East.
-        bool  big5Lane[5] = {false,false,false,false,false};
+        bool  big6Lane[6] = {false,false,false,false,false,false};   // 5 = q-mix level
         // The CV3 AXES, not lanes: R slew(0), M slew(1), R mix(2), M mix(3), Q slew(4),
         // Q mix(5) -- the same order as ParameterManager::cv3Offsets, which is [6] and
         // whose cv3LaneModulated() bounds at 5. This was [5] with the comment "5 poly

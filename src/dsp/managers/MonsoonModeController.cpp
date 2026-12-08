@@ -257,12 +257,13 @@ void ModeController::updatePatternInput() {
     currentPatternInput.rhythmMix         = paramManager.getRhythmMix();
     currentPatternInput.melodyMix         = paramManager.getMelodyMix();
     currentPatternInput.qmixMix           = paramManager.getQmixMix();    // Task 4 (QMIX)
-    // Junction expander: 5 big-5 CV (x attenuverter) -> offsets the param getters add.
-    // CV normalised 0..10V -> 0..1, scaled bipolar by the attenuverter.
+    // Junction expander: 6 big-6 CV (x attenuverter) -> offsets the param getters add.
+    // CV normalised 0..10V -> 0..1, scaled bipolar by the attenuverter. Row 5 (q-mix)
+    // added 2026-12-08; the ids are contiguous so the loop bound is the only change.
     paramManager.clearJunctionOffsets();
     if (mainModule && mainModule->expanderManager.cachedJunctionExpander) {
         rack::Module* sg = mainModule->expanderManager.cachedJunctionExpander;
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 6; ++i) {
             float cv  = sg->inputs[MonsoonIds::JUNCTION_NOTEVAL_CV + i].getVoltage() / 10.f;
             float att = sg->params[MonsoonIds::JUNCTION_NOTEVAL_ATT + i].getValue();
             paramManager.setJunctionOffset(i, cv * att);

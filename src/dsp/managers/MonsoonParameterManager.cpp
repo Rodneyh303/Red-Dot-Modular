@@ -108,9 +108,13 @@ float ParameterManager::getAccent() const {
 }
 
 // Task 4 (QMIX): the level the mono voice's q-mix draw is thresholded against, mirroring
-// getRest()/getAccent() (0..1 probability domain). Rack param auto-serialized; no CV yet.
+// getRest()/getAccent() (0..1 probability domain). Rack param auto-serialized.
+// Junction row 5 sums in here (2026-12-08), the same shape as getRestUnclamped's
+// junctionOffsets[3]. cv2Offsets[5] is in the sum for symmetry with the other big-6
+// getters but is never written — CV2 has no q-mix mode, its mode 5 being the quantiser.
 float ParameterManager::getQmixLevel() const {
-    return clampv(readParam_(QMIX_LEVEL_PARAM, 0.f, 1.f), 0.f, 1.f);
+    return clampv(readParam_(QMIX_LEVEL_PARAM, 0.f, 1.f)
+                  + junctionOffsets[5] + cv2Offsets[5], 0.f, 1.f);
 }
 
 bool ParameterManager::anyPitchModulated() const {

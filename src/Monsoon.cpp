@@ -1640,7 +1640,7 @@ void Monsoon::process(const ProcessArgs& args) {
 
 
 
-    // ── Modulation-viz snapshot (normalised effective big-5 values) ──
+    // ── Modulation-viz snapshot (normalised effective big-6 values) ──
     // Published EVERY sample (not throttled) so the knob mod-arcs' modulated value
     // tracks the live param with ≤1-sample lag. When this was throttled, a manual
     // knob turn raced ahead of the snapshot by up to a throttle interval, and the
@@ -1682,10 +1682,11 @@ void Monsoon::process(const ProcessArgs& args) {
             modViz.accent    = accentEff;
             const bool causewayRestMod   = std::fabs(restEff   - restBase)   > 1e-4f;
             const bool causewayAccentMod = std::fabs(accentEff - accentBase) > 1e-4f;
-            modViz.active    = paramManager->anyBig5Modulated() || causewayRestMod || causewayAccentMod;
-            for (int i = 0; i < 5; ++i) modViz.big5Lane[i] = paramManager->big5LaneModulated(i);
-            modViz.big5Lane[3] = modViz.big5Lane[3] || causewayRestMod;    // lane 3 = rest
-            modViz.big5Lane[4] = modViz.big5Lane[4] || causewayAccentMod;  // lane 4 = accent
+            modViz.qmixLevel = paramManager->getQmixLevel();   // native 0..1, Junction row 5
+            modViz.active    = paramManager->anyBig6Modulated() || causewayRestMod || causewayAccentMod;
+            for (int i = 0; i < 6; ++i) modViz.big6Lane[i] = paramManager->big6LaneModulated(i);
+            modViz.big6Lane[3] = modViz.big6Lane[3] || causewayRestMod;    // lane 3 = rest
+            modViz.big6Lane[4] = modViz.big6Lane[4] || causewayAccentMod;  // lane 4 = accent
             modViz.rhythmSlew = paramManager->getRhythmSlewNorm();
             modViz.melodySlew = paramManager->getMelodySlewNorm();
             modViz.qmixSlew   = paramManager->getQmixSlewNorm();   // Task 4 (QMIX)
