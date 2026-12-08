@@ -158,7 +158,9 @@ struct SpreadManager {
     int activeVoiceCount = std::min(getActiveVoiceCount(), numVoices);
     if (activeVoiceCount <= 0) {
       if (avgValid_ && avgChecksum_ == 0.f) return;
-      for (int l = 0; l < 5; ++l) for (int s = 0; s < 16; ++s) avgCache_[l][s] = 0.5f;
+      // avgCache_ is 7 lanes wide; this reset ran to 5, so on the no-active-voices path
+      // VARIATION and LEGATO kept whatever stale averages were left behind.
+      for (int l = 0; l < 7; ++l) for (int s = 0; s < 16; ++s) avgCache_[l][s] = 0.5f;
       avgChecksum_ = 0.f; avgValid_ = 1; return;
     }
     // Cheap checksum: active count + a few sampled cells. Catches re-rolls and

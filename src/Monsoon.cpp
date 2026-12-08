@@ -1923,7 +1923,11 @@ void Monsoon::process(const ProcessArgs& args) {
         MONSOON_PROF_BEGIN(ctrl_dna);   // dna: spreadTargetMode mirror + Sands pipeline
         // Mirror the per-lane spread target mode onto the engine so the spread path
         // (which only has PatternEngine&) can read it without a Monsoon pointer.
-        for (int l = 0; l < 5; ++l)
+        // All seven: the store is spreadTargetMode[7], the accessors bound at < 7, and
+        // PatternEngine's mirror is std::array<uint8_t, PL_LANES>. This loop ran to 5, so
+        // VARIATION's and LEGATO's target mode never reached the engine and sat at their
+        // init value whatever the UI said. (2026-12-08, the five-lane sweep.)
+        for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l)
             engine.pe.spreadTargetMode[l] = getSpreadTargetMode(l);
         engine.beginStrandWriteBlock();   // reset the per-block strand-writer ledger (ships; logs only)
         // Back-pointer set BEFORE processDNA: the SandsManager gMon null-walk rescue
