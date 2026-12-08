@@ -282,6 +282,16 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // could move while the strand write pushed that seed over East's authored value.
         // A leftover of the 5->7 consolidation, the same era and the same class as the
         // STRND table that had five of its seven entries in the pre-renumber order.
+        // LIVE per-move write (the onRangeEdit twin): the store follows the hand so the drop
+        // has nothing to catch up on. No history action here -- onLorCommit below pushes the
+        // one undo entry on release, from the reducer's before/after pair.
+        visualEditor->onLorEdit = [this](int lane, int L, int O, int R) {
+            auto* m = getMonsoon(); if (!m) return;
+            if (lane < 0 || lane >= dotModular::SandsGrid::POLY_LANES) return;
+            m->setGlobalLor(lane, 0, (float)std::max(1, L));
+            m->setGlobalLor(lane, 1, (float)O);
+            m->setGlobalLor(lane, 2, (float)R);
+        };
         visualEditor->onLorCommit = [this](int lane, const int before[3], const int after[3]) {
             auto* m = getMonsoon(); if (!m) return;
             if (lane < 0 || lane >= dotModular::SandsGrid::POLY_LANES) return;

@@ -202,6 +202,17 @@ struct SandsVisualEditorV4 : rack::TransparentWidget {
   // length/offset/rotation triple BEFORE and AFTER the drag. The host pushes a Rack history
   // action against the STORE (getLorBase/setLorBase) so the drag is Ctrl+Z-undoable. The
   // editor stays decoupled from the module/store -- it only reports the change.
+  // The lane window's LIVE per-move write, the twin of onRangeEdit for the strip. The host
+  // writes its store from this, so the engine tracks the hand DURING the drag; onLorCommit
+  // below still fires once on release for the undo action.
+  //
+  // Lanes had only the commit for a long time, and nothing noticed because
+  // StraitsSandsMacroVisualWidget::saveLOR() pushed every lane's edit values into the store
+  // from step() every frame -- an accidental live write. That loop also clobbered edits made
+  // on any other surface, so it was deleted (2026-12-08); removing it exposed the gap as a
+  // one-frame flicker on drop, the feed showing the pre-drag engine value before the commit's
+  // store write reached it. The fold band, which never had saveLOR, had flickered all along.
+  std::function<void(int lane, int L, int O, int R)> onLorEdit;                 // per move
   std::function<void(int lane, const int before[3], const int after[3])> onLorCommit;
   // (the drag's before/after pair lives in lorDrag — the reducer keeps it for the commit)
 
@@ -1652,6 +1663,10 @@ struct SandsVisualEditorV4 : rack::TransparentWidget {
     L.length   = lorDrag.window[0];
     L.offset   = lorDrag.window[1];
     L.rotation = lorDrag.window[2];
+    // Live store write, so the engine follows the hand and the drop has nothing to catch up
+    // on (the onRangeEdit precedent, one lane at a time -- never a loop over lanes, which is
+    // what made saveLOR a clobberer; lint_global_lor_single_writer pins that distinction).
+    if (onLorEdit) onLorEdit(lane, L.length, L.offset, L.rotation);
     // Reflect the dragged edit values in the display immediately so the window
     // follows the hand; next process frame re-applies any CV on top.
     // BUT under lock, do NOT sync: the display must stay frozen at the committed (pre-lock)
