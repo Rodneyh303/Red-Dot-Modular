@@ -2093,8 +2093,8 @@ void Monsoon::process(const ProcessArgs& args) {
         // mask-step-1 pinned to the row's R). All-cycle defaults are byte-neutral: no
         // gating anywhere, the output path is untouched at defaults.
         engine.pushMaskEditor(
-            &editor.maskMacroPatternBits, editor.maskMacroKind, editor.maskMacroFollowR,
-            editor.maskEastPatternBits, editor.maskEastKind, editor.maskEastFollowR,
+            &editor.maskMacroPatternBits, editor.maskMacroKind,
+            editor.maskEastPatternBits, editor.maskEastKind,
             resolvedMaskOwn_);   // CA4: resolved, like the voice lane above
 
         // (B) VOICE-LOR PARITY: the L/O/R CV fold — the voice range's mod jacks, applied

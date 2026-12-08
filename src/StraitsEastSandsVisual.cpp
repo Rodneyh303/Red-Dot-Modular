@@ -1890,8 +1890,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             visualEditor->previewViz = monsoon->modVizEast;
             // The mask surface reads the ENGINE's effective pattern (the UI-completion
             // unify — display-reads-engine): cycle = all-lit (visibly different from
-            // Range), range = the window, painted = the ANCHORED working copy (which
-            // ROTATES with R when follow-R is on — the visible effect). The window
+            // Range), range = the window, painted = the ANCHORED working copy (STATIC:
+            // fixed to absolute global steps, R does not move it). The window
             // edge markers (the LOR editing affordance) still draw alongside.
             visualEditor->setRangeMask(true,
                 eng.effectiveOutputMask(dotModular::VoiceResolver::slot(v + 1)));

@@ -1007,9 +1007,11 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // maskMacroAnchorR_ and rotMaskRing are GONE. Follow-R was retired on 2026-11-21
     // (the painted mask is static, fixed to global-step positions) and the push has
     // hard-coded `followR = false` ever since, so every branch that read these was
-    // unreachable — a compile-time constant guarded it. The patch flag is still
-    // ACCEPTED by pushMaskEditor and ignored, so a patch saved with it on loads and
-    // plays static; test_follow_r_retired pins that. There is no anchor R any more:
+    // unreachable — a compile-time constant guarded it. (2026-12-08) the last of it
+    // is gone too: pushMaskEditor's accept-and-ignore parameters and the
+    // editorMask{Macro,East}FollowR save/load keys are DELETED, so an old patch's
+    // flag is simply not read — no backward compatibility for saved patches, per
+    // CLAUDE.md. lint_no_follow_r.py keeps it out. There is no anchor R any more:
     // the anchored copy is the painted bits as authored, and maskLastPushed_ alone
     // decides when to re-anchor (repaint or load).
     // (DESYNC abs1 ruling) the RING is a parameter: the output gate passes the CURRENT
@@ -1035,18 +1037,19 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     }
     // The per-block authoring push (Monsoon's float mask rows -> this store), the
     // pushVoiceLorEditor discipline: pure + rack-free (plain floats), clamps mirror
-    // the store frame (kind 0..2, cells != 0 -> play bit, followR/local != 0), the
+    // the store frame (kind 0..2, cells != 0 -> play bit, local != 0), the
     // ALL-CYCLE default lands byte-identically on the reset() seed (no gating — the
     // goldens' precondition on the module path). Runs AFTER pushVoiceLorEditor in
     // Monsoon::process so the base rotation it re-pins against is the current one.
     // Repaint detection: a pushed pattern that differs from the last pushed pattern
-    // re-anchors the working copy at the pushed base R (a paint or a load — the
-    // anchor law's "the paint was made at the painted R"); an unchanged pattern with
-    // a moved base R re-pins (rotates) the working copy — the base knob moves the
-    // mask. Painted rows never re-pin on R (fixed to absolute phrase steps).
-    void pushMaskEditor(const uint64_t* macroPatternBits, float macroKind, float macroFollowR,
+    // re-anchors the working copy (a paint or a load). There is no R term — the
+    // painted mask is fixed to absolute phrase steps, so the base knob never moves
+    // it (FOLLOW-R RETIRED 2026-11-21, machinery DELETED 2026-11-30, the accept-and-
+    // ignore parameters DELETED 2026-12-08: no backward compatibility for saved
+    // patches).
+    void pushMaskEditor(const uint64_t* macroPatternBits, float macroKind,
                         const uint64_t* eastPatternBits, const float* eastKind,
-                        const float* eastFollowR, const float* localEast);
+                        const float* localEast);
     // (A4) THE BASE-MODE READ LAW: ABS1's read runs the FULL PHRASE (the corrected
     // model — "read runs full phrase, output silenced outside the LOR"): the voice
     // frame behaves as IDENTITY for the READ (recomputeVoiceDrivers_ takes the

@@ -203,10 +203,10 @@ static void paint32(SequencerEngine& eng) {
     uint64_t macroBits[1] = { kMacroP };
     const float macroKind = 2.f;   // MASK_PAINTED
     uint64_t eastBits[16];
-    float    eastKind[16], eastFollowR[16], localEast[16];
+    float    eastKind[16], localEast[16];
     for (int v = 0; v < 16; ++v) {
         eastBits[v] = dm::kMaskLenMask;   // CYCLE default — the all-on degenerate
-        eastKind[v] = 0.f; eastFollowR[v] = 0.f; localEast[v] = 0.f;
+        eastKind[v] = 0.f; localEast[v] = 0.f;
     }
     eastBits[kEastA - 1] = kPatA; eastKind[kEastA - 1] = 2.f; localEast[kEastA - 1] = 1.f;
     eastBits[kEastB - 1] = kPatB; eastKind[kEastB - 1] = 2.f; localEast[kEastB - 1] = 1.f;
@@ -217,7 +217,7 @@ static void paint32(SequencerEngine& eng) {
                                           // without it effectiveVoiceLor reads the MACRO LOR and the region is 0..15
     eng.voiceLorRef(vs, SequencerEngine::LOR_LEN) = kDynLen;
     eng.voiceLorRef(vs, SequencerEngine::LOR_OFF) = kDynOff;
-    eng.pushMaskEditor(macroBits, macroKind, 0.f, eastBits, eastKind, eastFollowR, localEast);
+    eng.pushMaskEditor(macroBits, macroKind, eastBits, eastKind, localEast);
 }
 
 // Lane LORs whose OWN walks cross the bar line / wrap the ring (Forward everywhere —
