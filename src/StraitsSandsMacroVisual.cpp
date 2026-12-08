@@ -944,21 +944,14 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // (P1/G1 no-hide: the old V1 atten-masking rectangle was removed — Macro's left
         // attenuverters are always visible, including on the V1 tab.)
 
-        bool isLight = false;
-        if (auto* mon = getMonsoon()) isLight = mon->lightTheme;
-
+        // Nothing extra is painted here now: the send column headers moved to the
+        // SandsMacroSendSubpanel (see the note above). The font is still faced in case a
+        // header returns. The leftover `head`/`anchorMM` scaffolding was removed — it was
+        // set but never drawn, and the GCC build warned -Wunused-but-set-variable on both.
         auto font = APP->window->loadFont(rack::asset::system("res/fonts/DejaVuSans-Bold.ttf"));
         if (!font) font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(vg, font->handle);
-
-        NVGcolor head = isLight ? nvgRGB(40,44,52) : nvgRGB(210,214,222);
-
-        auto anchorMM = [&](const std::string& name, bool& ok) -> Vec {
-            if (NSVGshape* s = findNamed(name)) { ok = true; return centerOf(s); }   // px
-            ok = false; return Vec(0, 0);
-        };
-
     }
 };
 
