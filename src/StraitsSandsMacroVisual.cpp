@@ -335,15 +335,28 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
     // editorGlobalLor). The 12 globalDnaId params were a redundant mirror of it; removing them
     // leaves get/setGlobalLor as the single source. lane here is the ENGINE lane, matching
     // getGlobalLor's indexing.
-    void saveLOR() {
+    // saveLOR() DELETED 2026-12-08. It pushed all seven lanes' EDIT values into the store
+    // from step(), EVERY FRAME, unconditionally -- so this widget continuously asserted its
+    // own local copy over the store that the comment above calls "the single source".
+    //
+    // With a Macro fold band also attached, that silently rejected every edit made anywhere
+    // else: the band's onLorCommit wrote the store on drop, and the next frame this loop
+    // overwrote it with THIS editor's edit values, which are still the pre-edit ones because
+    // the per-frame feed only refreshes disp* and never the edit values. Rodney saw the band's
+    // window snap back to its pre-drag position on drop while the standalone panel never
+    // moved, and confirmed the edit sticks with the standalone removed.
+    //
+    // Whichever widget ran step() last won. The store-backed model has exactly one writer --
+    // onLorCommit -- so the pull below replaces it: the store is the authority and this
+    // editor's edit values follow it.
+    //
+    // The pull is SUPPRESSED while a lane gesture is live, or it would fight the hand: the
+    // move handler writes the edit values every move and the commit writes the store on
+    // release, so between press and release the hand owns them.
+    void pullLOR() {
         if (!module || !visualEditor) return;
-        auto* mm = getMonsoon(); if (!mm) return;
-        for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {   // l = engine lane
-            const auto& lane = visualEditor->currentState.lanes[l];
-            mm->setGlobalLor(l, 0, (float)lane.length);
-            mm->setGlobalLor(l, 1, (float)lane.offset);
-            mm->setGlobalLor(l, 2, (float)lane.rotation);
-        }
+        if (visualEditor->laneDragLive()) return;   // the hand owns the edit values mid-gesture
+        loadLOR();
     }
     void loadLOR() {
         if (!module || !visualEditor) return;
@@ -525,7 +538,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // getMacroSend/setMacroSend for the live view voice directly). The old per-voice
         // load/store sync dance and its clobber guard are gone -- no display proxy to sync.
 
-        saveLOR();
+        pullLOR();   // store -> this editor's edit values (was saveLOR, which pushed the other way)
         // (syncPatternEngineToEditor DELETED — CC_PROMPT_UI_TO_RESOLVER_SPEC step 2: its
         //  probability writes were dead the same frame — the loop below overwrote all 7
         //  lanes from the ONE accessor — and its SpreadManager::getInterpolatedValue path
