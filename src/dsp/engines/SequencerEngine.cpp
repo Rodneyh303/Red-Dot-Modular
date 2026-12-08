@@ -387,18 +387,17 @@ void SequencerEngine::macroLaneDisplayPreview(int lane, int& L, int& O, int& R, 
 // runs AFTER pushVoiceLorEditor so the base rotation it re-pins against is the
 // current one). Clamps: kind 0..2; the pattern bits arrive as the DECIDED uint64
 // integer representation, ring-masked (the store boundary clamps on write).
-// followR/local != 0. The ALL-CYCLE default (kinds 0, patterns all-on) lands
+// local != 0. The ALL-CYCLE default (kinds 0, patterns all-on) lands
 // byte-identically on the reset() seed — no gating anywhere, the goldens' output
 // path is untouched. The ANCHOR LAW lives here (the push IS the per-block
 // "per step" check): a pushed pattern that differs from the last pushed pattern is
-// a PAINT (or a patch load) — the working copy re-anchors at the pushed base R;
-// an unchanged pattern whose base R moved is a KNOB TURN — the working copy
-// re-pins (rotates delta steps EARLIER, the content direction) so mask-step-1
-// stays pinned to the base rotation. followR-off rows (abs2) never re-pin.
+// a PAINT (or a patch load) and the working copy re-anchors. There is no R term —
+// the painted mask is fixed to absolute phrase steps, so nothing re-pins on a base
+// knob turn.
 void SequencerEngine::pushMaskEditor(
-    const uint64_t* macroPatternBits, float macroKind, float macroFollowR,
+    const uint64_t* macroPatternBits, float macroKind,
     const uint64_t* eastPatternBits, const float* eastKind,
-    const float* eastFollowR, const float* localEast) {
+    const float* localEast) {
     auto kindInt = [](float x) -> int {
         return (int)std::lround(std::clamp(x, 0.f, 2.f));
     };
@@ -410,12 +409,10 @@ void SequencerEngine::pushMaskEditor(
         const uint64_t painted = macroPatternBits[0] & kMaskLenMask;
         const int kind         = kindInt(macroKind);
         // (FOLLOW-R RETIRED 2026-11-21 — UAS "[RESOLVED] CYCLE-CONSISTENT ABSOLUTE MODE";
-        // machinery DELETED 2026-11-30) the painted mask is STATIC: fixed to global-step
-        // positions, independent of R and voice direction. The stored/loaded follow-R flag
-        // is still ACCEPTED here and ignored, so a patch saved with it on simply plays
-        // static — test_follow_r_retired pins that. There is no anchor R and no re-pin:
-        // maskMacroLastPushed_ alone decides when to re-anchor (repaint or load).
-        (void)macroFollowR;
+        // machinery DELETED 2026-11-30; the accept-and-ignore PARAMETERS and the saved
+        // keys DELETED 2026-12-08) the painted mask is STATIC: fixed to global-step
+        // positions, independent of R and voice direction. There is no anchor R and no
+        // re-pin: maskMacroLastPushed_ alone decides when to re-anchor (repaint or load).
         if (painted != maskMacroLastPushed_) {              // repaint / load: re-anchor
             maskMacroAnchored_    = painted;
             maskMacroLastPushed_  = painted;
@@ -425,7 +422,6 @@ void SequencerEngine::pushMaskEditor(
     for (int v = 0; v < kVoiceSlots; ++v) {
         const uint64_t painted = eastPatternBits[v] & kMaskLenMask;
         const int      kind    = kindInt(eastKind[v]);
-        (void)eastFollowR;   // (FOLLOW-R RETIRED — see the macro tier above) accepted, ignored: static
         maskLocalEast_[v]      = (localEast[v] != 0.f);
         if (painted != maskLastPushed_[v]) {                    // repaint / load: re-anchor
             maskAnchored_[v]    = painted;

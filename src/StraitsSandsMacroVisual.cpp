@@ -914,8 +914,8 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             visualEditor->previewViz = monsoon->modVizMacro;
             // The mask surface reads the ENGINE's effective pattern (the UI-completion
             // unify — display-reads-engine, East's twin note): cycle = all-lit, range
-            // = the window, painted = the ANCHORED working copy (rotates with R when
-            // follow-R is on).
+            // = the window, painted = the ANCHORED working copy (STATIC: fixed to
+            // absolute global steps, R does not move it).
             visualEditor->setRangeMask(true, eng.effectiveOutputMaskMacro());
         }
     }

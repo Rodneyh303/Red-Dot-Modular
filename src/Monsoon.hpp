@@ -1108,8 +1108,8 @@ struct Monsoon : Module {
         // maskLocalEastMask[v] picks (0 = follow Macro, the default). Kind: 0 = CYCLE
         // (the all-on degenerate mask — today's behaviour, the DEFAULT), 1 = DYNAMIC
         // (the range-as-mask, derived from the row's O/L = absolute-1), 2 = PAINTED
-        // (the fixed-rotatable pattern; followR picks the rotation source: 0 = static
-        // absolute steps = absolute-2, !=0 = follows the row's R = absolute-3).
+        // (the fixed-rotatable pattern, STATIC: fixed to absolute global steps —
+        // follow-R retired 2026-11-21 and removed entirely 2026-12-08).
         // Patterns are the DECIDED uint64 play masks, LENGTH-MASKED on the frame RING
         // (dotModular::kMaskLenMask — the STEPS_32 Stage 2a integer representation; bit c
         // = phrase step c+1 plays; the ring's all-on = the default). The old float
@@ -1124,13 +1124,11 @@ struct Monsoon : Module {
         // Saved patches load their own kinds verbatim. Kept at struct END (ABI hygiene).
         float maskMacroKind        = 0.f;     // CYCLE (the corrected model's default base)
         uint64_t maskMacroPatternBits = dotModular::kMaskLenMask;
-        float maskMacroFollowR     = 0.f;     // the painted kind's rotation source
         float maskEastKind[16]         = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};   // per-voice kind (CYCLE default)
         uint64_t maskEastPatternBits[16] = {dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,
                                             dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,
                                             dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,
                                             dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask,dotModular::kMaskLenMask};
-        float maskEastFollowR[16]      = {};
         float maskLocalEastMask[16]    = {};   // 0 = follow the MACRO mask (default)
     } editor;
 
@@ -1215,11 +1213,6 @@ struct Monsoon : Module {
     void  setMaskMacroKind(float x)       { editor.maskMacroKind = x; }
     uint64_t getMaskMacroPatternBits() const { return editor.maskMacroPatternBits; }
     void  setMaskMacroPatternBits(uint64_t x){ editor.maskMacroPatternBits = x & dotModular::kMaskLenMask; }
-    // (FOLLOW-R RETIRED 2026-11-21 — UAS RESOLVED block) the painted mask is static; the stored key is
-    // still saved/loaded for patch compatibility but never acts. The getters report 0 and the
-    // setters are no-ops so no UI path can re-arm it or block painting on it.
-    float getMaskMacroFollowR() const     { return 0.f; }
-    void  setMaskMacroFollowR(float)      { }
     // per-cell view over the bit pattern (the paint surface reads/writes cells)
     bool  getMaskMacroCell(int c) const {
         return (c >= 0 && c < dotModular::kMaskRing) && (((editor.maskMacroPatternBits >> c) & 1ULL) != 0); }
@@ -1232,8 +1225,6 @@ struct Monsoon : Module {
     uint64_t getMaskEastPatternBits(int v) const { return vLorOk(v) ? editor.maskEastPatternBits[v] : 0ULL; }
     void  setMaskEastPatternBits(int v, uint64_t x) {
         if (vLorOk(v)) editor.maskEastPatternBits[v] = x & dotModular::kMaskLenMask; }
-    float getMaskEastFollowR(int) const       { return 0.f; }   // (FOLLOW-R RETIRED — see the macro accessor)
-    void  setMaskEastFollowR(int, float)      { }
     bool  getMaskEastCell(int v, int c) const {
         return (vLorOk(v) && c >= 0 && c < dotModular::kMaskRing) && (((editor.maskEastPatternBits[v] >> c) & 1ULL) != 0); }
     void  setMaskEastCell(int v, int c, bool play) {
@@ -1245,12 +1236,10 @@ struct Monsoon : Module {
     // Reset a mask row to the CYCLE base + all-on (the as-if-no-mask escape hatch;
     // the abs1 region is the voice LOR — no separate mask range exists).
     void resetMaskMacro() {
-        editor.maskMacroKind = 0.f; editor.maskMacroPatternBits = dotModular::kMaskLenMask;
-        editor.maskMacroFollowR = 0.f; }
+        editor.maskMacroKind = 0.f; editor.maskMacroPatternBits = dotModular::kMaskLenMask; }
     void resetMaskEast(int v) {
         if (!vLorOk(v)) return;
-        editor.maskEastKind[v] = 0.f; editor.maskEastPatternBits[v] = dotModular::kMaskLenMask;
-        editor.maskEastFollowR[v] = 0.f; }
+        editor.maskEastKind[v] = 0.f; editor.maskEastPatternBits[v] = dotModular::kMaskLenMask; }
 
     //  MONO slice accessors (Mono Sands de-param) 
     // monoAtten: lane 0..5 (editor order), col 0..3 (0..2 = LOR len/off/rot, 3 = spread).

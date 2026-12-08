@@ -303,13 +303,11 @@ json_t* PersistenceManager::toJson(Monsoon* m) {
     saveArr("editorVoiceLorAttenMacro", m->editor.voiceLorAttenMacro,  3); // the Macro jacks' depths
     saveArr("editorVoiceLorAttenEast",  m->editor.voiceLorAttenEast, 48); // 16 voices × {L,O,R} depths
     // UNIFIED ADDRESSING output-mask rows (Stage 4): the one output layer (cycle /
-    // dynamic range-as-mask / painted fixed-rotatable + follow-R). Absent keys ⟹ the
+    // dynamic range-as-mask / painted, fixed to absolute steps). Absent keys ⟹ the
     // ctor defaults (CYCLE everywhere, all-on patterns) — no gating, pre-4 patches
     // byte-identical.
     saveArr("editorMaskMacroKind",        &m->editor.maskMacroKind,        1);
-    saveArr("editorMaskMacroFollowR",     &m->editor.maskMacroFollowR,     1);
     saveArr("editorMaskEastKind",         m->editor.maskEastKind,         16);
-    saveArr("editorMaskEastFollowR",      m->editor.maskEastFollowR,      16);
     saveArr("editorMaskLocalEastMask",    m->editor.maskLocalEastMask,    16);
     // STEPS_32 Stage 2a (the DECIDED persistence law): the mask PATTERNS save under
     // FRESH integer keys — the uint64 bit pattern cast to json_integer (Jansson's
@@ -672,9 +670,7 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
     // UNIFIED ADDRESSING output-mask rows (Stage 4): absent keys ⟹ ctor defaults
     // (CYCLE everywhere, all-on patterns) — pre-4 patches byte-identical.
     loadArrN("editorMaskMacroKind",        &m->editor.maskMacroKind,        1);
-    loadArrN("editorMaskMacroFollowR",     &m->editor.maskMacroFollowR,     1);
     loadArrN("editorMaskEastKind",         m->editor.maskEastKind,         16);
-    loadArrN("editorMaskEastFollowR",      m->editor.maskEastFollowR,      16);
     loadArrN("editorMaskLocalEastMask",    m->editor.maskLocalEastMask,    16);
     // STEPS_32 Stage 2a: the mask PATTERNS load from the FRESH integer keys (the
     // DECIDED persistence law — the old float keys "editorMask{Macro,East}PatternBits"
