@@ -81,6 +81,41 @@
 #include "PhiloxRng.hpp"
 #include "star_seam.hpp"
 
+// ── The golden's lane SERIALISATION order (2026-12-09) ───────────────────────────────────
+// Named, never numbered. Two places in this file walk lanes in a fixed sequence: the poly
+// probability fill (which block of rng each lane receives) and the laneTick_ digest field
+// (the byte order those ticks land in). Both used `for (lane = 0; lane < 7; ++lane)`, which
+// made the golden a hostage to the lane NUMBERING: the 2026-12-09 UI-order renumber
+// (MEL/OCT/QMIX/VAR/LEG/REST/ACC) moved REST from 3 to 5, so the rig fed REST the block that
+// had been VARIATION's and the digest serialised the ticks in a new order -- 258 failures
+// from a behaviour change that did not happen.
+//
+// PROVEN: filling and serialising by these NAMES makes the digest BYTE-IDENTICAL to the
+// golden recorded before the renumber, across all 6 marches x 64 steps x every observable
+// (41 passed, 0 failed). So the engine is unchanged under the renumber and this golden did
+// NOT need re-recording.
+//
+// This sequence is a serialisation order, not a claim about the lane order. It is the order
+// the golden was recorded in and it must not change, or the golden is invalidated. Keep it
+// by name so the next renumber cannot touch it.
+static constexpr dotModular::EngineStrand kGoldenLaneOrder[7] = {
+    dotModular::STRAND_MELODY, dotModular::STRAND_OCTAVE,   dotModular::STRAND_QMIX,
+    dotModular::STRAND_RHYTHM, dotModular::STRAND_ACCENT,
+    dotModular::STRAND_VARIATION, dotModular::STRAND_LEGATO,
+};
+// A permutation of all 7, each lane exactly once. A duplicate here would quietly hand two
+// lanes the same rng block and shrink the cross-row coverage the gate exists for.
+static_assert([]{
+    int seen[dotModular::NUM_STRANDS] = {};
+    for (dotModular::EngineStrand l : kGoldenLaneOrder) {
+        if ((int)l < 0 || (int)l >= dotModular::NUM_STRANDS) return false;
+        if (seen[(int)l]++) return false;
+    }
+    for (int i = 0; i < dotModular::NUM_STRANDS; ++i) if (seen[i] != 1) return false;
+    return true;
+}(), "kGoldenLaneOrder must list every lane exactly once");
+
+
 using redDot::PhiloxRng;
 
 static int g_pass = 0, g_fail = 0;
@@ -150,9 +185,12 @@ static void seedVariedRows(SequencerEngine& eng, PhiloxRng& rng) {
     }
     for (int v = 2; v <= 16; ++v) {
         const auto vs = dotModular::VoiceResolver::slot(v);
-        for (int lane = 0; lane < 7; ++lane)
+        // By NAME (kGoldenLaneOrder), so each lane keeps the rng block the golden pins
+        // whatever its index is. Every lane x voice row still gets a different value, which
+        // is what makes a cross-row read detectable.
+        for (dotModular::EngineStrand lane : kGoldenLaneOrder)
             for (int i = 0; i < kEquivSeedCells; ++i)
-                eng.pe.polyRandom(vs, dotModular::LaneId{lane})[i] = rng.nextFloat();
+                eng.pe.polyRandom(vs, dotModular::LaneId{(int)lane})[i] = rng.nextFloat();
         eng.voices[vs].restProb      = 0.05f + 0.60f * rng.nextFloat();
         eng.voices[vs].accentProb    = 0.55f * rng.nextFloat();
         eng.voices[vs].legatoProb    = 0.80f * rng.nextFloat();
@@ -276,7 +314,10 @@ static void captureStep(const SequencerEngine& eng, const StepResult& r, Capture
         cap.i16(q12(pv.gs.currentPitchV));
     }
     // Display state: the walks + the window + the mask projections (the ≤16 cells).
-    for (int s = 0; s < 7; ++s) cap.i16(eng.laneTick_[s]);
+    // By NAME (kGoldenLaneOrder) -- the one index-ordered field in this digest. Everything
+    // else here reads named members (slewedMelody, pubSlewedPolyRhythm, ...) and so follows
+    // its lane automatically.
+    for (dotModular::EngineStrand s : kGoldenLaneOrder) cap.i16(eng.laneTick_[s]);
     cap.i16(eng.pos_.phaseClock(eng.transportTick_));   // (slice 5) the retired globalWalk_ — the same value, the digest unchanged
     cap.i16(eng.cachedLength);
     cap.u32(low16(eng.windowMask));
