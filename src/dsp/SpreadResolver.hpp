@@ -12,7 +12,7 @@
 // only keeps every historical name resolving so the production call sites
 // (MonsoonSandsManager.cpp :393/:659/:723) and the tests link UNCHANGED:
 //   SpreadResolver, ::CvTerm (alias to the shared, RAW term), ::Inputs,
-//   ::effective, ::tappedDelta, ::clampSpread, ::kSpreadLanes, ::kBipolarSpan.
+//   ::effective, ::tappedDelta, ::clampSpread, ::kBipolarSpan. (::kSpreadLanes deleted 2026-12-09.)
 // effective()/tappedDelta() are one-line delegates, so outputs are byte-
 // identical by construction — pinned same-BITS by test_resolver_spread_bridge.cpp
 // (seeded fuzz vs a verbatim copy of the OLD formula) and by test_spread_resolver /
@@ -41,17 +41,18 @@
 // equal_footing pins it, from Rodney's 2026-12-01 "wherever we have probability lane
 // processing variation and legato must be on equal footing".
 //
-// kSpreadLanes == 4 below is therefore suspect too, but it is NOT a loop bound anywhere in
-// src/ -- its only reader is test_resolver_spread_bridge asserting it has not drifted. Left
-// alone deliberately: changing it is a behaviour question for the spread path, not part of
-// deleting Macro's dead ids.
+// kSpreadLanes == 4 went with it (2026-12-09), along with SpreadManager -- whose spread[16][7]
+// src/ only ever wrote. Spread is lane-generic over all 7 lanes.
 // ─────────────────────────────────────────────────────────────────────────────
 
 namespace redDot {
 
 struct SpreadResolver {
-    // Spread-specific lane count (the skeleton is lane-free; this is caller-side).
-    static constexpr int kSpreadLanes = 4;   // REST, MEL, OCT, ACC (engine order)
+    // kSpreadLanes DELETED 2026-12-09. It said 4 (REST, MEL, OCT, ACC in the pre-unification
+    // spread order) for seven lanes. Never a loop bound in src/; its only reader was
+    // test_resolver_spread_bridge asserting it had not drifted, so it held a wrong number in
+    // place rather than catching anything. Spread is lane-generic over all 7 -- the engine
+    // store is PatternEngine::cachedPolySpread[16][7], published through setPolySpread.
     // The ×2 bipolar CV reach — single definition in SpreadPolicy, aliased here.
     static constexpr float kBipolarSpan = SpreadPolicy::kBipolarSpan;
 
