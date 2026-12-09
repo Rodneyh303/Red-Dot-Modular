@@ -184,6 +184,7 @@ struct FoldBand : fold::IFoldBand {
         // editor THIS band built, never one an earlier band in the same pass already set.
         rack::widget::Widget* edBefore   = host->bandEditor_;
         rack::widget::Widget* tabsBefore = host->bandTabs_;
+        rack::widget::Widget* distEdBefore = host->bandDistEditor_;   // the Distribution band's curve editor
 
         // The role is a constant for a band: fixed by the group that hosts it, read from the
         // descriptor, captured by value (only the standalone expander needs a live read). The
@@ -220,6 +221,11 @@ struct FoldBand : fold::IFoldBand {
         // pointers and the feed would read a null editor.
         if (host->bandEditor_ && host->bandEditor_ != edBefore)   placed_.push_back(host->bandEditor_);
         if (host->bandTabs_   && host->bandTabs_   != tabsBefore) placed_.push_back(host->bandTabs_);
+        // The Distribution band's curve editor, same before/after diff: push it only when THIS
+        // place() built it, so releasePlaced deletes it exactly once (the SandsEditorFeed lives
+        // on the host and is reset by the band's builder, so the next place rebuilds the views).
+        if (host->bandDistEditor_ && host->bandDistEditor_ != distEdBefore)
+            placed_.push_back(host->bandDistEditor_);
     }
 
     void draw(const rack::widget::Widget::DrawArgs& args, float x0Px) const override {
@@ -251,6 +257,7 @@ struct FoldBand : fold::IFoldBand {
             // that makes this safe; keep it.
             lastHost_->bandEditor_ = nullptr;
             lastHost_->bandTabs_   = nullptr;
+            lastHost_->bandDistEditor_ = nullptr;   // deleted via placed_ above; drop the borrowed ptr
         }
         placed_.clear();
         placedNames_.clear();

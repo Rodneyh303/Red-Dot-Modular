@@ -13,6 +13,7 @@
 #include "ui/ConnectMark.hpp"        // the connect mark (its own next-hop)
 #include "ui/WarpCurvePopup.hpp"     // paramValue/withParam/warpParamSpec/distFromWarp/WarpStagesView
 #include "ui/WarpCurveEditorBuild.hpp"  // buildWarpCurveEditor — the ONE WarpCurveEditor construction
+#include "ui/SandsEditorFeed.hpp"       // feedDistributionEditor + distCurF/Stages/W — the SHARED feed
 #include "ui/DistributionCurveWidget.hpp"  // the permanent editor (the enlarged popup editor)
 #include "ui/MonsoonDiscovery.hpp"   // isSuiteChainModel (the hop set)
 #include "dsp/VoiceResolver.hpp"     // the shared voice selection (read, never owned)
@@ -181,19 +182,10 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
     redDot::StraitsSeamFiller* rightFiller = nullptr;
     redDot::ConnectMark* connectMark = nullptr;
 
-    // the permanent editor + its view holders (the popup's refresh shape)
+    // the permanent editor + its view holders + change-detector, now the SHARED feed's state
+    // (ui/SandsEditorFeed.hpp) so the fold band shows the same thing from the same code.
     WarpCurveEditor* curve = nullptr;   // the popup's editor subclass (the onEdit hook)
-    std::unique_ptr<Distribution> memberView_, view_;
-    WarpStagesView* stagesView_ = nullptr;   // view_'s derived alias (the gap/dual fields)
-    std::unique_ptr<WarpStagesView> kView_;  // the ALWAYS-K density view (the §10 fill's
-                                             // factor — see refreshEditor(); the fix)
-    WarpF lastF_{};
-    double lastTilt_ = -1e9, lastLevel_ = -1e9, lastMass_ = -1e9;
-    double lastGapLoc_ = -1e9, lastGapSize_ = -1e9;   // the gap pair joins the detector
-    float lastW_ = -1e9f;                              // ...and the DEPTH (the sign flips
-                                                       // the READING the editor displays)
-    bool lastRole_ = false;
-    int  lastSlot_ = -1, lastLane_ = -1;
+    redDot::DistEditorViews distViews_;
 
     // lane focus (UI-only) + knob registry for the dynamic per-kind windows
     int editorLane_ = 0;
@@ -215,200 +207,23 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
         return s && s->macroRole.load(std::memory_order_relaxed);
     }
 
-    // The role-aware WarpF the (lane) controls address, live per call — DISPLAY
-    // edition: store + the send-bus deltas, the same fold the engine runs at
-    // rebuild time (same table, same clamps), so the permanent editor breathes
-    // with the mods exactly as the cells do (the spec's "you WATCH the
-    // distribution get modulated live").
+    // curF forwards to the SHARED distribution feed (ui/SandsEditorFeed.hpp): the role/slot/lane
+    // readers and the curve-editor rebuild moved there so the fold band shows the same thing from
+    // the same code (the feedMacroEditor drift lesson). role is live (macroRoleNow, a topology
+    // answer), slot is the shared displayed voice. Used by the per-kind window loop + the kind menu.
     WarpF curF(int lane) const {
-        Monsoon* m = redDot::lookupMonsoon(module);
-        if (!m) return WarpF{};
-        const bool role = macroRoleNow();
-        WarpF f = role ? m->getGlobalWarpF(lane) : m->getWarpF(slotLive(), lane);
-        if (m->editor.warp.distDeltasActive) {
-            const float* glob = m->editor.warp.distGlobalDelta[lane];
-            const float* own  = distOwnRow_(m, role, lane);
-            // THE SEND SUBPANEL's per-voice amounts (per-voice role only): the
-            // engine folds glob * distSend[v][lane] on BOTH branches of voice v,
-            // so the display scales the same way. The Macro role shows the SHARED
-            // published structure (pre-send) — there is no single receiving voice;
-            // the per-voice amounts are the send subpanel's knobs' business.
-            const float* sendRow = role ? nullptr : m->editor.warp.distSend[slotLive()][lane];
-            const int kind = dotModular::warpEffKind(f);   // a dual's params are the MEMBER's
-            for (int p = 0; p <= 1; ++p) {
-                const float d = glob[p] * (sendRow ? sendRow[p] : 1.f) + (own ? own[p] : 0.f);
-                if (d == 0.f) continue;
-                const dotModular::WarpParamSpec win = dotModular::warpParamSpec(kind, p);
-                if (!win.present) continue;                    // unused-param: the no-op
-                const double base = dotModular::warpParamValue(f, p);
-                f = dotModular::warpWithParam(f, p,
-                    std::clamp(base + (double)d, (double)win.lo, (double)win.hi));
-            }
-        }
-        return f;
+        return redDot::distCurF(redDot::lookupMonsoon(module), lane, macroRoleNow(), slotLive());
     }
 
-    // The East-local delta row this voice's cells actually take: the per-voice
-    // expander's row for the shared slot, NULL on a delegated lane (delegated
-    // cells mirror Macro entirely — the resolver's law; the display must match
-    // the engine or the editor would show a modulation the cells never play).
-    const float* distOwnRow_(Monsoon* m, bool role, int lane) const {
-        if (role) return nullptr;
-        const int slot = slotLive();
-        if (m->engine.pe.warpDelegated_[slot][lane]) return nullptr;
-        return m->editor.warp.distOwnDelta[slot][lane];
-    }
-
-    // The curve editor's composing-view inputs (the popup's cur* twins) — the
-    // stage deltas ride the same way (the eval-side clamps in WarpStages catch
-    // overshoot in both the engine path and this display path). The GAP pair
-    // (PHASE_DISTRIBUTION_SPEC) rides the appended fold indices 6/7 — the atom
-    // pair's twins, the same glob*send+own algebra.
-    void curStages(int lane, double& tp, double& al, double& am, double& gl, double& gs) const {
-        Monsoon* m = redDot::lookupMonsoon(module);
-        const int slot = slotLive();
-        const bool role = macroRoleNow();
-        tp = role ? (m ? m->getGlobalWarpTilt(lane) : 0.f)
-                  : (m ? m->getWarpTilt(slot, lane) : 0.f);
-        al = role ? (m ? m->getGlobalWarpAtomLevel(lane) : 0.5f)
-                  : (m ? m->getWarpAtomLevel(slot, lane) : 0.5f);
-        am = role ? (m ? m->getGlobalWarpAtomMass(lane) : 0.f)
-                  : (m ? m->getWarpAtomMass(slot, lane) : 0.f);
-        gl = role ? (m ? m->getGlobalWarpGapLoc(lane) : (float)warpStages::kGapLocDefault)
-                  : (m ? m->getWarpGapLoc(slot, lane) : (float)warpStages::kGapLocDefault);
-        gs = role ? (m ? m->getGlobalWarpGapSize(lane) : 0.f)
-                  : (m ? m->getWarpGapSize(slot, lane) : 0.f);
-        if (m && m->editor.warp.distDeltasActive) {
-            const float* glob = m->editor.warp.distGlobalDelta[lane];
-            const float* own  = distOwnRow_(m, role, lane);
-            // the send subpanel's per-voice amounts, per-voice role only (see curF)
-            const float* sendRow = role ? nullptr : m->editor.warp.distSend[slot][lane];
-            const float g2 = glob[2] * (sendRow ? sendRow[2] : 1.f);
-            const float g3 = glob[3] * (sendRow ? sendRow[3] : 1.f);
-            const float g4 = glob[4] * (sendRow ? sendRow[4] : 1.f);
-            const float g6 = glob[6] * (sendRow ? sendRow[6] : 1.f);
-            const float g7 = glob[7] * (sendRow ? sendRow[7] : 1.f);
-            tp += g2 + (own ? own[2] : 0.f);
-            al += g3 + (own ? own[3] : 0.f);
-            am += g4 + (own ? own[4] : 0.f);
-            gl += g6 + (own ? own[6] : 0.f);
-            gs += g7 + (own ? own[7] : 0.f);
-        }
-    }
-
-    // The EFFECTIVE depth the cells actually take — the authored w folded through the
-    // SAME glob*send+own algebra + the SAME clampW the engine's fold runs (the display
-    // law: the editor shows the cells' live state; the SIGN of this is the reading the
-    // curve editor composes).
-    float curW(int lane) const {
-        Monsoon* m = redDot::lookupMonsoon(module);
-        if (!m) return 0.f;
-        const bool role = macroRoleNow();
-        const int slot = slotLive();
-        float w = role ? m->getGlobalWarpW(lane) : m->getWarpW(slot, lane);
-        if (m->editor.warp.distDeltasActive) {
-            const float* glob = m->editor.warp.distGlobalDelta[lane];
-            const float* own  = distOwnRow_(m, role, lane);
-            const float* sendRow = role ? nullptr : m->editor.warp.distSend[slot][lane];
-            const float d = glob[5] * (sendRow ? sendRow[5] : 1.f) + (own ? own[5] : 0.f);
-            w = redDot::WarpPolicy::clampW(w + d);   // the fold's own clamp, verbatim
-        }
-        return w;
-    }
-
-    void refreshEditor(int lane) {
-        Monsoon* m = redDot::lookupMonsoon(module);
-        if (!m || !curve) return;
-        const WarpF f = curF(lane);
-        // (re)build the member view + the live drawn-edit binding — the popup's
-        // refresh() shape, permanent-home edition. The AUTHORED curve itself (the
-        // reading lives in the SIGN of w now, never in f — nothing to unwrap).
-        curve->editCurve = nullptr;
-        const WarpF& member = f;
-        if (const auto* dw = std::get_if<DrawnWarp>(&member)) {
-            if (dw->idx < kWarpPoolCap) {
-                memberView_ = std::make_unique<MonotoneCurveView>(m->editor.warp.pool[dw->idx]);
-                curve->editCurve = &m->editor.warp.pool[dw->idx];
-            } else {
-                memberView_ = std::make_unique<PchipDistribution>();
-            }
-        } else {
-            memberView_ = WarpCurvePopup::distFromWarp(member);
-        }
-        double tp = 0, al = 0.5, am = 0, gl = 0.5, gs = 0;
-        curStages(lane, tp, al, am, gl, gs);
-        lastF_ = f; lastTilt_ = tp; lastLevel_ = al; lastMass_ = am;
-        lastGapLoc_ = gl; lastGapSize_ = gs;
-        lastW_ = curW(lane);
-        lastRole_ = macroRoleNow(); lastSlot_ = slotLive(); lastLane_ = lane;
-        view_ = std::make_unique<WarpStagesView>(memberView_.get(), tp, al, am);
-        stagesView_ = static_cast<WarpStagesView*>(view_.get());
-        // THE ALWAYS-K DENSITY VIEW (CC_FIX_PHASE_PLOT_NEGATIVE_WARP): the effective
-        // fill's derivative factor composes over the K chain for BOTH readings — the
-        // K reading needs f(Q(u)) and the dual needs g'(u), both plain reads off ONE
-        // non-dual view (stagesView_'s own dual branch is the reciprocal DISPLAY
-        // density, not the factor the chain rule wants). Same member pointer — the
-        // live drawn-edit binding rides it, same as view_.
-        // THE READING FOLLOWS THE SIGN (the bidirectional warp): the editor composes
-        // what the CELLS hear — the folded w's sign picks the reading, negative side
-        // the DUAL (the composed pair exchanged; the markers below read the READING's
-        // atom bar / gap band).
-        stagesView_->gapLoc = gl; stagesView_->gapSize = gs; stagesView_->dual = (curW(lane) < 0.f);
-        kView_ = std::make_unique<WarpStagesView>(memberView_.get(), tp, al, am);
-        kView_->gapLoc = gl; kView_->gapSize = gs; kView_->dual = false;
-        curve->dist = view_.get();
-        curve->isLight = [this]() { return themeLight_; };
-        // The atom bar / gap band read the READING's markers (the atom<->gap
-        // exchange, spec §6/§8.8): on the K reading they are the authored pair;
-        // on the DUAL reading they are the EXCHANGED pair (K's gap -> the dual's
-        // atom at v* of mass (b-a); K's atom -> the dual's gap [q0, q0+m]).
-        double barLevel = al, barMass = am, bandLo = gl, bandHi = gl + gs;
-        if (stagesView_->dual) {
-            const double a = ws::clampGapLoc(gl), b = ws::clampGapLoc(gl + gs);
-            ws::dualMarkers(a, b, al, am,
-                            [&](double x) { return memberView_->cdf(ws::tiltMapInv(x, ws::clampTilt(tp))); },
-                            [&](double x) { return ws::gapCdf(x, a, b,
-                                [&](double xx) { return memberView_->cdf(ws::tiltMapInv(xx, ws::clampTilt(tp))); }); },
-                            barLevel, barMass, bandLo, bandHi);
-        }
-        curve->atomLevel = barLevel;
-        curve->atomMass  = barMass;
-        curve->gapLo = ws::clampGapLoc(bandLo);
-        curve->gapHi = ws::clampGapLoc(bandHi);
-        // THE EFFECTIVE PLOT (PHASE_DISTRIBUTION_SPEC §10, display-only): the drawn
-        // curve is the warp mix at the FOLDED signed depth (lastW_ — the same
-        // clampW'd w the cells resolve, CV deltas included), T the READING's target
-        // (the SIGN picked it: w ≥ 0 the composed quantile via this view's invCDF,
-        // w < 0 the dual — its dual branch IS the exchange) and the fill factor the
-        // READING's, composed off the always-K view — the editor shows what the
-        // CELLS hear, continuously through zero (w = 0 draws the diagonal, either
-        // side). The widget never inspects the sign: it gets the two callables + the
-        // signed depth + the fill form (CC_FIX_PHASE_PLOT_NEGATIVE_WARP). The step()
-        // detector refreshes on depth/stage/param change, never per sample.
-        curve->warpDepth = lastW_;
-        const bool dualReading = (lastW_ < 0.f);
-        curve->warpTDual = dualReading;
-        curve->warpT     = [this](double u) { return view_ ? view_->invCDF(u) : u; };
-        curve->warpTpdf  = [this, dualReading](double u) {
-            if (!kView_) return 1.0;
-            // K reading: T = Q, T'(u) = 1/f(T(u))  → the factor is f(Q(u));
-            // dual:      T = g, T'(u) = g'(u)      → the factor is g'(u) — the chain
-            // pdf AT u (NOT the reciprocal — that was the fill's spec gap).
-            return dualReading ? kView_->pdf(u) : kView_->pdf(kView_->invCDF(u));
-        };
-        // Drawn edits → the scoped mirror rebuild (the popup's onEdit hook; the
-        // pool slot changed in place, ONLY this hook can fire the rebuild).
-        curve->onEdit = [this, lane]() {
-            Monsoon* mm = redDot::lookupMonsoon(module);
-            if (!mm) return;
-            if (macroRoleNow()) mm->requestWarpRebuildLaneDelegating(lane);
-            else                mm->requestWarpRebuildVoiceLane(slotLive(), lane);
-        };
-        // THE CHANGE-GATE'S HOST PIN (CC_FIX_CURVE_WIDGET_CPU): this refresh re-binds
-        // the plot's callables/markers — bump the host generation so the widget's
-        // fingerprint differs THIS frame even if the new bindings probe-identically
-        // (a selection change to a value-identical set still rebuilds exactly once).
-        curve->hostGeneration++;
+    // Push the focused lane into the permanent editor — the standalone's old refreshEditor, now
+    // redDot::feedDistributionEditor with the change-detector inside (it returns early when nothing
+    // moved). resolveMon/roleOf are the live reads the feed needs.
+    void feedEditor() {
+        redDot::feedDistributionEditor(
+            curve, distViews_,
+            [this]() -> Monsoon* { return redDot::lookupMonsoon(module); },
+            [this]() -> bool { return macroRoleNow(); },
+            editorLane_);
     }
 
     // The permanent editor's kind picker (Rodney: "Popup panel has a context menu
@@ -419,18 +234,11 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
     // SHARED-selected voice's slot) + the matching scoped rebuild — the knobs'
     // authoring path verbatim, so a menu pick and a knob write land identically.
     void openEditorKindMenu() {
-        dotModular::WarpKindMenuTarget t;
-        t.resolveMon = [this]() -> Monsoon* { return redDot::lookupMonsoon(module); };
-        t.cur        = [this]() -> WarpF { return curF(editorLane_); };
-        t.commitF    = [this](const WarpF& f) {
-            Monsoon* mm = redDot::lookupMonsoon(module);
-            if (!mm) return;
-            if (macroRoleNow()) { mm->setGlobalWarpF(editorLane_, f); mm->requestWarpRebuildLaneDelegating(editorLane_); }
-            else                { mm->setWarpF(slotLive(), editorLane_, f); mm->requestWarpRebuildVoiceLane(slotLive(), editorLane_); }
-        };
-        t.afterCommit = [this]() { refreshEditor(editorLane_); };
-        t.laneName    = dotModular::SandsLaneNames::EDITOR[editorLane_];
-        dotModular::openWarpKindMenu(t);
+        redDot::openSandsDistKindMenu(
+            [this]() -> Monsoon* { return redDot::lookupMonsoon(module); },
+            [this]() -> bool { return macroRoleNow(); },
+            editorLane_,
+            [this]() { feedEditor(); });   // the standalone forces an immediate refresh
     }
 
     SandsDistributionExpanderWidget(SandsDistributionExpander* mod) {
@@ -470,7 +278,8 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
         // Right-click on the editor = the warp KIND menu (the popup's 10 kinds —
         // the ONE authority; Rodney's "missing from the distribution expander").
         curve->onKindMenu = [this]() { openEditorKindMenu(); };
-        refreshEditor(0);
+        curve->isLight = [this]() { return themeLight_; };   // wired once (theme-, not lane-dependent)
+        feedEditor();
 
         // ── the seam fillers (family continuity — the lane-widget wiring) ─────
         // RULE-FREE + host bg: the Sands family's seam design is the HOSTS'
@@ -548,21 +357,9 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
             }
         }
 
-        // the permanent editor: rebuild on ANY external change (the popup's
-        // step-detector: memcmp over the trivially-copyable variant + the stage
-        // triple + the role/slot/lane addressing)
-        const WarpF f = curF(editorLane_);
-        double tp = 0, al = 0.5, am = 0, gl = 0.5, gs = 0;
-        curStages(editorLane_, tp, al, am, gl, gs);
-        const bool role = macroRoleNow();
-        const int slot = slotLive();
-        if (std::memcmp(&f, &lastF_, sizeof(WarpF)) != 0
-                || tp != lastTilt_ || al != lastLevel_ || am != lastMass_
-                || gl != lastGapLoc_ || gs != lastGapSize_
-                || curW(editorLane_) != lastW_
-                || role != lastRole_ || slot != lastSlot_ || editorLane_ != lastLane_) {
-            refreshEditor(editorLane_);
-        }
+        // the permanent editor: the shared feed rebuilds it on ANY external change and skips when
+        // nothing moved (its own memcmp/stage/role/slot/lane detector, moved out of here).
+        feedEditor();
     }
 
     // ── lettering (nanosvg drops <text> — the Cantonment widget-lettering idiom)
