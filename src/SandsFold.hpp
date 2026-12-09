@@ -1,12 +1,12 @@
 #pragma once
 // SandsFold — the fold container, rebuilt on ControlSite (CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE
 // step 1b §5, grown in step 2 Part Two). Same slug as the deleted spike; no backward
-// compatibility for saved patches (CLAUDE.md). It now hosts TWO bands: the Macro host band
-// (the lane editor + the global CV/direction/warp controls, pinned left) and the Distribution
-// band to its right, both through the shared builders and the container bases in
-// src/ui/FoldContainer.hpp. This is the first two-band container, so it is the first real test
-// of FoldPlacementCore, the frozen port union and the column reflow together. The Sends band
-// returns in step 4.
+// compatibility for saved patches (CLAUDE.md). It now hosts THREE bands in the frozen union
+// order (SandsMacroIds): the Macro host band (the lane editor + the global CV/direction/warp
+// controls, pinned left), the Sends band (98 store-backed knobs, no jacks), and the Distribution
+// band, all through the shared builders and the container bases in src/ui/FoldContainer.hpp. It
+// exercises FoldPlacementCore, the frozen port union and the column reflow together. The Sends
+// band returned in step 4 (CC_PROMPT_FOLD_STEP4_DIST_EDITOR_AND_SENDS §2).
 //
 // Everything specific to this container is here — which bands it has, their port bases, its
 // default width and its title. The Macro group role (the bands write the GLOBAL rows) lives in
@@ -23,21 +23,32 @@
 #include <vector>
 #include "ui/FoldContainer.hpp"
 #include "SandsMacroHostBand.hpp"
+#include "SandsSendsBand.hpp"
 #include "SandsDistributionBand.hpp"
+#include "SandsMacroIds.hpp"   // the frozen union: band ids + per-band port bases
 
 // THE NAME — ONE constant (Singapore-geography naming is brand identity; the slug lives here).
 constexpr const char* kSandsFoldSlug = "SandsFold";
 
 struct SandsFold : redDot::fold::ContainerModule {
     // The group's bands, held by value and exposed as a pointer list so their lifetime is the
-    // module's. The Macro host is FIRST in the list, so the port plan hands it inBase 0 / outBase
-    // 0 and Distribution starts at input 39 — the frozen union (SandsMacroIds' old 95 in / 7
-    // out). The ctor bases below are cross-checked against the plan in declarePorts, so a wrong
-    // base here no-ops that band's port naming loudly rather than mis-wiring a cable.
+    // module's. Order and bases are the frozen union's (SandsMacroIds), NOT literals: the Macro
+    // host is FIRST (inBase 0 / outBase 0), Sends is next but takes NO id (0 jacks, so its base ==
+    // Distribution's), and Distribution starts at input 39 / output 7 — the frozen 95 in / 7 out.
+    // The ctor bases are cross-checked against the plan in declarePorts, so a wrong base here
+    // no-ops that band's port naming loudly rather than mis-wiring a cable.
     redDot::FoldBand macroHost{ redDot::kSandsMacroHostDescriptor,
-                                /*bandId=*/0, /*inBase=*/0,  /*outBase=*/0 };
+                                redDot::sandsMacro::kMacroHost,
+                                redDot::sandsMacro::kMacroHostInBase,
+                                redDot::sandsMacro::kMacroHostOutBase };
+    redDot::FoldBand sends{ redDot::kSandsSendsDescriptor,
+                            redDot::sandsMacro::kSends,
+                            redDot::sandsMacro::kSendsInBase,
+                            redDot::sandsMacro::kSendsOutBase };
     redDot::FoldBand distribution{ redDot::kSandsDistributionDescriptor,
-                                /*bandId=*/1, /*inBase=*/39, /*outBase=*/7 };
+                                redDot::sandsMacro::kDistribution,
+                                redDot::sandsMacro::kDistInBase,
+                                redDot::sandsMacro::kDistOutBase };
     std::vector<redDot::fold::IFoldBand*> bandList;
 
     const std::vector<redDot::fold::IFoldBand*>& allBands() const override { return bandList; }
@@ -55,6 +66,7 @@ struct SandsFold : redDot::fold::ContainerModule {
     void onReset() override {
         enabledBands.clear();
         enabledBands.push_back(macroHost.bandId());
+        enabledBands.push_back(sends.bandId());
         enabledBands.push_back(distribution.bandId());
         ensureAlwaysOnBands();
         panelHp = defaultHp();
@@ -68,10 +80,12 @@ struct SandsFold : redDot::fold::ContainerModule {
         // macroRole, not stored here: the role belongs to the group that hosts the band.
 
         // ORDER MATTERS twice over. (1) config() sizes the port space from the list, so it is
-        // filled FIRST. (2) The ORDER in the list is the port-plan order: the Macro host must
-        // come before Distribution so it takes inputs 0..38 / outputs 0..6 and Distribution
-        // starts at input 39 — the frozen union that saved cables key against.
+        // filled FIRST. (2) The ORDER in the list is the port-plan order: Macro host, then Sends,
+        // then Distribution — the frozen union order (SandsMacroIds). Macro takes inputs 0..38 /
+        // outputs 0..6, Sends takes none (0 jacks), and Distribution starts at input 39 — the
+        // frozen union that saved cables key against. Insert nothing before an existing band.
         bandList.push_back(&macroHost);
+        bandList.push_back(&sends);
         bandList.push_back(&distribution);
         config(0, unionInCount(), unionOutCount(), 0);   // no params of its own (the de-param law)
         declareAllPorts();                               // each band names its own jacks

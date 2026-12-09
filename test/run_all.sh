@@ -833,6 +833,17 @@ if [ -z "$filter" ] || [[ "distgeom" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+if [ -z "$filter" ] || [[ "sendsgeom" == *"$filter"* ]]; then
+  echo "sends band geometry:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  sends band geometry SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_sends_band_geometry.py"; then
+    note_fail "sends band geometry"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "modarcpairing" == *"$filter"* ]]; then
   echo "mod-arc gate pairing:"
   if [ -z "$PYBIN" ]; then

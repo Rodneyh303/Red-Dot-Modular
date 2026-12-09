@@ -208,7 +208,10 @@ MODULES = {
         # subpanel" — the module opts in). 85 anchors = 7 lanes x (4 mix-in send
         # knobs + 2 PRE/POST tap trimpots + 6 distribution-param send amounts)
         # + the connect mark. All store-backed (the de-param law — no Rack params).
-        "widget": ["src/SandsMacroSendSubpanel.cpp"],
+        # The three knob loops moved into ui/SandsSendsBuild.hpp (the ONE shared
+        # builder the fold Sends band also runs); both files are scanned so the binds
+        # recorded are the same lines, and the wiring golden is unchanged by the move.
+        "widget": ["src/SandsMacroSendSubpanel.cpp", "src/ui/SandsSendsBuild.hpp"],
         "panel": "res/panels/SandsMacroSend_dark.svg",
         "counts": {
             "param_msend_": 28,     # 7 lanes x 4 mix-in items (editor.macroSend)
