@@ -48,27 +48,27 @@ using namespace MonsoonIds;
 static const LaneDescriptor QMIX_DESCRIPTOR = {
     "StraitsLaneQMIX", "param_qmix_", "Q-MIX",
     StraitsIds::MONO_QMIX_PARAM, StraitsIds::POLY_QMIX_PARAM_1,
-    MonsoonIds::QMIX_LEVEL_PARAM, 2, "qmix"
+    MonsoonIds::QMIX_LEVEL_PARAM, dotModular::STRAND_QMIX, "qmix"
 };
 static const LaneDescriptor REST_DESCRIPTOR = {
     "StraitsLaneREST", "param_rest_", "Rest",
     StraitsIds::MONO_REST_PARAM, StraitsIds::POLY_REST_PARAM_1,
-    MonsoonIds::REST_PARAM, 0, "rest"
+    MonsoonIds::REST_PARAM, dotModular::STRAND_RHYTHM, "rest"
 };
 static const LaneDescriptor ACCENT_DESCRIPTOR = {
     "StraitsLaneACCENT", "param_accent_", "Accent",
     StraitsIds::MONO_ACCENT_PARAM, StraitsIds::POLY_ACCENT_PARAM_1,
-    MonsoonIds::ACCENT_KNOB, 1, "accent"
+    MonsoonIds::ACCENT_KNOB, dotModular::STRAND_ACCENT, "accent"
 };
 static const LaneDescriptor VARIATION_DESCRIPTOR = {
     "StraitsLaneVARIATION", "param_variation_", "Variation",
     StraitsIds::MONO_VARIATION_PARAM, StraitsIds::POLY_VARIATION_PARAM_1,
-    MonsoonIds::VARIATION_PARAM, 5, "variation"
+    MonsoonIds::VARIATION_PARAM, dotModular::STRAND_VARIATION, "variation"
 };
 static const LaneDescriptor LEGATO_DESCRIPTOR = {
     "StraitsLaneLEGATO", "param_legato_", "Legato",
     StraitsIds::MONO_LEGATO_PARAM, StraitsIds::POLY_LEGATO_PARAM_1,
-    MonsoonIds::LEGATO_PARAM, 6, "legato"
+    MonsoonIds::LEGATO_PARAM, dotModular::STRAND_LEGATO, "legato"
 };
 
 struct StraitsLaneExpanderWidget : ModuleWidget,
@@ -101,7 +101,7 @@ struct StraitsLaneExpanderWidget : ModuleWidget,
     }
 
     // Per-voice mod-arc overlays — COPIED from MonsoonStraitsExpanderWidget.
-    // lane index = desc->arcLane (0=REST, 1=ACCENT, 2=QMIX).
+    // lane index = desc->arcLane, which IS the editor lane / engine strand index.
     std::vector<std::tuple<rack::ParamWidget*, int, int>> pendingArcs;  // (knob, voice, lane)
     void queueArc(rack::ParamWidget* knob, int voice, int lane) {
         if (knob) pendingArcs.push_back({knob, voice, lane});
@@ -117,50 +117,50 @@ struct StraitsLaneExpanderWidget : ModuleWidget,
             arc->attachOverKnob(knob, mm2px(2.5f));
             // COPIED from MonsoonStraitsExpanderWidget — set/mod/isActive logic.
             // voice == -1 → MONO lane (voice 1); voice 0..14 → poly voices 2..16.
-            // lane = desc->arcLane (REST=0, ACCENT=1, QMIX=2).
+            // lane = desc->arcLane == the editor lane / engine strand index.
             auto setOf = [self, lane](Monsoon* m, int voice) -> float {
                 if (voice == -1) {
                     switch (lane) {
-                        case 0: return m->getMonoRestBase();
-                        case 1: return m->getMonoAccentBase();
-                        case 2: return m->getMonoQmixBase();
-                        case 5: return m->getMonoVariationBase();
-                        case 6: return m->getMonoLegatoBase();
+                        case dotModular::STRAND_RHYTHM: return m->getMonoRestBase();
+                        case dotModular::STRAND_ACCENT: return m->getMonoAccentBase();
+                        case dotModular::STRAND_QMIX: return m->getMonoQmixBase();
+                        case dotModular::STRAND_VARIATION: return m->getMonoVariationBase();
+                        case dotModular::STRAND_LEGATO: return m->getMonoLegatoBase();
                         default: return 0.f;
                     }
                 }
                 if (voice < 0 || voice >= 15) return 0.f;
                 switch (lane) {
-                    case 0: return m->getBasePolyRest(voice);
-                    case 1: return m->getBasePolyAccent(voice);
-                    case 2: return m->getBasePolyQmix(voice);
-                    case 5: return m->getBasePolyVariation(voice);
-                    case 6: return m->getBasePolyLegato(voice);
+                    case dotModular::STRAND_RHYTHM: return m->getBasePolyRest(voice);
+                    case dotModular::STRAND_ACCENT: return m->getBasePolyAccent(voice);
+                    case dotModular::STRAND_QMIX: return m->getBasePolyQmix(voice);
+                    case dotModular::STRAND_VARIATION: return m->getBasePolyVariation(voice);
+                    case dotModular::STRAND_LEGATO: return m->getBasePolyLegato(voice);
                     default: return 0.f;
                 }
             };
             auto modOf = [self, lane](Monsoon* m, int voice) -> float {
                 if (voice == -1) {
                     switch (lane) {
-                        case 0: return m->getRestParam();
-                        case 1: return m->getAccentParam();
-                        case 2: return m->getQmixParam();
-                        case 5: return m->getVariationParam();
-                        case 6: return m->getLegatoParam();
+                        case dotModular::STRAND_RHYTHM: return m->getRestParam();
+                        case dotModular::STRAND_ACCENT: return m->getAccentParam();
+                        case dotModular::STRAND_QMIX: return m->getQmixParam();
+                        case dotModular::STRAND_VARIATION: return m->getVariationParam();
+                        case dotModular::STRAND_LEGATO: return m->getLegatoParam();
                         default: return 0.f;
                     }
                 }
                 if (voice < 0 || voice >= 15) return 0.f;
                 switch (lane) {
-                    case 0: return m->getEffectivePolyRest(voice);
-                    case 1: return m->getEffectivePolyAccent(voice);
-                    case 2: return m->getEffectivePolyQmix(voice);
+                    case dotModular::STRAND_RHYTHM: return m->getEffectivePolyRest(voice);
+                    case dotModular::STRAND_ACCENT: return m->getEffectivePolyAccent(voice);
+                    case dotModular::STRAND_QMIX: return m->getEffectivePolyQmix(voice);
                     // VAR is BIPOLAR [-1,+1] (CC_FIX_PER_VOICE_ADVANCE_WANDER) — the
                     // mod arc + isActive compare against the [0,1] base, so present the
                     // resolved value in the KNOB's scale ((v+1)/2: bipolar -0.5 == knob
                     // 0.25). A future poly VAR CV shows as the deflection from the knob.
-                    case 5: return (m->getEffectivePolyVariation(voice) + 1.f) * 0.5f;
-                    case 6: return m->getEffectivePolyLegato(voice);
+                    case dotModular::STRAND_VARIATION: return (m->getEffectivePolyVariation(voice) + 1.f) * 0.5f;
+                    case dotModular::STRAND_LEGATO: return m->getEffectivePolyLegato(voice);
                     default: return 0.f;
                 }
             };

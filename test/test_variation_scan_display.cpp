@@ -98,9 +98,9 @@ int main() {
     {
         SequencerEngine e; e.reset();
         const auto bank = VoiceResolver::slot(3);   // bank.v == 2
-        e.polyLORRef(bank, dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_LEN) = 6;
-        e.polyLORRef(bank, dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_OFF) = 4;
-        e.polyLORRef(bank, dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_ROT) = 2;
+        e.polyLORRef(bank, dotModular::LaneId{SequencerEngine::PL_VARIATION}, SequencerEngine::LOR_LEN) = 6;
+        e.polyLORRef(bank, dotModular::LaneId{SequencerEngine::PL_VARIATION}, SequencerEngine::LOR_OFF) = 4;
+        e.polyLORRef(bank, dotModular::LaneId{SequencerEngine::PL_VARIATION}, SequencerEngine::LOR_ROT) = 2;
         // (setVarlegLocalEast retired 2026-11-30 — the dialed window applies unconditionally now.)
         e.refreshLaneLatchesForVoice(bank.v);   // (C1) accept at the voice's frame edge
         bool ok = true;
