@@ -30,9 +30,21 @@
 //   • The RESOLVER resolves the AMOUNT given that → a pure arithmetic function.
 //   • SpreadInterp resolves the INTERPOLATION of the amount into the draw.
 //
-// Lane index is the SPREAD/engine lane (0=REST,1=MEL,2=OCT,3=ACC), matching
-// spreadEffective[], sprId(), and SpreadInterp's lane arg. There are exactly 4
-// spread lanes; VAR/LEG (editor 4,5) have no spread and are never resolved here.
+// Lane index is the PL_*/strand lane, matching spreadEffective[] and SpreadInterp's lane
+// arg (SpreadInterp speaks PL_* since the lane unification).
+//
+// WAS: "the SPREAD/engine lane (0=REST,1=MEL,2=OCT,3=ACC), matching spreadEffective[],
+// sprId(), and SpreadInterp's lane arg. There are exactly 4 spread lanes; VAR/LEG
+// (editor 4,5) have no spread and are never resolved here." Three things wrong with that
+// by 2026-12-09: sprId was deleted with Macro's dead param-id space; the 0=REST order is
+// the pre-unification spread order; and VAR/LEG DO have spread -- test_varleg_spread_
+// equal_footing pins it, from Rodney's 2026-12-01 "wherever we have probability lane
+// processing variation and legato must be on equal footing".
+//
+// kSpreadLanes == 4 below is therefore suspect too, but it is NOT a loop bound anywhere in
+// src/ -- its only reader is test_resolver_spread_bridge asserting it has not drifted. Left
+// alone deliberately: changing it is a behaviour question for the spread path, not part of
+// deleting Macro's dead ids.
 // ─────────────────────────────────────────────────────────────────────────────
 
 namespace redDot {

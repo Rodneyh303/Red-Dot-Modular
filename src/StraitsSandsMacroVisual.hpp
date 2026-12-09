@@ -91,56 +91,41 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         return ED_Y + dotModular::SandsGrid::RANGE_LANE_H + (r + 0.5f) * ED_LANE_H;
     }
 
-    // ── Param IDs ─────────────────────────────────────────────────────────
-    enum SpreadParamId {
-        // Display spread trimpots (0-4)
-        SPREAD_REST = 0, SPREAD_MELODY, SPREAD_OCTAVE, SPREAD_ACCENT, SPREAD_QMIX,
-        // 16 attenuverters: lane l, col c → ATTEN_START + l*4 + c (4-19)
-        ATTEN_START,
-        // Direction display proxy: 4 lanes (MEL/OCT/REST/ACC). DirCell writes here;
-        // widget step() syncs to engine.laneDirPending_ (Macro = global = mono direction).
-        DIR_DISP_START = ATTEN_START + 16,   // 20 .. 23
-        // 16 send display proxies (lane*4+item), re-homed from MonsoonIds::MACRO_SEND_DISP
-        // (NUM_PARAMS_MIGRATION.md): drive visible send cells so they stay params, in the
-        // expander namespace to keep them out of the shared pool.
-        SEND_DISP_START = DIR_DISP_START + 4,   // = 24
-        // 8 PRE/POST tap params (lane*2 + which), re-homed from MonsoonIds::MACRO_TAP
-        // (widgeted trimpots, so they stay params in the expander namespace).
-        TAP_START = SEND_DISP_START + 16,       // = 40
-        // 12 global LOR params (4 lanes x LEN/OFF/ROT), re-homed OUT of the shared
-        // MonsoonIds pool so Macro can be right-sized. Deliberately ONE symbol +
-        // arithmetic: individual names (GLOBAL_REST_DNA_LEN ...) would be ambiguous
-        // against the file-scope using namespace MonsoonIds. Lane order matches the
-        // MonsoonIds layout that was replaced: REST, MELODY, OCTAVE, ACCENT; c = 0 LEN,
-        // 1 OFF, 2 ROT.
-        GLOBAL_DNA_START = TAP_START + 8,       // = 48 .. 59
-        NUM_SPREAD_PARAMS = GLOBAL_DNA_START + 12   // = 60
-    };
-    // Global LOR/DNA param pool blocks are keyed by lane IDENTITY (fixed layout:
-    // REST=0, MELODY=3, OCTAVE=6, ACCENT=9). Lane index is the NEW order
-    // (MELODY=0, OCTAVE=1, QMIX=2, REST=3, ACCENT=4). Map new lane -> its identity block.
-    static inline int globalDnaId(int lane, int c) {
-        const int blk = (lane == 0) ? 3   // PL_MELODY -> MELODY block
-                      : (lane == 1) ? 6   // PL_OCTAVE -> OCTAVE block
-                      : (lane == 3) ? 0   // PL_REST   -> REST block
-                      : (lane == 4) ? 9   // PL_ACCENT -> ACCENT block
-                      :               6;  // PL_QMIX (lane 2) shares OCTAVE block (as before: old 'else')
-        return GLOBAL_DNA_START + blk + c;
-    }
-    static inline int sendDispId(int lane, int item) { return redDot::sandsTierIds::laneColId(SEND_DISP_START, lane, item); }
-    static inline int tapLorId(int lane) { return TAP_START + lane*2 + 0; }
-    static inline int tapSprId(int lane) { return TAP_START + lane*2 + 1; }
-    static inline int tapIdForItem(int lane, int item) { return (item==3) ? tapSprId(lane) : tapLorId(lane); }
-    static inline int attenId(int lane, int c) { return redDot::sandsTierIds::laneColId(ATTEN_START, lane, c); }
-    static inline int dirDispId(int lane) { return redDot::sandsTierIds::laneId(DIR_DISP_START, lane); }
+    // ── Param IDs: DELETED 2026-12-09 ────────────────────────────────────
+    // enum SpreadParamId (SPREAD_REST/MELODY/OCTAVE/ACCENT/QMIX, ATTEN_START,
+    // DIR_DISP_START, SEND_DISP_START, TAP_START, GLOBAL_DNA_START,
+    // NUM_SPREAD_PARAMS) and its helpers globalDnaId, sendDispId, tapLorId,
+    // tapSprId, tapIdForItem, attenId, dirDispId, lorId, sprId, macroAttenId.
+    //
+    // Macro left the host param list entirely in the de-param (config(0, NUM_INPUTS,
+    // NUM_OUTPUTS, 0) -- zero params). Every value these ids once named is store-backed
+    // and bound by SVG SHAPE NAME to a store accessor, never by param id: the wiring
+    // golden records param_atten_ -> getGlobalAtten/setGlobalAtten, param_spr_ ->
+    // getGlobalSpread/setGlobalSpread, param_dir_ -> getGlobalDir/setGlobalDir, each
+    // with an EMPTY id-expression. The twelve globalDnaId params were a redundant mirror
+    // of editor.globalLor; get/setGlobalLor is the single source (see the note in
+    // StraitsSandsMacroVisual.cpp).
+    //
+    // So nothing called any of them. Three were worse than unused -- they were five-wide
+    // over seven-wide data, the shape this project keeps hitting:
+    //   sprId      -- five SPREAD_* slots for seven lanes, ending `return SPREAD_ACCENT`,
+    //                 so VARIATION and LEGATO both collided on ACCENT's slot.
+    //   globalDnaId-- four blocks for seven lanes; QMIX, VARIATION and LEGATO all fell
+    //                 through to the OCTAVE block.
+    //   the enum   -- the pre-QMIX spread order, REST first, with no VAR/LEG slot at all.
+    // Their comments also described a lane order the 2026-12-09 UI-order renumber retired,
+    // so anyone resurrecting them would have wired VARIATION to REST's slot.
+    //
+    // OutputId (PROB_OUT_*) and the input ids (CV_START/cvId/macroCvId, the vlor family)
+    // are NOT in this space and are live.
 
     // ── Per-voice Macro→voice mix-in send (RELOCATED from East under the control
     //    inversion). Conceptually a MACRO concern: "per voice, how much of Macro's
     //    global CV modulation reaches that voice." Stored in the shared MonsoonIds
     //    bank (both Macro and East configure NUM_PARAMS), but now OWNED by Macro —
     //    Macro configures + binds them, consumption reads them off the Macro module.
-    //    180 = 15 voices × 3 lanes × 4 items (LEN/OFF/ROT/SPR). 12 display proxies
-    //    are the selected-voice view (sendDispId), synced on voice switch.
+    //    180 = 15 voices × 3 lanes × 4 items (LEN/OFF/ROT/SPR). The panel's send cells
+    //    are the selected-voice view, synced on voice switch, bound by SVG shape name.
     // Per-voice mix-in send. v is a VOICE SLOT (0 = mono/V1, k = V(k+1)) per
     // dotModular::VoiceResolver::voiceSlot — NOT a poly bank index. Callers must derive it via
     // voiceSlot(voiceNumber) so the mono slice (slot 0) can't collide with poly V2 (the N→N
@@ -148,7 +133,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // NOTE: bank is still 3-lane-strided; accent (lane 3) uses POLY_ACCENT_VOICE_* directly
     //       until the bank resize in Stage 6b.
     // sendId (MACRO_SEND) MIGRATED to Monsoon::editor.macroSend -- use
-    // monsoon->getMacroSend/setMacroSend(v, lane, item). sendDispId + tap re-homed above.
+    // monsoon->getMacroSend/setMacroSend(v, lane, item). The send and tap param ids that
+    // once mirrored it were deleted 2026-12-09 (see the Param IDs note above).
 
     // ── Input IDs ─────────────────────────────────────────────────────────
     enum InputId {
@@ -196,21 +182,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     //   sub=0: LEN(col0) + OFF(col1)
     //   sub=1: ROT(col0) + SPR(col1)
 
-    // ── Global LOR param helpers ──────────────────────────────────────────
-    inline int lorId(int lane, int c) {
-        return StraitsMacroVisualIds::globalDnaId(lane, c);   // local pool, was MonsoonIds
-    }
-    // Spread: stored in SPREAD_* display params. Lane index is the NEW visual/engine
-    // order (MELODY=0, OCTAVE=1, QMIX=2, REST=3, ACCENT=4); map each to its fixed
-    // SPREAD_* slot (enum order REST=0, MELODY=1, OCTAVE=2, ACCENT=3, QMIX=4).
-    inline int sprId(int lane) {
-        if (lane == 0) return SPREAD_MELODY;  // PL_MELODY
-        if (lane == 1) return SPREAD_OCTAVE;  // PL_OCTAVE
-        if (lane == 2) return SPREAD_QMIX;    // PL_QMIX
-        if (lane == 3) return SPREAD_REST;    // PL_REST
-        return              SPREAD_ACCENT;    // PL_ACCENT (lane 4)
-    }
-    // param 0=LEN,1=OFF,2=ROT → lorId; param 3=SPR → sprId
+    // lorId and sprId DELETED 2026-12-09 with the param-id space above.
+    // param 0=LEN, 1=OFF, 2=ROT, 3=SPR -- the bounds below, not an id.
     inline float targetLo(int param) { return param == 0 ? 1.f : 0.f; }
     inline float targetHi(int param) {
         return param == 0 ? 16.f : param < 3 ? 15.f : 1.f;
@@ -225,7 +198,6 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // jacks — the macro spread/LOR CV routing bug.)
     // Mono-style: lane == row, col == param (0=LEN, 1=OFF, 2=ROT).
     inline int macroCvId   (int lane, int param) { return cvId   (lane, param); }
-    inline int macroAttenId(int lane, int param) { return attenId(lane, param); }  // param 0..3 = LEN/OFF/ROT/SPR
 
     // Does Macro DYNAMICALLY modulate this lane's SPREAD (item 3)? Used by all three
     // spread mod-arc isActive predicates (East poly, East V1, Mono) — previously hand-
@@ -251,8 +223,9 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         float send = mon ? mon->getMacroSend(sendSlot, engineLane, 3) : 0.f;
         return std::fabs(send) > 1e-4f && sprCvLive;
     }
-    // P9b: PRE/POST tap params re-homed to this expander's namespace (TAP_START, above):
-    // tapLorId/tapSprId/tapIdForItem. Still params (visible trimpots).
+    // P9b's PRE/POST tap param ids (TAP_START, tapLorId/tapSprId/tapIdForItem) were
+    // DELETED 2026-12-09. The taps are visible trimpots but they are store-backed and
+    // bound by SVG shape name -- Macro configures no params at all.
 }
 
 // Hosts the Macro tier: see dsp/MacroTierSurface.hpp for why the arrays and the CV-port
@@ -274,9 +247,11 @@ struct StraitsSandsMacroVisual : Module, redDot::MacroTierSurface {
         // config() PARAMS = 0 (MVC step 1: Macro fully de-parammed). Every group --
         // attenuverters, spread, taps, LOR, direction, sends -- is store-backed now
         // (StoreKnob/store-backed DirCell bound by SVG shape name, not paramId), so Macro
-        // exposes NO host params. The id constants stay declared (they name SVG shapes like
-        // "param_SPREAD_REST" and index the store), but config() reserves no param slots.
-        // Macro has left the host/DAW param list entirely -- the point of the de-param.
+        // exposes NO host params. Macro has left the host/DAW param list entirely -- the
+        // point of the de-param. The param-id constants that outlived it were DELETED
+        // 2026-12-09: nothing called them, no SVG anchor was ever named after one (the
+        // shapes are param_atten_, param_spr_, param_dir_), and three had gone stale
+        // five-wide over seven lanes. See the Param IDs note at the top of this header.
         config(0, StraitsMacroVisualIds::NUM_INPUTS,
                StraitsMacroVisualIds::NUM_OUTPUTS, 0);
         // (the monLookupDiv /8 topology poll is DELETED — CC_PROMPT_MODULE_LOOKUP_
@@ -318,19 +293,22 @@ struct StraitsSandsMacroVisual : Module, redDot::MacroTierSurface {
             }
         }
 
-        // Global L/O/R params
-        // globalDnaId (12 LOR params) are STORE-BACKED (MVC step 1: LOR de-param) - no
-        // configParam, not host-exposed. Macro's global LOR lives in editor.globalLor[12],
-        // read by the engine (getGlobalLor) and persisted (editorGlobalLor); saveLOR/loadLOR
-        // are the single reader/writer. The 12 ID slots stay declared (renumbering the enum
-        // would shift every later id) until a later cleanup reclaims them, matching how the
-        // attenuverters were de-parammed.
+        // Global L/O/R: STORE-BACKED (MVC step 1: LOR de-param) - no configParam, not
+        // host-exposed. Macro's global LOR lives in editor.globalLor[12], read by the engine
+        // (getGlobalLor) and persisted (editorGlobalLor). Writers are onLorEdit (live, per
+        // drag move) and onLorCommit (the undo step); loadLOR/pullLOR read the store back
+        // into this editor's edit values. (saveLOR DELETED 2026-12-08 -- it pushed the other
+        // way, every frame, clobbering other surfaces' edits.)
+        //
+        // The 12 id slots this note once said would "stay declared until a later cleanup
+        // reclaims them" are GONE as of 2026-12-09 -- that cleanup. Nothing indexed them and
+        // the enum shift it warned about costs nothing, because Macro configures no params.
 
         // Per-voice Macro→voice mix-in sends (relocated from East). 12 display proxies
         // (selected-voice view, bound on the panel) + 180 per-voice store. Default 0
         // = opt-in: Macro global CV reaches a voice only when dialed in for that voice.
-        // sendDispId (16 send params) are STORE-BACKED (MVC step 1: sends de-param) -- no
-        // configParam, not host-exposed. Sends live per-voice in editor.macroSend[256]
+        // The send cells are STORE-BACKED (MVC step 1: sends de-param) -- no configParam,
+        // not host-exposed. Sends live per-voice in editor.macroSend[256]
         // (getMacroSend/setMacroSend), engine-read and persisted; the send StoreKnobs read/
         // write the live view voice's slot directly, so no display proxy and no sync dance.
         // Ids kept declared so the enum does not renumber, matching LOR/direction/attenuverters.

@@ -64,7 +64,8 @@ extern Plugin* pluginInstance;
 
  // Spread mod-arcs (bipolar -1..1). Queued during construction, attached after
     // all controls (z-order). Effective spread = mod->spreadEffective[lane] (the
-    // CV-modulated value); set = the SPREAD_* param. Both normalised (v+1)/2.
+    // CV-modulated value); set = the stored value (getGlobalSpread). Both normalised
+    // (v+1)/2. (Was "the SPREAD_* param" -- those ids were deleted 2026-12-09.)
    
 
 struct StraitsSandsMacroVisualWidget : ModuleWidget,
@@ -750,8 +751,10 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         //    (Macro only owns lanes 0..3 when Mono delegates them — the manager handles
         //    ownership by reading from the correct expander.)
 
-        // Spread: processDNA has already applied CV offset to SPREAD_REST/MEL/OCT params.
-        // Read effective values here for SpreadManager display.
+        // Spread: processDNA has already applied the CV offset to the stored spread
+        // values. Read effective values here for SpreadManager display. (Was phrased as
+        // "the SPREAD_REST/MEL/OCT params" -- those ids were deleted 2026-12-09, and they
+        // only ever named five slots for seven lanes.)
         paramMgr->setSpreadAll(0, mod->spreadEffective[0]);
         paramMgr->setSpreadAll(1, mod->spreadEffective[1]);
         paramMgr->setSpreadAll(2, mod->spreadEffective[2]);
