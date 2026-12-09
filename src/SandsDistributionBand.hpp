@@ -83,6 +83,12 @@ inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
     // no placeEditor field any more (CC_PROMPT_SANDS_STEP2_FIXUP §1).
     /*configPorts*/     nullptr,
     /*drawClippedSvg*/  false,
+
+    // The focus button is centred at ORIGIN_MM, so it reaches FOCUS_HALF_MM (2.7) left of the
+    // band's origin. The container tiles that much extra room on the left and starts the content
+    // there, so the button clears the Macro host band's prob-out jacks instead of overlapping
+    // them (CC_PROMPT_BAND_LEFT_OVERHANG).
+    /*leftOverhangMm*/  sandsDist::FOCUS_HALF_MM,
 };
 
 }  // namespace redDot

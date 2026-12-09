@@ -33,6 +33,7 @@
 // SandsEditorFeed.hpp uses (the plugin build has no -Isrc; includes resolve
 // relative to this file's directory).
 #include "ControlSite.hpp"
+#include "../SandsDistributionBandGeometry.hpp"   // sandsDist::FOCUS_SIZE_MM — ONE copy of the button size
 #include "ModuleLookup.hpp"          // redDot::lookupMonsoon
 #include "StoreBound.hpp"            // bindStoreKnob (the de-param law)
 #include "Controls.hpp"             // Tag_Grey_Trim_Bar (the popup's knob face)
@@ -186,7 +187,7 @@ void buildSandsDistributionControls(W* w, const ControlSite& site,
                 b->lane = l;
                 b->selected = &w->editorLane_;
                 b->isLight = [w]() { return w->themeLight_; };
-                b->box.size = mm2px(Vec(5.4f, 5.4f));
+                b->box.size = mm2px(Vec(sandsDist::FOCUS_SIZE_MM, sandsDist::FOCUS_SIZE_MM));
             }));
     }
 }
