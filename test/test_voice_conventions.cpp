@@ -25,14 +25,13 @@
 // crossed wherever spread != 0, the AUDIO poly spread path included, and the V16 melody-bar
 // flicker's mechanism (the melody spread target was V1's RHYTHM row, which churns under
 // rhythm-mix modulation). Fixed by: SpreadInterp speaks PL_*; MonsoonSandsManager's applyMono
-// sites + SpreadManager::getOriginalValue + SandsParameterManager converted to PL_*.
+// sites + SandsParameterManager converted to PL_*.
 // Phase-2 follow-up (LANDED, same session): the spread-VALUE fetch columns were converted
 // to unified PL_* (spreadE/sprForLane/spv — the stores were verified unified: menu
 // EDITOR_LONG, East binds, publishGlobal); setMacroSpread deleted as dead code. Rack
 // verification of the knob→lane mapping is the remaining behavioural check.
 #include "engines/PatternEngine.hpp"
 #include "engines/SequencerEngine.hpp"
-#include "managers/SpreadManager.hpp"
 #include "VoiceResolver.hpp"
 #include "SpreadInterp.hpp"
 #include <cstdio>
@@ -223,22 +222,25 @@ int main() {
     }
 
     // ════════════════════════════════════════════════════════════════════
-    // C. SpreadManager CONTRACT (slot bank + the Phase-2 arithmetic pins)
+    // C. POLY SPREAD STORE CONTRACT (slot bank + the Phase-2 arithmetic pins)
     // ════════════════════════════════════════════════════════════════════
-    std::printf("[C: SpreadManager contracts]\n");
+    // RE-POINTED 2026-12-09: these two pins were on SpreadManager's spread[16][7], a store
+    // src/ only ever WROTE. SpreadManager is deleted; the live store is
+    // PatternEngine::cachedPolySpread, written through setPolySpread and read by
+    // refreshPolyRandomCell on the audio path. Same two properties, live store.
+    std::printf("[C: poly spread store contracts]\n");
     {
         PatternEngine pe;
-        redDot::SpreadManager sm(&pe);   // default numVoices=7, startVoiceIdx=0 (East)
         bool okRW = true;
         for (int slot : {0, 1, 14, 15}) {
-            sm.setSpread(slot, 0, slotSentinel(slot));
-            if (sm.getSpread(slot, 0) != slotSentinel(slot)) okRW = false;
+            pe.setPolySpread(slot, 0, slotSentinel(slot));
+            if (pe.cachedPolySpread[slot][0] != slotSentinel(slot)) okRW = false;
         }
-        check(okRW, "SpreadManager set/getSpread(slot) — 16-wide slot bank (V16 = slot 15 storable)");
+        check(okRW, "setPolySpread/cachedPolySpread(slot) — 16-wide slot bank (V16 = slot 15 storable)");
         // Adjacency non-clobber (the historical [8]-wide bug class).
-        sm.setSpread(14, 0, 0.11f);
-        sm.setSpread(15, 0, 0.22f);
-        check(sm.getSpread(14, 0) == 0.11f && sm.getSpread(15, 0) == 0.22f,
+        pe.setPolySpread(14, 0, 0.11f);
+        pe.setPolySpread(15, 0, 0.22f);
+        check(pe.cachedPolySpread[14][0] == 0.11f && pe.cachedPolySpread[15][0] == 0.22f,
               "slot 15 write does not clobber slot 14 (old avgCache_ overflow class)");
         // LANE-CONVENTION CONTRACT (unified PL_* order — the lane split is FIXED; these
         // pins were the deliberately-RED rot map before the fix, now they guard it):
@@ -253,11 +255,17 @@ int main() {
         check(redDot::SpreadInterp::polySlewedPub(pe, SequencerEngine::PL_REST, 1, 6)
                   == pe.pubSlewedPolyRhythm[1][6],
               "polySlewedPub(PL_REST=3) reads the RHYTHM array (unified order)");
-        sm.setSpread(1, PL_MEL, 0.f);   // spread 0 -> interpolate returns original exactly
-        float got = sm.getInterpolatedValue(1, PL_MEL, 6);
-        char which[160];
+        // The interp entry the ENGINE calls must use the same lane->array mapping the two
+        // pins above establish for polySlewedPub. applyPoly reads slewedMelody (the live
+        // array, not the pub mirror), and amount 0 returns own exactly (spreadMixEndpoints'
+        // documented bit-identity at zero), so a wrong lane->array pick shows as the RHYTHM
+        // sentinel instead of the MELODY one. (Was getInterpolatedValue, deleted with
+        // SpreadManager 2026-12-09.)
+        pe.setPolySpread(1, PL_MEL, 0.f);
+        float got = redDot::SpreadInterp::applyPoly(pe, PL_MEL, 1, 6, pe.cachedPolySpread[1][PL_MEL]);
+        char which[180];
         std::snprintf(which, sizeof(which),
-                      "getInterpolatedValue(voiceIdx=1, PL_MELODY) reads slot 1 MELODY row %.3f, got %.3f",
+                      "applyPoly(lane=PL_MELODY, voice=1) reads slot 1 MELODY row %.3f, got %.3f",
                       stepSentinel(1, 6), got);
         check(got == stepSentinel(1, 6), which);
     }
