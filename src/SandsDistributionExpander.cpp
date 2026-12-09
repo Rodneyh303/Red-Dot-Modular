@@ -12,6 +12,7 @@
 #include "ui/DexpFocusButton.hpp"  // the lane-focus dot (moved out so the band can re-host it)
 #include "ui/ConnectMark.hpp"        // the connect mark (its own next-hop)
 #include "ui/WarpCurvePopup.hpp"     // paramValue/withParam/warpParamSpec/distFromWarp/WarpStagesView
+#include "ui/WarpCurveEditorBuild.hpp"  // buildWarpCurveEditor — the ONE WarpCurveEditor construction
 #include "ui/DistributionCurveWidget.hpp"  // the permanent editor (the enlarged popup editor)
 #include "ui/MonsoonDiscovery.hpp"   // isSuiteChainModel (the hop set)
 #include "dsp/VoiceResolver.hpp"     // the shared voice selection (read, never owned)
@@ -464,10 +465,8 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
 
         // ── the permanent DistributionCurveWidget (spec: "the ENLARGED popup
         // editor ... gets a PERMANENT HOME on the Distribution expander") ─────
-        curve = new WarpCurveEditor();
-        curve->box.pos = mm2px(Vec(164.0f, 20.0f));
-        curve->box.size = mm2px(Vec(96.16f, 90.0f));
-        addChild(curve);
+        curve = redDot::buildWarpCurveEditor(this,
+            mm2px(Vec(164.0f, 20.0f)), mm2px(Vec(96.16f, 90.0f)));
         // Right-click on the editor = the warp KIND menu (the popup's 10 kinds —
         // the ONE authority; Rodney's "missing from the distribution expander").
         curve->onKindMenu = [this]() { openEditorKindMenu(); };
