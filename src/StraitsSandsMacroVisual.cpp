@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>   // memcmp — the prob-CV out write-elimination bit-compare (perf fix)
-#include "MonsoonSandsVisualExpander.hpp"  // complete mono type + SandsMonoVisualIds for the tab-1 mono mirror
 #include "ui/SandsVisualEditorV4.hpp"
 #include "ui/TabButton.hpp"
 #include "ui/VisualExpanderHelpers.hpp"
