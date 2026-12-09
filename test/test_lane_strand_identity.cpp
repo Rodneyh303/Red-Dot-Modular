@@ -69,10 +69,12 @@ int main() {
     // 4. The permutation that shipped must now be detectable as wrong. This is the exact
     //    table that was in MonsoonExpanderManager, kept here as data: if the identity ever
     //    stops holding, this is what the mistake looks like.
-    const int shipped[7] = { dotModular::STRAND_RHYTHM, dotModular::STRAND_MELODY,
-                             dotModular::STRAND_OCTAVE, dotModular::STRAND_ACCENT,
-                             dotModular::STRAND_QMIX,
-                             dotModular::STRAND_VARIATION, dotModular::STRAND_LEGATO };
+    // LITERALS, DELIBERATELY. This section records what shipped on 2026-12-07, and a
+    // historical record must not be written in today's constants: the first version of
+    // this test built the table from STRAND_* names, so the 2026-12-09 lane reorder
+    // silently re-interpreted the history and the counts below became 7 wrong / 0 fixed.
+    // The table that shipped was these seven numbers, whatever the names mean now.
+    const int shipped[7] = { 3, 0, 1, 4, 2, 5, 6 };   // the STRND[7] in MonsoonExpanderManager
     int wrong = 0, fixedPoints = 0;
     for (int lane = 0; lane < 7; ++lane) (shipped[lane] == lane) ? ++fixedPoints : ++wrong;
     std::snprintf(msg, sizeof msg,
@@ -80,12 +82,13 @@ int main() {
                   wrong, fixedPoints);
     CHECK(wrong == 5 && fixedPoints == 2, msg);
 
-    const bool varOk = shipped[SequencerEngine::PL_VARIATION] == dotModular::STRAND_VARIATION;
-    const bool melOk = shipped[SequencerEngine::PL_MELODY]    == dotModular::STRAND_MELODY;
+    // Its fixed points were indices 5 and 6, which under the numbering IN FORCE THEN were
+    // VARIATION and LEGATO -- which is why only variation reversed on Macro. (Under the
+    // 2026-12-09 order those indices are REST and ACCENT; the history is about the numbers.)
     std::snprintf(msg, sizeof msg,
-                  "and its fixed points were VARIATION/LEGATO, which is why only variation reversed "
-                  "(variation correct=%d, melody correct=%d)", (int)varOk, (int)melOk);
-    CHECK(varOk && !melOk, msg);
+                  "its fixed points were indices 5 and 6 (VARIATION/LEGATO as numbered then), "
+                  "so only those two lanes behaved -- the reported symptom");
+    CHECK(shipped[5] == 5 && shipped[6] == 6 && shipped[0] != 0, msg);
 
     if (failures) { std::printf("%d FAILURE(S) of %d checks\n", failures, checks); return 1; }
     std::printf("ALL PASS (%d checks)\n", checks);

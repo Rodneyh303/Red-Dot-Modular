@@ -30,6 +30,33 @@ If you need a lane's strand, the lane IS the strand. test_lane_strand_identity p
 from the value side.
 
 Exit 0 clean, 1 with findings.
+
+SECOND CHECK, added 2026-12-09 — A LANE'S NUMBER HAS ONE HOME.
+
+The UI-order renumber (MEL/OCT/QMIX/VAR/LEG/REST/ACC) walked into a fossil this lint's first
+check could not see, because it is not a table:
+
+    static constexpr int EDITOR_LANE_VARIATION = 5;
+    static constexpr int EDITOR_LANE_LEGATO    = 6;
+
+A second pair of NAMES for lanes 5 and 6, added when VARIATION/LEGATO were mono strands with
+no PL_ id. They got PL_ ids later and nobody retired the pair, so it sat frozen at 5/6 while
+PL_* moved -- strandLaneId returned 5 and 6 for strands 3 and 4, and eleven call sites were
+addressing the old numbers. No STRAND_* constant appears in it, and it has no braces, so the
+table check is blind to it.
+
+WHAT THIS FORBIDS. A constexpr int in src/ whose NAME ends in a lane name and whose VALUE is
+a bare 0..6 literal. That is a lane number declared somewhere other than its one home. Use
+dotModular::STRAND_* or SequencerEngine::PL_*.
+
+EXEMPT: dsp/LaneMapping.hpp (the home) and the two PolyLane enums, which are enumerators, not
+constexpr ints, and are pinned per lane to EngineStrand by static_assert.
+
+NOT COVERED, deliberately: a duplicate ENUM. PatternEngine::PolyLane was a second copy of
+SequencerEngine::PolyLane and stayed on the old order through the whole renumber, because the
+only guard was PL_LANES == the count, which a permuted enum passes. A lint cannot tell a
+legitimate second enum from a stale one; static_assert can, and both copies now carry a
+per-lane pin plus a cross-copy assert. That is the guard for that shape.
 """
 import re
 import sys
@@ -57,6 +84,34 @@ def strip_comments(text: str) -> str:
     return LINE_COMMENT.sub(blank, BLOCK_COMMENT.sub(blank, text))
 
 
+
+# ── SECOND CHECK: a lane's number declared outside its one home ──────────────────────────
+# constexpr int <ANYTHING><LANE> = <0..6>;  -- the EDITOR_LANE_VARIATION = 5 shape.
+# Enumerators are NOT matched (no "constexpr int"), so both PolyLane enums pass here and are
+# pinned by static_assert instead; see the module docstring.
+_LANE_NAME = r"(?:MELODY|MEL|OCTAVE|OCT|QMIX|VARIATION|VAR|LEGATO|LEG|REST|RHYTHM|ACCENT|ACC)"
+LANE_CONST = re.compile(
+    r"^[ \t]*(?:static[ \t]+)?(?:inline[ \t]+)?constexpr[ \t]+int[ \t]+"
+    r"([A-Za-z_]\w*" + _LANE_NAME + r")[ \t]*=[ \t]*([0-6])[ \t]*;",
+    re.M,
+)
+# The one home. Its own entries ARE the definition.
+LANE_CONST_EXEMPT = {"dsp/LaneMapping.hpp"}
+
+
+def find_lane_consts():
+    """Lane numbers declared as constexpr ints outside dsp/LaneMapping.hpp."""
+    out = []
+    for path in sorted(list(SRC.rglob("*.hpp")) + list(SRC.rglob("*.cpp"))):
+        rel = path.relative_to(SRC).as_posix()
+        if rel in LANE_CONST_EXEMPT or "deprecated/" in rel:
+            continue
+        text = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for m in LANE_CONST.finditer(text):
+            line = text[: m.start()].count("\n") + 1
+            out.append((rel, line, m.group(1), m.group(2)))
+    return out
+
 def main() -> int:
     if not SRC.is_dir():
         print(f"  lint_no_lane_strand_table: no src/ at {SRC}", file=sys.stderr)
@@ -76,14 +131,23 @@ def main() -> int:
                 snippet = snippet[:107] + "..."
             findings.append((path.relative_to(ROOT), line, snippet))
 
-    if findings:
-        print("  lane->strand lookup table found. The mapping is the identity "
-              "(LaneMapping.hpp): use the lane index directly.")
-        for rel, line, snippet in findings:
-            print(f"    {rel}:{line}: {snippet}")
+    lane_consts = find_lane_consts()
+
+    if findings or lane_consts:
+        if findings:
+            print("  lane->strand lookup table found. The mapping is the identity "
+                  "(LaneMapping.hpp): use the lane index directly.")
+            for rel, line, snippet in findings:
+                print(f"    {rel}:{line}: {snippet}")
+        if lane_consts:
+            print("  a lane's NUMBER is declared outside dsp/LaneMapping.hpp. That is the "
+                  "EDITOR_LANE_VARIATION = 5 shape: it freezes while the real order moves. "
+                  "Use dotModular::STRAND_* or SequencerEngine::PL_*.")
+            for rel, line, name, val in lane_consts:
+                print(f"    src/{rel}:{line}: constexpr int {name} = {val};")
         return 1
 
-    print(f"  \033[32mOK\033[0m  no lane->strand table; the identity law stands")
+    print(f"  \033[32mOK\033[0m  no lane->strand table, no lane number declared away from home")
     return 0
 
 

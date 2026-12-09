@@ -89,7 +89,7 @@ inline void feedMacroEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) 
         // playhead while the sequencer is stopped -- the standalone's law, kept.
         const int ph = eng.started() ? vt : -1;
         ed->setLanePlayStep(
-            l, (l == SequencerEngine::EDITOR_LANE_VARIATION)
+            l, (l == SequencerEngine::PL_VARIATION)
                    ? variationLanePlayheadForVoice(eng, dotModular::VoiceResolver::slot(viewVoice + 1))
                    : calcPlayhead(ph, ownLen, ownOff, ownRot));
     }
@@ -189,7 +189,7 @@ inline void feedEastEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) {
         ed->setLanePreviewLOR(l, pl, po, pr);
         ed->setLanePlayDir(l, eng.lastPlayDir * sign);
         ed->setLanePlayStep(
-            l, (l == SequencerEngine::EDITOR_LANE_VARIATION)
+            l, (l == SequencerEngine::PL_VARIATION)
                    ? (mono ? variationLanePlayhead(eng)
                            : variationLanePlayheadForVoice(
                                  eng, dotModular::VoiceResolver::slot(pv + 1)))

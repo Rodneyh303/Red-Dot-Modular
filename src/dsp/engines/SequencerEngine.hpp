@@ -779,14 +779,14 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
         // stores are NOT interchangeable". For the LENGTH they are. For the mono slot the two
         // accessors agree field for field except ONE: the direction store they read
         // (laneDir_[strand] vs laneDirV_[0][el]) — the header note on effectiveLaneLor says
-        // so. Both read lorStore_[0][5] (EDITOR_LANE_VARIATION == STRAND_VARIATION == 5, and
-        // editorLane() is identity over 0..6), both add laneLorCv_[0][5], both apply
+        // so. Both read lorStore_[0][PL_VARIATION] (PL_VARIATION == STRAND_VARIATION, and
+        // editorLane() is identity over 0..6), both add laneLorCv_[0][PL_VARIATION], both apply
         // lorRowClamp_, and both slide by laneFrameSlide(0). And this call site uses ONLY vl —
         // vo, vrr and vd are never read. So the branch existed to choose a direction store
         // whose value is discarded. One mono special case fewer; the equivalence it rests on
         // is pinned in test_varleg_uniformity.
         int vl, vo, vrr; LaneDir vd;
-        effectiveLaneLor(bank, LaneId{EDITOR_LANE_VARIATION}, vl, vo, vrr, vd);
+        effectiveLaneLor(bank, LaneId{PL_VARIATION}, vl, vo, vrr, vd);
         const int varLen = vl;
         // (CC_FIX_GLOBAL_BELOW_VOICE_PHASE_DESYNC) the scan bound follows the
         // window's DECLARED geometry — the driver row's authored window (ABS1's
@@ -855,7 +855,12 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // ONE array for all 16 voices × 7 editor lanes × 3 items, replacing the separate monoLOR[7][3]
     // and polyLen/Off/Rot[15][5]. Indexed [voiceSlot][editorLane][item] where
     //   voiceSlot = VoiceResolver::voiceSlot(v):  slot 0 = V1 (mono), slots 1..15 = V2..V16 (poly);
-    //   editorLane 0..6 = MEL,OCT,QMIX,REST,ACC,VAR,LEG (poly uses 0..4; VAR/LEG are mono-only);
+    //   editorLane 0..6 = MEL,OCT,QMIX,REST,ACC,VAR,LEG -- ALL SEVEN for poly as well as mono.
+    //     (This read "poly uses 0..4; VAR/LEG are mono-only" until 2026-12-08. False since the
+    //     sands consolidation: MonsoonExpanderManager writes the per-voice LOR for PL_VARIATION
+    //     and PL_LEGATO through VARLEG_LANES, and lint_poly_lane_coverage.py requires every PL_*
+    //     lane to reach splitWriteLane. The two lanes that keep being forgotten -- forgotten here
+    //     in the storage layer's own description of itself.)
     //   item = MonoItem {LOR_LEN,LOR_OFF,LOR_ROT}.
     // This is the storage layer finally matching the VoiceResolver addressing layer. All access goes
     // through the accessors below — mono via lor()/lorRef() (editor lane == strand), poly via the
@@ -1593,10 +1598,13 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
                       const int* frameT0, int64_t macroFrameT0) const;
 
     // Lane-index unification: PL_* now matches the VISUAL/EDITOR/STRAND order
-    // (MEL=0,OCT=1,QMIX=2,REST=3,ACC=4,VAR=5,LEG=6). Editor==engine==strand —
+    // (MEL=0,OCT=1,QMIX=2,VAR=3,LEG=4,REST=5,ACC=6). Editor==engine==strand —
     // the old EDITOR_TO_ENGINE_LANE_QMIX table is deleted (Phase 3b, identity).
     // Streams: MELODY=0..1, QMIX=2, RHYTHM=3..6 (stream-contiguous).
-    enum PolyLane { PL_MELODY = 0, PL_OCTAVE = 1, PL_QMIX = 2, PL_REST = 3, PL_ACCENT = 4, PL_VARIATION = 5, PL_LEGATO = 6, PL_LANES = 7 };
+    // 2026-12-09 REORDER: rhythm group runs VAR/LEG/REST/ACC so the editor reads
+    // top-to-bottom as Monsoon's big knobs read left-to-right. MUST stay in lockstep with
+    // dotModular::EngineStrand (test_lane_strand_identity pins both directions).
+    enum PolyLane { PL_MELODY = 0, PL_OCTAVE = 1, PL_QMIX = 2, PL_VARIATION = 3, PL_LEGATO = 4, PL_REST = 5, PL_ACCENT = 6, PL_LANES = 7 };
 
     // STRONG typed indices (CC_PROMPT_STRONG_TYPES): the typed per-voice/lane accessors
     // take MINTED VoiceSlot (VoiceResolver::mono()/slot(V)/allSlots()) and explicit
@@ -1604,13 +1612,30 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     using VoiceSlot = dotModular::VoiceSlot;
     using LaneId    = dotModular::LaneId;
     static_assert((int)PL_LANES == dotModular::kLaneIdCount, "LaneId covers exactly the PL_* lanes");
+    // Per-lane, not just the count: a PERMUTED enum passes the count assert above, which is how
+    // PatternEngine's copy stayed on the old order through the 2026-12-09 renumber.
+    static_assert((int)PL_MELODY == (int)dotModular::STRAND_MELODY
+               && (int)PL_OCTAVE == (int)dotModular::STRAND_OCTAVE
+               && (int)PL_QMIX   == (int)dotModular::STRAND_QMIX
+               && (int)PL_VARIATION == (int)dotModular::STRAND_VARIATION
+               && (int)PL_LEGATO == (int)dotModular::STRAND_LEGATO
+               && (int)PL_REST   == (int)dotModular::STRAND_RHYTHM
+               && (int)PL_ACCENT == (int)dotModular::STRAND_ACCENT,
+               "SequencerEngine::PolyLane must equal dotModular::EngineStrand lane for lane");
+    static_assert((int)PL_MELODY == (int)PatternEngine::PL_MELODY
+               && (int)PL_VARIATION == (int)PatternEngine::PL_VARIATION
+               && (int)PL_LEGATO == (int)PatternEngine::PL_LEGATO
+               && (int)PL_REST   == (int)PatternEngine::PL_REST
+               && (int)PL_ACCENT == (int)PatternEngine::PL_ACCENT,
+               "the two PolyLane copies must agree -- they index the same stores");
 
     // ── EAST_EXTRA_LANES stage 2: per-voice ARTICULATION (clamped) ─────────────────────────────
-    // VARIATION/LEGATO are mono STRANDS, not poly lanes, so they have no PL_ id and CANNOT be
-    // addressed via polyLenE()/editorLane() (that masks & 7 and would alias VAR->QMIX). Use the
-    // editor-order accessors polyLOR/polyLORRef, which mask & 7.
-    static constexpr int EDITOR_LANE_VARIATION = 5;
-    static constexpr int EDITOR_LANE_LEGATO    = 6;
+    // EDITOR_LANE_VARIATION/EDITOR_LANE_LEGATO DELETED 2026-12-09. They were a second pair of
+    // names for lanes 5 and 6, added when VARIATION/LEGATO were mono strands with no PL_ id.
+    // They got their PL_ ids later and nobody retired the pair, so it sat frozen at 5/6 while
+    // PL_* moved -- the UI-order renumber walked straight into it (strandLaneId returned 5/6
+    // for strands 3/4 and test_lane_strand_identity caught it). Use PL_VARIATION/PL_LEGATO.
+    // One name per lane, or the next renumber splits them again.
 
     // SANDS CONSOLIDATION Step 5: perVoiceArticulation flag REMOVED entirely.
     // The per-voice VAR/LEG draw is always-on (Step 2 promoted it). Lantern reads
@@ -2302,8 +2327,8 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
             case dotModular::STRAND_QMIX:      return LaneId{PL_QMIX};
             case dotModular::STRAND_RHYTHM:    return LaneId{PL_REST};
             case dotModular::STRAND_ACCENT:    return LaneId{PL_ACCENT};
-            case dotModular::STRAND_VARIATION: return LaneId{EDITOR_LANE_VARIATION};
-            case dotModular::STRAND_LEGATO:    return LaneId{EDITOR_LANE_LEGATO};
+            case dotModular::STRAND_VARIATION: return LaneId{PL_VARIATION};
+            case dotModular::STRAND_LEGATO:    return LaneId{PL_LEGATO};
         }
         return LaneId{PL_REST};
     }

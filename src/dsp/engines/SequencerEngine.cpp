@@ -216,7 +216,7 @@ void SequencerEngine::reset() {
         // VARIATION/LEGATO per-voice LOR were NEVER seeded (lorStore_ is zero-init, so len==0 →
         // getStrandIdx's max(1,len) pinned every step to index 0 — NOT identity). Editor-order
         // accessor: these lanes have no PL_ id.
-        for (int el : { EDITOR_LANE_VARIATION, EDITOR_LANE_LEGATO }) {
+        for (int el : { PL_VARIATION, PL_LEGATO }) {
             polyLORRef(vs, LaneId{el}, LOR_LEN) = kDefaultPatternLen;   // (bucket 2, option C) the lane-window seed — kDefaultPatternLen (the deferred round moves it to the cap)
             polyLORRef(vs, LaneId{el}, LOR_OFF) = 0;
             polyLORRef(vs, LaneId{el}, LOR_ROT) = 0;
@@ -3008,7 +3008,7 @@ void SequencerEngine::executePolyVoice(VoiceSlot voiceIdx, const PatternInput& i
 #if RULE2_DEBUG
             // (C0 FAMILY 2) the logged LOR reads through the lane chokepoint — same values.
             int lgL, lgO, lgR; LaneDir lgD;
-            effectiveLaneLor(voiceIdx, LaneId{EDITOR_LANE_LEGATO}, lgL, lgO, lgR, lgD);
+            effectiveLaneLor(voiceIdx, LaneId{PL_LEGATO}, lgL, lgO, lgR, lgD);
             INFO("[R2 roll ] v=%2d step=%3lld LE=%d legCell=%2d monoCell=%2d legLOR=(%2d,%2d,%2d) "
                  "r=%.3f prob=%.3f nvV=%d canLead=%d -> slur=%d",
                 voiceIdx.v, (long long)pos_.phaseClock(transportTick_), 1,   // (varlegDelegated deleted: VAR/LEG always read their own position now)
@@ -3378,7 +3378,7 @@ int SequencerEngine::stepAdvanceStrandIdx(VoiceSlot bank, int drawTickDelta) con
     // the same values the raw polyLOR triple returned (the decision structure's
     // own-window read; draw production keeps its delegation, the D6 SWEEP ruling).
     int pvL, pvO, pvR; LaneDir pvD;
-    effectiveLaneLor(bank, LaneId{EDITOR_LANE_VARIATION}, pvL, pvO, pvR, pvD);
+    effectiveLaneLor(bank, LaneId{PL_VARIATION}, pvL, pvO, pvR, pvD);
     return getStrandIdx(laneTickV_[bank.v][dotModular::STRAND_VARIATION] + drawTickDelta,
                         pvL, pvO, pvR);
 }

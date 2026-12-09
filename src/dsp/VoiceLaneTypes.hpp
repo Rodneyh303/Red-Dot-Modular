@@ -10,7 +10,7 @@
 //               ROLE (V1 = the anchor voice) is PRESERVED — but TYPED and searchable
 //               (VoiceResolver::mono()), never an anonymous magic 0.
 //   LaneId    — the canonical lane descriptor, 0..6 in PL_* order
-//               (MEL0 OCT1 QMIX2 REST3 ACC4 VAR5 LEG6; == STRAND_* == editor lane,
+//               (MEL0 OCT1 QMIX2 VAR3 LEG4 REST5 ACC6; == STRAND_* == editor lane,
 //               the lane-index unification). Explicit construction only
 //               (LaneId{PL_MELODY}); allLanes() iterates ALL 7 so a lane loop
 //               cannot stop at 4 and silently drop VAR/LEG.
@@ -58,7 +58,7 @@ inline constexpr VoiceSlot kMonoVoiceSlot = monoVoiceSlot_();
 
 // ── LaneId ────────────────────────────────────────────────────────────────────
 struct LaneId {
-    int l;   // 0..6, PL_* order (MEL0 OCT1 QMIX2 REST3 ACC4 VAR5 LEG6)
+    int l;   // 0..6, PL_* order (MEL0 OCT1 QMIX2 VAR3 LEG4 REST5 ACC6)
     explicit constexpr LaneId(int lane) : l(lane) {}
     constexpr bool operator==(LaneId o) const { return l == o.l; }
     constexpr bool operator!=(LaneId o) const { return l != o.l; }

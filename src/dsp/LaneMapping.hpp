@@ -7,30 +7,43 @@
 // include SandsGrid back: it goes circular and neither side's constants exist
 // yet where the other needs them.
 //
-// LaneMapping.hpp — SINGLE SOURCE OF TRUTH for the visual-editor lane order
-// vs. the engine strand order.
+// LaneMapping.hpp — SINGLE SOURCE OF TRUTH for the probability-lane index.
 //
-// There are two intentionally-different orderings in play:
+// THERE IS ONE ORDER. It is the UI order — what the editor shows top to bottom,
+// which is what the player reasons about:
 //
-//   • EDITOR lane order (SandsVisualEditorV4::Lane):
-//        0 MELODY  1 OCTAVE  2 REST  3 ACCENT  4 VARIATION  5 LEGATO
-//     Chosen so the FIRST FOUR mono lanes (MEL/OCT/REST/ACCENT) align with the
-//     four POLY lanes on East/Macro, keeping melody-type and rhythm-type lanes
-//     grouped, and accent adjacent to rest.
+//        0 MELODY  1 OCTAVE  2 QMIX  3 VARIATION  4 LEGATO  5 REST  6 ACCENT
 //
-//   • ENGINE strand order (SequencerEngine members / DNA param grouping):
-//        0 rhythm  1 variation  2 legato  3 accent  4 melody  5 octave
+//     Two groups, each contiguous: PITCH (melody, octave, q-mix) at 0..2 and RHYTHM
+//     (variation, legato, rest, accent) at 3..6. The rhythm group runs in the order of
+//     Monsoon's big white knobs left to right, so the editor reads top-to-bottom the
+//     way the panel reads left-to-right (Rodney, 2026-12-09).
 //
-//   • MONO PARAM bank order (SandsMonoVisualIds::lenId(l)):
-//        0 REST  1 MELODY  2 OCTAVE  3 LEGATO  4 ACCENT  5 VARIATION
+// Editor lane == engine strand == param lane == store index. Every bridge table
+// that used to convert between orderings has been DELETED rather than left
+// unused, because they were all identity after the renumber and a dead table is
+// how two generations of an order come to coexist (see the notes below).
 //
-//   • POLY ENGINE lane order (East/Macro lorId / engine.polyLen[v][lane] /
-//     macroBase[lane] / VoiceResolver lane arg):
-//        0 REST  1 MELODY  2 OCTAVE  3 ACCENT
+// The names live in SandsLaneNames::EDITOR / EDITOR_LONG at the bottom of this
+// header; the count is EDITOR_LANE_COUNT == POLY_LANE_COUNT == 7. Every live
+// store is seven wide and indexed by this lane directly: editor.globalLor,
+// editor.globalSpread[7], editor.macroAtten[448] (v*28 + lane*4 + col),
+// editor.eastOwns[112] (v*7 + lane), the engine's lorStore_, and the Philox
+// strand slots.
 //
-// To change the editor order, edit the tables here only — every consumer
-// (East, Macro, Mono visual expander) routes through these, so there are no
-// hand-rolled per-file lane arrays to keep in sync.
+// HISTORY, because this header used to describe FOUR competing orders and that
+// text long outlived the code (corrected 2026-12-09). The retired orders were:
+// a six-lane editor order from before q-mix (MEL/OCT/REST/ACC/VAR/LEG); an
+// engine strand order (rhythm/variation/legato/accent/melody/octave); a mono
+// param bank order (REST/MEL/OCT/LEG/ACC/VAR); and a four-wide poly order
+// (REST/MEL/OCT/ACC). All four are gone from live code. If you meet one of them
+// in a comment, in an enum, or in a ternary that maps "new lane -> old block",
+// it is a remnant and it is wrong — see docs/design/LANE_INDEX_UNIFICATION.md
+// for the ones known to remain and what is being done about them.
+//
+// To change the order, edit the tables here only. There are no hand-rolled
+// per-file lane arrays left to keep in sync, and lint_no_lane_strand_table.py
+// plus lint_poly_lane_coverage.py exist to keep it that way.
 
 namespace dotModular {
 
@@ -40,14 +53,19 @@ enum EngineStrand {
     // Renumbered to EDITOR order (MEL/OCT/QMIX/REST/ACC/VAR/LEG) with q-mix at index 2.
     // The switch(strand) accessors are keyed by NAME, so their behaviour is unchanged
     // by the renumber; editor lane == strand index (identity).
+    // 2026-12-09 REORDER (Rodney): the rhythm group runs VAR/LEG/REST/ACC, so the lanes
+    // read top-to-bottom in the same order as Monsoon's big white knobs left-to-right
+    // (VARIATION, LEGATO, REST, ACCENT). Pitch group MEL/OCT/QMIX is unchanged at 0..2
+    // and the rhythm group is still contiguous at 3..6, so nothing that reasons about
+    // the two families by range is affected.
     STRAND_MELODY    = 0,
     STRAND_OCTAVE    = 1,
     STRAND_QMIX      = 2,   // Q-mix (quantizer mode: blend generated vs input melody)
-    STRAND_RHYTHM    = 3,   // REST (was 2)
-    STRAND_ACCENT    = 4,   // (was 3)
-    STRAND_VARIATION = 5,   // (was 4)
-    STRAND_LEGATO    = 6,   // (was 5)
-    NUM_STRANDS      = 7,   // (was 6)
+    STRAND_VARIATION = 3,   // (was 5)
+    STRAND_LEGATO    = 4,   // (was 6)
+    STRAND_RHYTHM    = 5,   // REST (was 3)
+    STRAND_ACCENT    = 6,   // (was 4)
+    NUM_STRANDS      = 7,
 };
 
 // ERADICATION Phase 3b: MONO_LANE_TO_STRAND, MONO_PARAM_TO_EDITOR,
@@ -79,8 +97,10 @@ enum EngineStrand {
 // counts DO grow (SandsGrid MONO/EAST 6→7, POLY 4→5) — atomically with the engine
 // q-mix strand + its param/per-voice arrays.
 //
-// Strand enum — QMIX inserted at 2, editor-aligned (editor lane == strand index, identity):
-//     STRAND_MELODY 0, OCTAVE 1, QMIX 2, RHYTHM 3, ACCENT 4, VARIATION 5, LEGATO 6; NUM 7
+// Strand enum — editor-aligned (editor lane == strand index, identity). 2026-12-09: the rhythm
+// four reordered to VAR/LEG/REST/ACC so the editor top-to-bottom matches Monsoon's big white
+// knobs left-to-right. Pitch stays 0..2, rhythm stays contiguous 3..6:
+//     STRAND_MELODY 0, OCTAVE 1, QMIX 2, VARIATION 3, LEGATO 4, RHYTHM 5, ACCENT 6; NUM 7
 // STRAND_QMIX generates off STREAM_SOURCE_SELECT; every other strand off rhythm/melody.
 constexpr int  QMIX_EDITOR_LANE = 2;    // q-mix's editor lane (and, editor-aligned, its strand)
 constexpr int  POLY_NONE        = -1;   // (kept for legacy callers; no mono-only poly lane remains post-consolidation)
@@ -93,7 +113,7 @@ constexpr uint64_t QMIX_STREAM_KEY = 3; // == redDot::seed::STREAM_SOURCE_SELECT
 // ─── LOR store-bank: the ONE canonical editor-lane → lorBase[] bank mapping ───
 // The lorBase store (Monsoon.hpp editor.lorBase) is banked in EDITOR order — IDENTITY
 // since the lane-index unification (editor == engine == strand):
-//   MEL0 OCT1 QMIX2 REST3 ACC4 VAR5 LEG6.
+//   MEL0 OCT1 QMIX2 VAR3 LEG4 REST5 ACC6.
 // Historically VAR/LEG were appended past the poly lanes with hand-rolled literals
 // (INVISIBLE to this header), which drifted when QMIX shifted the bank layout (VAR
 // read QMIX's bank, LEG read VAR's) → the "editing QMIX also edits LEGATO / VAR-LEG
@@ -113,14 +133,14 @@ constexpr int lorStoreBank(int editorLane) {
 // varleg index (0=VAR,1=LEG) → lorBase[] bank. SANDS CONSOLIDATION Step 1: VAR/LEG are now
 // regular poly lanes (editor 5/6), so route through lorStoreBank (the canonical table) rather
 // than the old "POLY_LANE_COUNT + vl" append formula (which gave 7/8, not 5/6, post-widen).
-constexpr int varlegStoreBank(int vl) { return lorStoreBank(5 + vl); }
+constexpr int varlegStoreBank(int vl) { return lorStoreBank(3 + vl); }   // VAR 3, LEG 4 (were 5/6)
 
 // Compile-time guards nailing the exact banks so any future renumber that forgets a call
 // site trips here instead of in the field (the VAR/LEG banks that silently drifted for QMIX).
 static_assert(lorStoreBank(0) == 0 && lorStoreBank(2) == 2 && lorStoreBank(3) == 3,
               "lorStoreBank is identity (lane-index unification: editor==engine)");
-static_assert(lorStoreBank(5) == 5 && lorStoreBank(6) == 6, "VAR/LEG lorBase banks are 5/6");
-static_assert(varlegStoreBank(0) == 5 && varlegStoreBank(1) == 6, "varleg banks: VAR5 LEG6");
+static_assert(lorStoreBank(3) == 3 && lorStoreBank(4) == 4, "VAR/LEG lorBase banks are 3/4");
+static_assert(varlegStoreBank(0) == 3 && varlegStoreBank(1) == 4, "varleg banks: VAR3 LEG4");
 
 // (laneSlot() REMOVED — it was the generators' ESLOT=[0,1,3,4...] preview-gap helper. q-mix is now
 //  a plain lane at index 2 with full data + jacks, so there is no gap and no slot remap. Generators
@@ -191,13 +211,13 @@ namespace SandsLaneNames {
     // asserts its MONO/POLY/EAST lane counts against EDITOR_LANE_COUNT, so the
     // tables and every consumer stay tied to one number at compile time.
     inline constexpr const char* EDITOR[EDITOR_LANE_COUNT] =
-        { "MEL", "OCT", "QMIX", "REST", "ACC", "VAR", "LEG" };
+        { "MEL", "OCT", "QMIX", "VAR", "LEG", "REST", "ACC" };
     static_assert(sizeof(EDITOR) / sizeof(EDITOR[0]) == EDITOR_LANE_COUNT,
                   "EDITOR lane-name table length must equal EDITOR_LANE_COUNT");
 
     // LONG names (menus, editor row labels). Same order.
     inline constexpr const char* EDITOR_LONG[EDITOR_LANE_COUNT] =
-        { "MELODY", "OCTAVE", "QMIX", "REST", "ACCENT", "VARIATION", "LEGATO" };
+        { "MELODY", "OCTAVE", "QMIX", "VARIATION", "LEGATO", "REST", "ACCENT" };
     static_assert(sizeof(EDITOR_LONG) / sizeof(EDITOR_LONG[0]) == EDITOR_LANE_COUNT,
                   "EDITOR_LONG lane-name table length must equal EDITOR_LANE_COUNT");
 

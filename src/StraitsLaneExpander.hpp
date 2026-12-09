@@ -66,7 +66,12 @@ struct LaneDescriptor {
     int baseMonoParamId;        // StraitsIds::MONO_*_PARAM  — a slot on the STRAITS BASE
     int basePolyParamIdBase;    // StraitsIds::POLY_*_PARAM_1 — slots on the STRAITS BASE
     int monsoonMonoParamId;     // MonsoonIds::*             — the PARENT's own knob, read-only
-    int arcLane;                // 0=REST, 1=ACCENT, 2=QMIX (mod-arc lane index)
+    // The editor lane / engine strand index (dotModular::STRAND_*). Two jobs: the mod-arc
+    // dispatch key in StraitsLaneExpander.cpp, and the physical left-to-right dock order the
+    // two sorts in StraitsBase.cpp (resnapRun, and the dock walk) put the lane panels in.
+    // WAS a hybrid: REST=0/ACCENT=1/QMIX=2 in an arc-local space while VAR=5/LEG=6 were
+    // already editor lanes. Now one space, set from STRAND_* so a renumber carries it.
+    int arcLane;
     // Colour keys in the panel theme (matched to gen_straits_lane.py)
     const char* tintKey;        // e.g. "qmix"
 };

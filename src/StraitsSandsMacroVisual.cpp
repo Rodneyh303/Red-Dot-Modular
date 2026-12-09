@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>   // memcmp — the prob-CV out write-elimination bit-compare (perf fix)
-#include "MonsoonSandsVisualExpander.hpp"  // complete mono type + SandsMonoVisualIds for the tab-1 mono mirror
 #include "ui/SandsVisualEditorV4.hpp"
 #include "ui/TabButton.hpp"
 #include "ui/VisualExpanderHelpers.hpp"
@@ -637,7 +636,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                 // playhead during a hold and rejoins on advance — in-window by
                 // construction (getStrandIdx folds mod len), not the retired global scan.
                 visualEditor->setLanePlayStep(
-                    l, (l == SequencerEngine::EDITOR_LANE_VARIATION)
+                    l, (l == SequencerEngine::PL_VARIATION)
                             ? variationLanePlayheadForVoice(eng, dotModular::VoiceResolver::slot(viewVoice + 1))
                             : calcPlayhead(ph, ownLen, ownOff, ownRot));
             }
