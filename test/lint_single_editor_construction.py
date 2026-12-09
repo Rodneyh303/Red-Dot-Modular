@@ -64,6 +64,28 @@ WARP_BUILDER = "ui/WarpCurveEditorBuild.hpp"
 WARP_HOME = "ui/WarpCurvePopup.hpp"
 WARP_NEW_RE = re.compile(r"\bnew\s+WarpCurveEditor\b")
 
+# ── The SHARED CONTROL GRIDS (added on review, 2026-12-09) ───────────────────────────────
+# A band and its standalone subpanel are two fronts over ONE store, so their control grid must
+# come from ONE body. Step 4 extracted two: the sends grid and the distribution grid. Nothing
+# pinned them. The report cited the wiring golden as proof the sends extraction was
+# byte-identical, but that golden records BIND-CALL-SITE FAMILIES with no id-expression -- its
+# own header says transposing two params within a family leaves it unchanged -- so it cannot
+# tell a shared body from two that merely bind the same accessors. Re-inlining either front
+# would leave the whole suite green, which is the drift this extraction closed in the first
+# place (the standalone's inline feed block, "the exact feedMacroEditor drift").
+#
+# The rule: each grid builder is DEFINED once and CALLED from exactly its two fronts.
+GRID_BUILDERS = {
+    "buildSandsSendsControls": {
+        "home": "ui/SandsSendsBuild.hpp",
+        "fronts": ("SandsSendsBand.hpp", "SandsMacroSendSubpanel.cpp"),
+    },
+    "buildSandsDistributionControls": {
+        "home": "ui/SandsDistributionBuild.hpp",
+        "fronts": ("SandsDistributionBand.hpp", "SandsDistributionExpander.cpp"),
+    },
+}
+
 # The editor's gesture callbacks (SandsVisualEditorV4.hpp). An assignment to one -- `ed->onX =`
 # or `visualEditor->onX =`, via -> or . -- is editor wiring and belongs in the builder. `==` is
 # not an assignment, so it is excluded.
@@ -134,6 +156,40 @@ def main() -> int:
                      f"{WARP_BUILDER} (the shared builder) and {WARP_HOME} (the editor's home); "
                      "route this through buildWarpCurveEditor (§1)")
 
+    # (4) the shared control grids: defined once, called from exactly their two fronts.
+    # Line-scanned with // stripped, matching the checks above -- a comment naming the builder
+    # must not read as a third front.
+    grid_report = []
+    for fn, spec in GRID_BUILDERS.items():
+        home, fronts = spec["home"], spec["fronts"]
+        name_re = re.compile(r"\b" + fn + r"\b")
+        defined = False
+        callers: set[str] = set()
+        for path in sorted(list(SRC.rglob("*.hpp")) + list(SRC.rglob("*.cpp"))):
+            rel = path.relative_to(SRC).as_posix()
+            if rel.startswith("deprecated/"):
+                continue
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                code = line.split("//", 1)[0]
+                if not name_re.search(code):
+                    continue
+                if rel == home:
+                    # the definition: the name followed by a parameter list
+                    if re.search(r"\b" + fn + r"\s*\(", code):
+                        defined = True
+                else:
+                    callers.add(rel)
+        if not defined:
+            fails.append(f"{fn} is not defined in {home} -- the shared grid body must have ONE home")
+        for rel in sorted(c for c in callers if Path(c).name not in fronts):
+            fails.append(f"{rel} reaches {fn} but is not one of its two fronts "
+                         f"({', '.join(fronts)}). A band and its standalone are two fronts over "
+                         f"one store; a third means the grid has drifted out of {home}")
+        for f in (f for f in fronts if not any(Path(c).name == f for c in callers)):
+            fails.append(f"{f} no longer reaches {fn} -- it has stopped using the shared grid "
+                         "body, which is the inline drift the extraction closed")
+        grid_report.append(f"{fn} has one home ({home}) and {len(callers)} front(s)")
+
     if fails:
         print(f"FAIL: {len(fails)} editor build/wire problem(s)")
         for f in fails:
@@ -146,6 +202,8 @@ def main() -> int:
           f"{len(builder_cb)} callback wiring(s) are all in the builder{cb_extra}")
     print(f"PASS: WarpCurveEditor is constructed in one place, {WARP_BUILDER} (plus {WARP_HOME}, "
           f"the editor's home); {len(warp_other)} other construction site(s)")
+    for line in grid_report:
+        print(f"PASS: {line}")
     return 0
 
 
