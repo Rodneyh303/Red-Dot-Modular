@@ -117,7 +117,10 @@ void init(rack::Plugin* p) {
         //p->addModel(modelMonsoonDeepStraitsSandsWest);  // Deep: voices 9-16
         // Visual editor expanders
         // Mono visual RETIRED (sands-consolidation Step 6): subsumed by Macro (7 lanes + mono mode).
-        // Source moved to src/deprecated/; modelMonsoonSandsVisualExpander is now nullptr (see stub),
+        // Source moved to src/deprecated/ (2026-12-09 -- the comment said so from 2026-11-30 while
+        // the files sat in src/ and the stub .cpp was still compiled into the plugin by the
+        // Makefile's src/*.cpp wildcard; the four live #includes of its header used nothing from
+        // it). modelMonsoonSandsVisualExpander is gone with it,
         // so cachedSandsVisualExpander detection is an inert no-op. Slug removed from plugin.json.
         //p->addModel(modelMonsoonSandsVisualExpander);   // Mono visual DNA editor
         p->addModel(modelStraitsEastSandsVisual);       // East visual DNA editor (tabbed)

@@ -22,12 +22,10 @@ def gen_macro(dark, W_MM=259.08):  # 51HP exactly (51 x 5.08mm = 765px) — the 
     N=7   # 7 editor lanes (MEL/OCT/QMIX/REST/ACC/VAR/LEG), one row each — matches East
     ED_LANES=N   # explicit local so the draw/component loops below can't pick up a leaked module-
                  #scope ED_LANES (East's 7) — the "Macro missing a row / labels mixed up" root cause.
-    # editor row → poly engine/spread lane. Mirrors dotModular::EDITOR_TO_ENGINE_LANE_QMIX
-    # (dsp/LaneMapping.hpp): MEL->1 OCT->2 QMIX->4 REST->0 ACC->3 VAR->5 LEG->6. cv/atten/spread/
-    # prob ids are engine-ordered, so emit them at the editor row via this table. Defined HERE
-    # (was implicitly leaked) so gen_macro is self-contained.
-    EDITOR_TO_ENGINE=[1,2,4,0,3,5,6]
-    assert len(EDITOR_TO_ENGINE)==ED_LANES, "EDITOR_TO_ENGINE must have one entry per editor lane"
+    # EDITOR_TO_ENGINE DELETED 2026-12-09. It held [1,2,4,0,3,5,6] and claimed to mirror
+    # dotModular::EDITOR_TO_ENGINE_LANE_QMIX, which Phase 3b deleted when the mapping became
+    # the identity. The table was declared and length-asserted but NEVER indexed, so it read
+    # as a live permutation while doing nothing. Editor row == engine lane == spread lane.
     # Extra top margin so the view-tab row isn't crammed against the panel top
     # edge. 0.5 cm = 5 mm. Mirror TAB_TOP_OFFSET_MM in StraitsSandsMacroVisualWidget.
         # Mirrors src/ui/SandsGrid.hpp — tabs sit ABOVE the grid (3..13mm), lane 0 starts at 14.

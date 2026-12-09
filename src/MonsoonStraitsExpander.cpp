@@ -65,46 +65,46 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
             auto setOf = [self](Monsoon* m, int voice, int lane) -> float {
                 if (voice == -1) {
                     switch (lane) {
-                        case 0: return m->getMonoRestBase();
-                        case 1: return m->getMonoAccentBase();
-                        case 2: return m->getMonoQmixBase();
-                        case 5: return m->getMonoVariationBase();
-                        case 6: return m->getMonoLegatoBase();
+                        case dotModular::STRAND_RHYTHM: return m->getMonoRestBase();
+                        case dotModular::STRAND_ACCENT: return m->getMonoAccentBase();
+                        case dotModular::STRAND_QMIX: return m->getMonoQmixBase();
+                        case dotModular::STRAND_VARIATION: return m->getMonoVariationBase();
+                        case dotModular::STRAND_LEGATO: return m->getMonoLegatoBase();
                         default: return 0.f;
                     }
                 }
                 if (voice < 0 || voice >= 15) return 0.f;
                 switch (lane) {
-                    case 0: return m->getBasePolyRest(voice);
-                    case 1: return m->getBasePolyAccent(voice);
-                    case 2: return m->getBasePolyQmix(voice);
-                    case 5: return m->getBasePolyVariation(voice);
-                    case 6: return m->getBasePolyLegato(voice);
+                    case dotModular::STRAND_RHYTHM: return m->getBasePolyRest(voice);
+                    case dotModular::STRAND_ACCENT: return m->getBasePolyAccent(voice);
+                    case dotModular::STRAND_QMIX: return m->getBasePolyQmix(voice);
+                    case dotModular::STRAND_VARIATION: return m->getBasePolyVariation(voice);
+                    case dotModular::STRAND_LEGATO: return m->getBasePolyLegato(voice);
                     default: return 0.f;
                 }
             };
             auto modOf = [self](Monsoon* m, int voice, int lane) -> float {
                 if (voice == -1) {
                     switch (lane) {
-                        case 0: return m->getRestParam();
-                        case 1: return m->getAccentParam();
-                        case 2: return m->getQmixParam();
-                        case 5: return m->getVariationParam();
-                        case 6: return m->getLegatoParam();
+                        case dotModular::STRAND_RHYTHM: return m->getRestParam();
+                        case dotModular::STRAND_ACCENT: return m->getAccentParam();
+                        case dotModular::STRAND_QMIX: return m->getQmixParam();
+                        case dotModular::STRAND_VARIATION: return m->getVariationParam();
+                        case dotModular::STRAND_LEGATO: return m->getLegatoParam();
                         default: return 0.f;
                     }
                 }
                 if (voice < 0 || voice >= 15) return 0.f;
                 switch (lane) {
-                    case 0: return m->getEffectivePolyRest(voice);
-                    case 1: return m->getEffectivePolyAccent(voice);
-                    case 2: return m->getEffectivePolyQmix(voice);
+                    case dotModular::STRAND_RHYTHM: return m->getEffectivePolyRest(voice);
+                    case dotModular::STRAND_ACCENT: return m->getEffectivePolyAccent(voice);
+                    case dotModular::STRAND_QMIX: return m->getEffectivePolyQmix(voice);
                     // VAR is BIPOLAR [-1,+1] (CC_FIX_PER_VOICE_ADVANCE_WANDER) — present
                     // the resolved value in the KNOB's [0,1] scale ((v+1)/2) so the mod
                     // arc + isActive compare against the base coherently (see the twin
                     // note in StraitsLaneExpander.cpp).
-                    case 5: return (m->getEffectivePolyVariation(voice) + 1.f) * 0.5f;
-                    case 6: return m->getEffectivePolyLegato(voice);
+                    case dotModular::STRAND_VARIATION: return (m->getEffectivePolyVariation(voice) + 1.f) * 0.5f;
+                    case dotModular::STRAND_LEGATO: return m->getEffectivePolyLegato(voice);
                     default: return 0.f;
                 }
             };
@@ -163,7 +163,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                     Monsoon* m = redDot::lookupMonsoon(module);
                     return m ? m->params[MonsoonIds::REST_PARAM].getValue() : NAN;
                 };
-                queueArc(k, -1, 0);
+                queueArc(k, -1, dotModular::STRAND_RHYTHM);
             }));
         bindParam<redDot::Themed_Compact_Cog_Dim>("param_accent_0", StraitsIds::MONO_ACCENT_PARAM,
             std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this](redDot::Themed_Compact_Cog_Dim* k){
@@ -173,7 +173,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                     Monsoon* m = redDot::lookupMonsoon(module);
                     return m ? m->params[MonsoonIds::ACCENT_KNOB].getValue() : NAN;
                 };
-                queueArc(k, -1, 1);
+                queueArc(k, -1, dotModular::STRAND_ACCENT);
             }));
         // ── voice 0 = mono Q-MIX: LOCKED knob that MIRRORS the parent Monsoon's QMIX_LEVEL_PARAM,
         //    exactly like the mono rest/accent mirrors above. Q-mix now has a Causeway CV path
@@ -186,7 +186,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                     Monsoon* m = redDot::lookupMonsoon(module);
                     return m ? m->params[MonsoonIds::QMIX_LEVEL_PARAM].getValue() : NAN;
                 };
-                queueArc(k, -1, 2);
+                queueArc(k, -1, dotModular::STRAND_QMIX);
             }));
         // ── voice 0 = mono VARIATION + LEGATO: LOCKED knobs mirroring Monsoon's VARIATION_PARAM /
         //    LEGATO_PARAM, exactly like the mono rest/accent/q-mix mirrors above.
@@ -198,7 +198,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                     Monsoon* m = redDot::lookupMonsoon(module);
                     return m ? m->params[MonsoonIds::VARIATION_PARAM].getValue() : NAN;
                 };
-                queueArc(k, -1, 5);
+                queueArc(k, -1, dotModular::STRAND_VARIATION);
             }));
         bindParam<redDot::Themed_Compact_Cog_Dim>("param_legato_0", StraitsIds::MONO_LEGATO_PARAM,
             std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this](redDot::Themed_Compact_Cog_Dim* k){
@@ -208,7 +208,7 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                     Monsoon* m = redDot::lookupMonsoon(module);
                     return m ? m->params[MonsoonIds::LEGATO_PARAM].getValue() : NAN;
                 };
-                queueArc(k, -1, 6);
+                queueArc(k, -1, dotModular::STRAND_LEGATO);
             }));
         // ── voices 1..15 = poly. Param = POLY_*_PARAM_1 + (i-1); arc voice index = poly index (i-1),
         //    which maps to getBasePolyRest(0..14). Themed_Compact_Cog_Dim (not plain) so each
@@ -227,25 +227,25 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                     k->lightWhen = [this](){ return themeLight_; };
                     k->dimWhen   = dimIfInactive;
                     k->lockWhen  = dimIfInactive;   // inactive voice → inoperative (was draggable)
-                    queueArc(k, polyIdx, 0);
+                    queueArc(k, polyIdx, dotModular::STRAND_RHYTHM);
                 }));
             bindParam<redDot::Themed_Compact_Cog_Dim>("param_accent_" + r, StraitsIds::POLY_ACCENT_PARAM_1 + polyIdx,
                 std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this, polyIdx, dimIfInactive](redDot::Themed_Compact_Cog_Dim* k){
                     k->lightWhen = [this](){ return themeLight_; };
                     k->dimWhen   = dimIfInactive;
                     k->lockWhen  = dimIfInactive;   // inactive voice → inoperative (was draggable)
-                    queueArc(k, polyIdx, 1);
+                    queueArc(k, polyIdx, dotModular::STRAND_ACCENT);
                 }));
             // Per-voice Q-MIX level knob, mirroring rest/accent above (same knob type, same
             // dim/lock-when-inactive). Q-mix now has a Causeway CV path (QMIX_CV_INPUT attenuated
             // by the per-voice/global q-mix attenuators), so its mod-arc shows the effective-vs-set
-            // delta — lane 2 in the arc resolver (REST=0, ACCENT=1, QMIX=2).
+            // delta — QMIX's lane in the arc resolver, which is the editor/strand index.
             bindParam<redDot::Themed_Compact_Cog_Dim>("param_qmix_"   + r, StraitsIds::POLY_QMIX_PARAM_1   + polyIdx,
                 std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this, polyIdx, dimIfInactive](redDot::Themed_Compact_Cog_Dim* k){
                     k->lightWhen = [this](){ return themeLight_; };
                     k->dimWhen   = dimIfInactive;
                     k->lockWhen  = dimIfInactive;   // inactive voice → inoperative (was draggable)
-                    queueArc(k, polyIdx, 2);
+                    queueArc(k, polyIdx, dotModular::STRAND_QMIX);
                 }));
                 // Per-voice VARIATION + LEGATO knobs, mirroring rest/accent/q-mix above.
                 bindParam<redDot::Themed_Compact_Cog_Dim>("param_variation_" + r, StraitsIds::POLY_VARIATION_PARAM_1 + polyIdx,
@@ -253,14 +253,14 @@ struct MonsoonStraitsExpanderWidget : ModuleWidget,
                         k->lightWhen = [this](){ return themeLight_; };
                         k->dimWhen   = dimIfInactive;
                         k->lockWhen  = dimIfInactive;
-                        queueArc(k, polyIdx, 5);
+                        queueArc(k, polyIdx, dotModular::STRAND_VARIATION);
                     }));
                 bindParam<redDot::Themed_Compact_Cog_Dim>("param_legato_" + r, StraitsIds::POLY_LEGATO_PARAM_1 + polyIdx,
                     std::function<void(redDot::Themed_Compact_Cog_Dim*)>([this, polyIdx, dimIfInactive](redDot::Themed_Compact_Cog_Dim* k){
                         k->lightWhen = [this](){ return themeLight_; };
                         k->dimWhen   = dimIfInactive;
                         k->lockWhen  = dimIfInactive;
-                        queueArc(k, polyIdx, 6);
+                        queueArc(k, polyIdx, dotModular::STRAND_LEGATO);
                     }));
             }
 

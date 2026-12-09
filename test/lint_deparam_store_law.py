@@ -87,7 +87,12 @@ MEMBERS = [
 
     ("StraitsEastSandsVisual",      "host", "Sands East"),
     ("SandsDistributionExpander",   "band", "Sands East"),
-    ("MonsoonSandsVisualExpander",  "band", "Sands East"),
+    # MonsoonSandsVisualExpander REMOVED 2026-12-09: the Mono visual editor was retired by
+    # sands-consolidation Step 6 (subsumed by Macro, 7 lanes + mono mode), its model set to
+    # nullptr and its slug dropped. Its source nonetheless sat in src/ and was still compiled
+    # by the Makefile's src/*.cpp wildcard until it was moved to src/deprecated/. Its params
+    # left the de-param budget with it -- they were never going to be converted, because the
+    # module is gone.
 
     ("StraitsBase",                 "host", "Straits"),
     ("MonsoonStraitsExpander",      "band", "Straits"),

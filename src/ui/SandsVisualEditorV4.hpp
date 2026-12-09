@@ -49,27 +49,30 @@ struct SandsVisualEditorV4 : rack::TransparentWidget {
   };
   
   // QMIX-widened EDITOR lane order (== the strand order, drawLaneLabel, and every other
-  // Sands site — identity). QMIX inserted at index 2, shifting REST→3, ACCENT→4, VAR→5,
-  // LEG→6. WAS the pre-QMIX 6-lane order (MEL0 OCT1 REST2 ACC3 VAR4 LEG5) — that stale enum made
-  // syncPatternEngineToEditor write each lane's probabilities to the wrong row (REST spread showed
-  // on the QMIX row, ACCENT on the REST row). These symbolic names index VoiceState::lanes[] rows.
+  // Sands site — identity). Pitch first (MEL/OCT/QMIX), then the rhythm four. This enum has
+  // been wrong twice: the pre-QMIX 6-lane order (MEL0 OCT1 REST2 ACC3 VAR4 LEG5) made
+  // syncPatternEngineToEditor write each lane's probabilities to the wrong row (REST spread
+  // showed on the QMIX row, ACCENT on the REST row), which is why the static_asserts below
+  // exist. These symbolic names index VoiceState::lanes[] rows.
+  // 2026-12-09: reordered to the UI order — the rhythm four now run VAR/LEG/REST/ACC, so the
+  // editor top-to-bottom matches Monsoon's big white knobs left-to-right.
   enum Lane {
     MELODY = 0,
     OCTAVE = 1,
     QMIX = 2,
-    REST = 3,
-    ACCENT = 4,
-    VARIATION = 5,
-    LEGATO = 6
+    VARIATION = 3,
+    LEGATO = 4,
+    REST = 5,
+    ACCENT = 6
   };
   // GUARD: this editor-lane enum is a SECOND source of truth for the editor lane order — that's
   // why dsp/LaneMapping.hpp couldn't catch the stale pre-QMIX values that misrouted spread display
   // (REST bars on the QMIX row). Tie it to the canonical LaneMapping order so any future drift on
   // EITHER side trips at compile time. Editor lane == strand index (identity).
   static_assert(QMIX == dotModular::QMIX_EDITOR_LANE, "editor QMIX lane must be dotModular::QMIX_EDITOR_LANE (2)");
-  static_assert(MELODY == 0 && OCTAVE == 1 && QMIX == 2 && REST == 3
-                && ACCENT == 4 && VARIATION == 5 && LEGATO == 6,
-                "SandsVisualEditorV4::Lane must equal the QMIX editor order (dsp/LaneMapping.hpp)");
+  static_assert(MELODY == 0 && OCTAVE == 1 && QMIX == 2 && VARIATION == 3
+                && LEGATO == 4 && REST == 5 && ACCENT == 6,
+                "SandsVisualEditorV4::Lane must equal the UI editor order (dsp/LaneMapping.hpp)");
   // (int) casts: Lane and dotModular::EngineStrand are distinct enums; comparing them directly
   // trips -Wenum-compare. We deliberately assert their integer values coincide (editor lane ==
   // strand, identity), so compare as ints.

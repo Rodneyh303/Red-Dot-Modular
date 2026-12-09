@@ -31,7 +31,6 @@ struct MonsoonTemasekExpander;
 struct MonsoonChangeAlleyV2;
 struct MonsoonCantonment;
 struct MonsoonSandsExpander;
-struct MonsoonSandsVisualExpander;       // Mono visual DNA editor
 struct MonsoonStraitsExpander;
 struct MonsoonCausewayPolyExpander;
 struct MonsoonChangiExpander;
@@ -56,7 +55,6 @@ extern rack::Model* modelMonsoonSandsExpander;
 extern rack::Model* modelSikit;            // tuning expander (microtonal Phase 1)
 extern rack::Model* modelColonnades;       // tuning+scale authoring expander (microtonal Phase 2)
 extern rack::Model* modelColonnadesDuo;    // tuning+scale authoring expander, 24-tone (microtonal Phase 3)
-extern rack::Model* modelMonsoonSandsVisualExpander;
 extern rack::Model* modelMonsoonStraitsExpander;
 extern rack::Model* modelStraitsSubgatePanelRatchetRest;    // subgate per-voice panels — ONE per (level x decision)
                                                             //   (hop-through; the global tier is on StraitsBase)

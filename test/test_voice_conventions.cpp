@@ -21,7 +21,7 @@
 // LANE-CONVENTION SPLIT — FOUND by the originally-RED [C] pins, FIXED the same session
 // (see plans/convention_unification_INCOMPLETE.md "THE LANE AXIS"). SpreadInterp's switches
 // used the OLD spread order (0=REST, 1=MEL, 2=OCT, 3=ACC, 4=QMIX) while unified PL_* callers
-// (MEL=0, OCT=1, QMIX=2, REST=3, ACC=4, VAR=5, LEG=6) passed the new order — 5/7 lanes
+// (MEL=0, OCT=1, QMIX=2, then the rhythm four) passed the new order — 5/7 lanes
 // crossed wherever spread != 0, the AUDIO poly spread path included, and the V16 melody-bar
 // flicker's mechanism (the melody spread target was V1's RHYTHM row, which churns under
 // rhythm-mix modulation). Fixed by: SpreadInterp speaks PL_*; MonsoonSandsManager's applyMono
