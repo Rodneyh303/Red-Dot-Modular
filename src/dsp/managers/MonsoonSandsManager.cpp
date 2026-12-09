@@ -5,7 +5,6 @@
 #include "../SpreadResolver.hpp"   // step 3b: single authority for effective spread amount
 #include "../SandsModifierResolver.hpp"   // CA3: redDot::cvSpanOffset — the LOR CV span arithmetic, shared with eastLorVal
 #include "../../Monsoon.hpp"
-#include "../../MonsoonSandsVisualExpander.hpp"
 //#include "../../MonsoonSandsExpander.hpp"
 #include "../../StraitsSandsMacroVisual.hpp"
 #include "MonsoonExpanderManager.hpp"

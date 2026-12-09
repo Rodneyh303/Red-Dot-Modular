@@ -817,6 +817,17 @@ if [ -z "$filter" ] || [[ "globallorwriter" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+if [ -z "$filter" ] || [[ "deprecatediso" == *"$filter"* ]]; then
+  echo "deprecated isolated:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  deprecated isolated SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_deprecated_isolated.py"; then
+    note_fail "deprecated isolated"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "nofollowr" == *"$filter"* ]]; then
   echo "no follow-R:"
   if [ -z "$PYBIN" ]; then

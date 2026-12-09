@@ -11,7 +11,6 @@
 #include "../../StraitsEastSandsVisual.hpp"
 #include "../../ui/VisualExpanderHelpers.hpp"   // legacy include (transitive Monsoon complete type); no walk helpers used here anymore — adjacency reads ride the memoized lookupMonsoon
 #include "../../StraitsSandsMacroVisual.hpp"
-#include "../../MonsoonSandsVisualExpander.hpp"   // the Mono stub type (SandsMonoVisualIds no longer read here)
 #include "../../MonsoonChangeAlleyV2.hpp"           // single-module transforms
 #include "../../MonsoonCantonment.hpp"             // containment boundary apply (the CA-sibling driver)
 #include "../ChangeAlleyTransforms.hpp"           // restructure verbs (§10)

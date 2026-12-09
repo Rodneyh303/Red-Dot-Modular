@@ -1972,7 +1972,6 @@ extern Model* modelLantern;                    // Lantern note-output visualiser
 //extern Model* modelMonsoonDeepStraitsSandsEast; // NEW (Deep): per-voice DNA voices 2-8
 //extern Model* modelMonsoonDeepStraitsSandsWest; // NEW (Deep): per-voice DNA voices 9-16
 // Visual editor expanders
-extern Model* modelMonsoonSandsVisualExpander;  // Mono visual DNA editor (voice 1)
 extern Model* modelStraitsEastSandsVisual;      // East visual DNA editor (voices 2-8)
 extern Model* modelStraitsSandsMacroVisual;     // Macro visual DNA editor (global)
 extern Model* modelSandsDistributionExpander;   // the distribution sub-expander (dual role by host)
