@@ -1624,8 +1624,12 @@ struct Monsoon : Module {
 
     // MACRO accessors — stride POLY_LANES (seven). getMacroTap is (v*7 + lane)*2 + which;
     // the comment here read "stride 5 poly lanes" while the code one line down strided 7.
-    // laneCol spans lane*4+col over
-    // 5 lanes → row stride 20 for macroAtten (was 16). lane 0..4, item/col 0..3, v 0..15.
+    // laneCol spans lane*4+col over SEVEN lanes → row stride 28 for macroAtten.
+    // lane 0..6, item/col 0..3, v 0..15; the store is macroAtten[448] = 16 x 7 x 4 and the
+    // accessors below index v*28 + laneCol.
+    // (This read "5 lanes → row stride 20 ... lane 0..4" until 2026-12-08, contradicting the
+    //  "stride POLY_LANES (seven)" line directly above it -- a correction had been added
+    //  without the old text being removed.)
     // V1→voice-0 unification: eastOwns has 16 rows (0..15). Row 0 = V1 (was 15);
     // rows 1..15 = V2..V16 (poly bank index + 1). Phase A: V1 = index 0, consistent
     // with kMonoSlot=0 (V1 data slice). Old patches discarded — no backward-compat.

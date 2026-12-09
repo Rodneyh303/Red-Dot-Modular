@@ -855,7 +855,12 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // ONE array for all 16 voices × 7 editor lanes × 3 items, replacing the separate monoLOR[7][3]
     // and polyLen/Off/Rot[15][5]. Indexed [voiceSlot][editorLane][item] where
     //   voiceSlot = VoiceResolver::voiceSlot(v):  slot 0 = V1 (mono), slots 1..15 = V2..V16 (poly);
-    //   editorLane 0..6 = MEL,OCT,QMIX,REST,ACC,VAR,LEG (poly uses 0..4; VAR/LEG are mono-only);
+    //   editorLane 0..6 = MEL,OCT,QMIX,REST,ACC,VAR,LEG -- ALL SEVEN for poly as well as mono.
+    //     (This read "poly uses 0..4; VAR/LEG are mono-only" until 2026-12-08. False since the
+    //     sands consolidation: MonsoonExpanderManager writes the per-voice LOR for PL_VARIATION
+    //     and PL_LEGATO through VARLEG_LANES, and lint_poly_lane_coverage.py requires every PL_*
+    //     lane to reach splitWriteLane. The two lanes that keep being forgotten -- forgotten here
+    //     in the storage layer's own description of itself.)
     //   item = MonoItem {LOR_LEN,LOR_OFF,LOR_ROT}.
     // This is the storage layer finally matching the VoiceResolver addressing layer. All access goes
     // through the accessors below — mono via lor()/lorRef() (editor lane == strand), poly via the
