@@ -91,4 +91,16 @@ inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
     /*leftOverhangMm*/  sandsDist::FOCUS_HALF_MM,
 };
 
+// GATE (added on review, 2026-12-09): the declared overhang must COVER how far the leftmost
+// widget actually reaches left of the band's content origin. test_fold_band_overhang pins the
+// container's arithmetic -- that an overhang of FOCUS_HALF_MM moves the clearance by exactly
+// that, and that 0 overlaps by exactly 2.7 mm -- but it passes the overhang in as a PARAMETER,
+// so it never reads this descriptor. Setting the field back to 0 left the whole suite green.
+// This is the rule, not a restatement of the initialiser: it re-derives the requirement from
+// the button's own size and position, so moving FOCUS_X or resizing the button re-checks it.
+static_assert(kSandsDistributionDescriptor.leftOverhangMm
+                  >= sandsDist::FOCUS_HALF_MM - sandsDist::focusXRel(),
+              "the declared left overhang must cover how far the focus button reaches left of "
+              "the band's content origin, or it overlaps the band tiled to its left");
+
 }  // namespace redDot
