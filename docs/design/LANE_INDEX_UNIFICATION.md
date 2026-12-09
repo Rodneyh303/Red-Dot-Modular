@@ -1,109 +1,141 @@
-# Lane-index unification — ONE canonical index (visual order), kill the EL2ENG crosswire bug class
+# Probability-lane indexing — one index, and it is the UI order
 
-## The recurring bug class
-Lane-indexing bugs keep recurring (melody-moves-rest crosswire; the scattered EL2ENG conversions; the
-"4 mono + 15 poly" vs "7 poly lanes" confusions). Root: TWO lane orderings with a conversion between them:
-- **Editor/visual order:** MELODY, OCTAVE, QMIX, REST, ACCENT, VARIATION, LEGATO (Sands top-to-bottom).
-- **Engine order (PolyLane, SequencerEngine.hpp:347):** PL_REST=0, PL_MELODY=1, PL_OCTAVE=2, PL_ACCENT=3,
-  PL_QMIX=4, PL_VARIATION=5, PL_LEGATO=6.
-Every lane read/write converts (EL2ENG = toEngine(EditorLane(el)), StraitsEastSandsVisual.cpp:327). Miss
-one conversion -> crosswire (e.g. the bars-read that made melody move rest spread). Sibling to the
-V1->voice-0 debt: both are "collapse parallel representations into one."
+Rodney, 2026-12-09: *"It would be nice if we could unify probability lane indexing and move
+to a single index everywhere, reflecting the ui order which is the key one we need."*
 
-## The key fact (Rodney): the VISUAL order IS stream-contiguous
-Stream grouping (which Philox stream each lane draws from, SequencerEngine.hpp:672-678):
-- MELODY stream: MELODY, OCTAVE
-- QMIX stream: QMIX (the melody-twin; sits adjacent to melody)
-- RHYTHM stream: REST, ACCENT, VARIATION, LEGATO
-The proposed VISUAL order **MELODY(0), OCTAVE(1), QMIX(2), REST(3), ACCENT(4), VARIATION(5), LEGATO(6)**
-makes every stream a CONTIGUOUS RANGE:
-- melody = 0..1, qmix = 2, rhythm = 3..6.
-So display order and stream grouping COINCIDE — no conflict. (The current ENGINE order PL_REST=0.. is the
-mismatch; the visual order is already stream-contiguous.)
+## The short answer
 
-## The unification
-Make the ONE canonical lane index = the VISUAL order above. Then:
-- One index for display AND engine AND stores -> DELETE EL2ENG and the EditorLane/EngineLane split ->
-  the crosswire bug class dies (no conversions to get wrong).
-- Each STREAM is a contiguous range of the one index (melody 0..1, qmix 2, rhythm 3..6) -> draw batching
-  (fillBlock/drawBlock per stream) reads contiguous ranges, no remapping.
-- The Philox CURSOR order inside a stream (rawDrawRhythmPatternAt:697 = rhythm,variation,legato,accent)
-  is a SEPARATE internal detail; the lane reorder need not change it — it changes the PL_* enum values and
-  the storage/index layout to the visual order.
+That index already exists, and it already is the UI order.
 
-## Work (reorder to the canonical visual order)
-1. Set PolyLane enum to the visual order: MELODY=0, OCTAVE=1, QMIX=2, REST=3, ACCENT=4, VARIATION=5,
-   LEGATO=6. Update STRAND_* / NUM_STRANDS consumers to match.
-2. Reorder the engine storage + all [lane] indexing to this order (the stores are engine-indexed today;
-   make engine-index == visual-index).
-3. Delete EL2ENG / toEngine / EditorLane / EngineLane — every lane is now the single index. Grep for all
-   conversion call sites and remove.
-4. Update the stream-range definitions (melody 0..1, qmix 2, rhythm 3..6) for the draw batching.
-5. Keep ONE strong `Lane` type (optional) with `.stream` / `.subIndex` accessors (lookup), so the stream
-   grouping is METADATA of the single index, not a second index.
-6. Bit-compare: output identical before/after the reorder (it's a relabelling, not a behaviour change) —
-   same seed/pattern.
+```
+0 MELODY   1 OCTAVE   2 QMIX   3 REST   4 ACCENT   5 VARIATION   6 LEGATO
+```
 
-## Pairs with
-- V1->voice-0 (sibling: collapse parallel V1 representations). Same spirit, lane axis.
-- The 4x Philox batching (fillBlock/drawBlock per stream): WANTS stream-contiguous indices -> the visual
-  order provides them. So this unification ENABLES the clean batching.
+`LaneMapping.hpp` declares it (`SandsLaneNames::EDITOR_LONG`), it is exactly what the editor
+shows top to bottom, and `PL_*` / `STRAND_*` / the editor lane are all the same number. The
+lane/strand identity law is stated in that header and guarded by `static_assert`s on
+`lorStoreBank` plus `test_lane_strand_identity`.
 
-## Payoff
-One lane index everywhere -> the EL2ENG crosswire bug class is GONE (no conversions), display order stays
-the sensible visual one (and is stream-contiguous), draw batching reads contiguous stream ranges. Reorder
-is a relabelling refactor (bit-identical output), scoped and verifiable.
+Every live store is seven wide and indexed by this lane directly, checked rather than assumed:
+
+| store | shape | indexing |
+|---|---|---|
+| `editor.globalLor` | 7 × 3 | `lane` |
+| `editor.globalSpread[7]` | 7 | `lane` (`Monsoon.hpp:1160`) |
+| `editor.macroAtten[448]` | 16 × 7 × 4 | `v*28 + lane*4 + col` |
+| `editor.eastOwns[112]` | 16 × 7 | `v*7 + lane` |
+| `lorStore_` | 16 × 7 × 3 | `[voiceSlot][editorLane][item]` |
+
+So the work is not a migration. It is **finishing**: three things still disagree, and only
+one of them is live.
 
 ---
 
-## SCOPE vs V1->voice-0 — similar SIZE, meaningfully EASIER (Rodney)
-Measured footprint:
-- PL_* lane-enum refs: ~278 across ~12 files. STRAND_*: ~136 across ~8. EL2ENG/EditorLane/EngineLane
-  (the conversions to DELETE): ~36 across ~5 files.
-- V1->voice-0 took: 33 files, ~845+/432-, multi-session, several overclaim/correct cycles.
+## 1. The source of truth misdescribed itself — FIXED
 
-So raw ref-count is SIMILAR-OR-LARGER than V1 — BUT the effort is MUCH SMALLER, because it's MECHANICAL
-RELABELLING, not a semantic data-model collapse:
-- Most of the 278 PL_* refs DON'T CHANGE — they use the NAME (PL_MELODY etc.), which is STABLE; only the
-  enum VALUES reorder (PL_MELODY=0 instead of PL_REST=0). `polyRandom(v, PL_MELODY)` is identical before/
-  after. So ~278 refs, but most need ZERO edits.
-- Real edit surface is bounded: (a) the enum definition (1 line reorder, SequencerEngine.hpp:352);
-  (b) delete the ~36 EL2ENG conversion sites (editor-order == engine-order now); (c) the ORDER-DEPENDENT
-  hard-codings below.
-- Unlike V1, NO subtle semantic preservation (legato timing/spread/ownership) — output is
-  IDENTICAL-or-OBVIOUSLY-BROKEN. Bit-compare = clean pass/fail, no subtle-breakage debugging.
-Estimate: ~1/3 to 1/2 the EFFORT of V1 despite comparable size; lower-risk.
+`LaneMapping.hpp`'s opening comment still said *"There are two intentionally-different
+orderings in play"* and then listed **four**, including a six-lane editor order from before
+q-mix. Its own body, twenty lines further down, says the opposite: the bridge tables were
+deleted *because they were identity*, and `lorStoreBank` is `return editorLane`.
 
-### ORDER-DEPENDENT spots the reorder MUST update (the real work — prep list)
-These encode the CURRENT order and break silently if the enum reorders without fixing them:
-- StraitsSandsMacroVisual.hpp:97  `(lane==0)?0 :(lane==1)?3 :(lane==3)?9 :6` — lane->block index map.
-- StraitsSandsMacroVisual.hpp:152 `if (lane==0) return SPREAD_REST;` — lane->spread-id map.
-- MonsoonChangeAlleyV2.hpp:1286/1295 `(plane==0)?rhythmSrc:...` — CA plane (rhythm/melody/qmix) mapping.
-- SpreadInterp.hpp:152 — lane -> CA pin plane (rhythm/melody/qmix) mapping.
-- SequencerEngine.cpp:118 `for l < PL_LANES` — order-agnostic loop (fine, but verify any `< 3`/`<N`
-  partial-lane loops are updated to the new groupings).
-- rawDraw*PatternAt cursor order (PatternEngine.hpp ~697) — the Philox CURSOR order within a stream is a
-  SEPARATE internal detail; need NOT match the lane index, but confirm the stream<->lane grouping stays
-  consistent (melody 0-1, qmix 2, rhythm 3-6 under the new order).
-- static_assert laneNames size == POLY_LANES (StraitsEastSandsVisual.cpp:762) — update laneNames order.
-Prep = grep `lane ==`, `== PL_`, `plane ==`, `< 3`/partial-lane loops near PL_ usage; these are the
-findable, bounded set. Not a semantic minefield.
+The header that exists to settle this question was the loudest remaining voice for the old
+orders. Rewritten to state the one index, with the four retired orders recorded as history so
+a reader meeting one in the wild recognises it as a remnant.
 
-### Recommendation
-Good "do it on the momentum" candidate after the Straits finish: kills the 2nd recurring bug class
-(EL2ENG crosswires), lower-risk than V1 (mechanical + bit-verifiable), and ENABLES the 4x Philox
-stream-contiguous batching. Main prep is the order-dependent list above.
+---
 
+## 2. Dead old-order code in live headers — DELETE (safe, mechanical)
 
-## Origin — the lane debt is an ACCRETION debt (same shape as mono) (Rodney)
-Like the V1/mono debt, the lane-index debt is the fossil record of incremental growth, not a mistake:
-- Started with a small set of lanes in the engine PL_* order (rhythm/melody + a few).
-- Then lanes were ADDED incrementally as the instrument gained expressive dimensions — ACCENT, then
-  poly VARIATION + LEGATO, then QMIX — each slotted into the engine enum where convenient at the time.
-- Meanwhile the EDITOR/visual order was arranged for UX.
-So the two orders diverged by ACCRETION (each new lane added to the engine order without re-aligning to
-the visual order), and EL2ENG papered over the growing mismatch -> the debt. Same pattern as mono: a
-sensible early structure outgrown by incremental additions, bridged by conversion code that became debt.
-Clearing it (one visual-order index) = aligning the code with what the instrument grew into. The lanes
-themselves (accent/var/leg/qmix) are each a capability the instrument gained over time — the debt is
-literally the trace of it maturing.
+`StraitsSandsMacroVisual.hpp` carries a param-id space in the **old** order that reads as
+current. Every item below is verified to have no live caller.
+
+**`SpreadParamId::SPREAD_*`** (line 97) — `SPREAD_REST = 0, SPREAD_MELODY, SPREAD_OCTAVE,
+SPREAD_ACCENT, SPREAD_QMIX`. Old order, five wide, no VAR/LEG.
+
+**`sprId(lane)`** (line 203) — maps a `PL_*` lane to those slots, and ends
+`return SPREAD_ACCENT;` so **PL_VARIATION and PL_LEGATO both resolve to ACCENT's slot**.
+Dead: the only references are in the retired `MonsoonSandsVisualExpander` and one comment in
+`SpreadResolver.hpp`. Macro's spread is store-backed in `globalSpread[7]`, identity-indexed.
+
+**`globalDnaId(lane, c)`** (line 122) — four blocks for seven lanes, in the old layout
+(REST 0, MEL 3, OCT 6, ACC 9), with **PL_QMIX, PL_VARIATION and PL_LEGATO all falling through
+to OCTAVE's block**. Dead: the 12 ids are store-backed and never `configParam`'d (the comment
+at line 319 says so), and Macro's global LOR lives in `editor.globalLor`.
+
+**`lorId(lane, c)`** (line 197) — wraps `globalDnaId`. Its only callers are in
+`src/deprecated/StraitsWestSandsVisual.cpp`.
+
+**`DIR_DISP_START`** is commented "4 lanes (MEL/OCT/REST/ACC)" while `dirDispId` uses
+`sandsTierIds::laneId` over all seven. The comment is stale; check the reserved span is seven.
+
+None of this can fire today. It is dangerous for the reason the STRND table was: it is
+plausible, it is in a live header, and it encodes an order nobody uses. The enum slots were
+kept because "renumbering the enum would shift every later id" — true, and the reason to do
+it as one deliberate change with the golden wiring files as the check.
+
+---
+
+## 3. `arcLane` — the one live hybrid (RODNEY'S CALL)
+
+`StraitsLaneExpander.hpp:69`, `int arcLane; // 0=REST, 1=ACCENT, 2=QMIX`:
+
+| lane | `arcLane` | `PL_*` | agree? |
+|---|---|---|---|
+| REST | 0 | 3 | **no** |
+| ACCENT | 1 | 4 | **no** |
+| QMIX | 2 | 2 | yes |
+| VARIATION | 5 | 5 | yes |
+| LEGATO | 6 | 6 | yes |
+
+Three of five carry `PL_*`; two carry a legacy private order. A five-wide set widened by
+appending the new two in the NEW order while the originals kept the OLD one — the STRND
+signature exactly.
+
+Not a fault: its only consumers are the mod-arc switches in `StraitsLaneExpander.cpp:134,154`
+and `MonsoonStraitsExpander.cpp:98`, which use the same hybrid, and the panel sort comparators
+in `StraitsBase.cpp:925,999`, which only order. A hazard, though: three of five matching makes
+the ids look like `PL_*`, so passing `PL_MELODY` (0) silently returns REST's value.
+
+**Why it cannot just be renumbered.** `StraitsBase` sorts the lane panels by `arcLane`, so
+`PL_*` numbering changes the physical left-to-right order from REST/ACCENT/QMIX/VAR/LEG to
+QMIX/REST/ACCENT/VAR/LEG. That is a visible layout change.
+
+Three options:
+
+1. **Renumber to `PL_*`, accept the reorder.** Removes the hazard outright. The new order is
+   also the UI order, so the Straits panels would then read left-to-right in the same order
+   the editor reads top-to-bottom — arguably the point of this whole exercise. Needs a Rack
+   look.
+2. **Split the field.** Explicit `sortRank` for panel order, `arcLane` becomes `PL_*`. No
+   visible change; two fields where there was one.
+3. **Rename only.** `arcLane` → `straitsLaneIdx`, switches typed to it. Hazard becomes hard
+   to trip; the hybrid stays.
+
+Option 1 is the one that actually reaches "a single index everywhere". Option 2 reaches it in
+code while keeping the panels where they are.
+
+---
+
+## Also blocking a clean sweep
+
+- **`MonsoonSandsVisualExpander`** — retired (model `nullptr` at `plugin.cpp:122`, never
+  registered), and the last live-looking reference to `sprId`. Deleting it removes a whole
+  five-lane id space.
+- **`src/deprecated/StraitsWestSandsVisual.cpp`** — cannot compile (includes
+  `dsp/managers/PolyVoiceSandsParameterManager.hpp`, which no longer exists) and holds the
+  only `lorId` callers. The plugin-TU smoke skips `src/deprecated/`, so nothing catches it.
+
+Deleting both first makes items 2 and 3 smaller, because several of the dead ids lose their
+last references.
+
+## Suggested order
+
+1. Delete `src/deprecated/StraitsWestSandsVisual.cpp` and `MonsoonSandsVisualExpander`
+   (Rodney's call, both already retired).
+2. Delete the dead old-order ids in `StraitsSandsMacroVisual.hpp`, in one change, with the six
+   wiring goldens unchanged as the proof no live id moved.
+3. Decide `arcLane`.
+
+After those, "one index everywhere" is true without qualification, and a lint forbidding any
+lane ternary that maps one order to another could pin it — the shape being
+`(lane == 0) ? 3 : (lane == 1) ? 6 : ...`, which `globalDnaId` is the last live example of.

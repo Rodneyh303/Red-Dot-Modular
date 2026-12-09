@@ -7,30 +7,38 @@
 // include SandsGrid back: it goes circular and neither side's constants exist
 // yet where the other needs them.
 //
-// LaneMapping.hpp — SINGLE SOURCE OF TRUTH for the visual-editor lane order
-// vs. the engine strand order.
+// LaneMapping.hpp — SINGLE SOURCE OF TRUTH for the probability-lane index.
 //
-// There are two intentionally-different orderings in play:
+// THERE IS ONE ORDER. It is the UI order — what the editor shows top to bottom,
+// which is what the player reasons about:
 //
-//   • EDITOR lane order (SandsVisualEditorV4::Lane):
-//        0 MELODY  1 OCTAVE  2 REST  3 ACCENT  4 VARIATION  5 LEGATO
-//     Chosen so the FIRST FOUR mono lanes (MEL/OCT/REST/ACCENT) align with the
-//     four POLY lanes on East/Macro, keeping melody-type and rhythm-type lanes
-//     grouped, and accent adjacent to rest.
+//        0 MELODY  1 OCTAVE  2 QMIX  3 REST  4 ACCENT  5 VARIATION  6 LEGATO
 //
-//   • ENGINE strand order (SequencerEngine members / DNA param grouping):
-//        0 rhythm  1 variation  2 legato  3 accent  4 melody  5 octave
+// Editor lane == engine strand == param lane == store index. Every bridge table
+// that used to convert between orderings has been DELETED rather than left
+// unused, because they were all identity after the renumber and a dead table is
+// how two generations of an order come to coexist (see the notes below).
 //
-//   • MONO PARAM bank order (SandsMonoVisualIds::lenId(l)):
-//        0 REST  1 MELODY  2 OCTAVE  3 LEGATO  4 ACCENT  5 VARIATION
+// The names live in SandsLaneNames::EDITOR / EDITOR_LONG at the bottom of this
+// header; the count is EDITOR_LANE_COUNT == POLY_LANE_COUNT == 7. Every live
+// store is seven wide and indexed by this lane directly: editor.globalLor,
+// editor.globalSpread[7], editor.macroAtten[448] (v*28 + lane*4 + col),
+// editor.eastOwns[112] (v*7 + lane), the engine's lorStore_, and the Philox
+// strand slots.
 //
-//   • POLY ENGINE lane order (East/Macro lorId / engine.polyLen[v][lane] /
-//     macroBase[lane] / VoiceResolver lane arg):
-//        0 REST  1 MELODY  2 OCTAVE  3 ACCENT
+// HISTORY, because this header used to describe FOUR competing orders and that
+// text long outlived the code (corrected 2026-12-09). The retired orders were:
+// a six-lane editor order from before q-mix (MEL/OCT/REST/ACC/VAR/LEG); an
+// engine strand order (rhythm/variation/legato/accent/melody/octave); a mono
+// param bank order (REST/MEL/OCT/LEG/ACC/VAR); and a four-wide poly order
+// (REST/MEL/OCT/ACC). All four are gone from live code. If you meet one of them
+// in a comment, in an enum, or in a ternary that maps "new lane -> old block",
+// it is a remnant and it is wrong — see docs/design/LANE_INDEX_UNIFICATION.md
+// for the ones known to remain and what is being done about them.
 //
-// To change the editor order, edit the tables here only — every consumer
-// (East, Macro, Mono visual expander) routes through these, so there are no
-// hand-rolled per-file lane arrays to keep in sync.
+// To change the order, edit the tables here only. There are no hand-rolled
+// per-file lane arrays left to keep in sync, and lint_no_lane_strand_table.py
+// plus lint_poly_lane_coverage.py exist to keep it that way.
 
 namespace dotModular {
 
