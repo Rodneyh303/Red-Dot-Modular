@@ -184,15 +184,30 @@ struct PatternEngine {
     static constexpr int kVoiceSlots = 16;
 
     // Poly engine lane constants (mirror SequencerEngine::PolyLane) for polyRandom callers in this
-    // Lane-index unification: PL_* now matches the VISUAL/EDITOR/STRAND order
-    // (MEL=0,OCT=1,QMIX=2,REST=3,ACC=4,VAR=5,LEG=6). Editor==engine==strand.
+    // Lane-index unification: PL_* matches the VISUAL/EDITOR/STRAND order. Editor==engine==strand.
     // (P-A: hoisted above the members that size lane dims with PL_LANES.)
-    enum PolyLane { PL_MELODY = 0, PL_OCTAVE = 1, PL_QMIX = 2, PL_REST = 3, PL_ACCENT = 4, PL_VARIATION = 5, PL_LEGATO = 6, PL_LANES = 7 };
+    // 2026-12-09 REORDER: rhythm group runs VAR/LEG/REST/ACC so the editor reads top-to-bottom
+    // as Monsoon's big knobs read left-to-right.
+    enum PolyLane { PL_MELODY = 0, PL_OCTAVE = 1, PL_QMIX = 2, PL_VARIATION = 3, PL_LEGATO = 4, PL_REST = 5, PL_ACCENT = 6, PL_LANES = 7 };
+    // This enum is a SECOND copy of SequencerEngine::PolyLane and indexes the same identity-wide
+    // stores (random_, warp rows). It sat at the OLD order for the whole 2026-12-09 renumber
+    // because nothing tied it to anything -- SequencerEngine only asserted PL_LANES == the count,
+    // which a permuted enum passes. Both copies are now pinned per lane to the one canonical
+    // order in dsp/LaneMapping.hpp, so neither can drift alone.
+    static_assert((int)PL_MELODY == (int)dotModular::STRAND_MELODY
+               && (int)PL_OCTAVE == (int)dotModular::STRAND_OCTAVE
+               && (int)PL_QMIX   == (int)dotModular::STRAND_QMIX
+               && (int)PL_VARIATION == (int)dotModular::STRAND_VARIATION
+               && (int)PL_LEGATO == (int)dotModular::STRAND_LEGATO
+               && (int)PL_REST   == (int)dotModular::STRAND_RHYTHM
+               && (int)PL_ACCENT == (int)dotModular::STRAND_ACCENT
+               && (int)PL_LANES  == (int)dotModular::NUM_STRANDS,
+               "PatternEngine::PolyLane must equal dotModular::EngineStrand lane for lane");
 
     // ── Unified probability storage (item 4): ONE array for all 16 voices × 7 editor lanes × 16 steps,
     // replacing the separate mono named arrays (rhythmRandom…octaveRandom) and poly polyXRandom[15][16].
     // Indexed [voiceSlot][editorLane][step] — the SAME convention as lorStore_/spread (slot 0 = V1/mono,
-    // slots 1..15 = V2..V16; editor lanes MEL=0,OCT=1,QMIX=2,REST=3,ACC=4,VAR=5,LEG=6; VAR/LEG poly-unused).
+    // slots 1..15 = V2..V16; editor lanes MEL=0,OCT=1,QMIX=2,VAR=3,LEG=4,REST=5,ACC=6; VAR/LEG poly-unused).
     // The 7 mono named arrays below are REFERENCE VIEWS onto random_[0][lane] so the ~160 existing
     // rhythmRandom[step] / std::rotate / whole-array sites keep working unchanged; poly access goes via
     // polyRandom(voice,lane). (mono row lane == strand index — identity.)

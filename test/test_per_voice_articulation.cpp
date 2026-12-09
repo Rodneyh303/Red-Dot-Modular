@@ -95,10 +95,10 @@ int main() {
     }
 
     // ── 3. per-voice LOR windows: a dialed LOR diverges, and the clamp still holds ──
-    e.polyLORRef(dotModular::VoiceResolver::slot(2 + 1), dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_LEN) = 6;   // V3 (voiceSlot 2)
-    e.polyLORRef(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_LEN) = 12;  // V4 (voiceSlot 3)
-    e.polyLORRef(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_OFF) = 3;
-    e.polyLORRef(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{SequencerEngine::EDITOR_LANE_VARIATION}, SequencerEngine::LOR_ROT) = 2;
+    e.polyLORRef(dotModular::VoiceResolver::slot(2 + 1), dotModular::LaneId{SequencerEngine::PL_VARIATION}, SequencerEngine::LOR_LEN) = 6;   // V3 (voiceSlot 2)
+    e.polyLORRef(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{SequencerEngine::PL_VARIATION}, SequencerEngine::LOR_LEN) = 12;  // V4 (voiceSlot 3)
+    e.polyLORRef(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{SequencerEngine::PL_VARIATION}, SequencerEngine::LOR_OFF) = 3;
+    e.polyLORRef(dotModular::VoiceResolver::slot(3 + 1), dotModular::LaneId{SequencerEngine::PL_VARIATION}, SequencerEngine::LOR_ROT) = 2;
 
     // (The old 3a — "a delegated voice reads MONO's step, the dialed LOR is ignored" — is
     //  deleted with the feature it pinned. So are the two setVarlegLocalEast flips that used

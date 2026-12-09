@@ -68,7 +68,7 @@ static void authorNonDiv(E& e) {
     // per-voice: V2 (bank 1) rhythm len 7 pendulum, V3 (bank 2) VAR len 5 reverse
     e.polyLenERef(dm::VoiceResolver::slot(2), dm::LaneId{E::PL_REST}) = 7;
     e.voiceDirLatch_.seed(1, dm::STRAND_RHYTHM, E::LaneDir::Pendulum);
-    e.polyLORRef(dm::VoiceResolver::slot(3), dm::LaneId{E::EDITOR_LANE_VARIATION}, E::LOR_LEN) = 5;
+    e.polyLORRef(dm::VoiceResolver::slot(3), dm::LaneId{E::PL_VARIATION}, E::LOR_LEN) = 5;
     e.voiceDirLatch_.seed(2, dm::STRAND_VARIATION, E::LaneDir::Reverse);
 }
 

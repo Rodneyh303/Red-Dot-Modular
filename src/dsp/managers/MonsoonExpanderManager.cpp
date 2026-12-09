@@ -45,7 +45,7 @@ MonsoonExpanderManager::MonoDirSrc MonsoonExpanderManager::monoDirAuthority(int 
 }
 
 void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
-    // Poly-lane constants (engine order REST=0,MEL=1,OCT=2,ACC=3). Named here so
+    // Poly-lane constants, named (never numbered) here so
     // the renumber tracks automatically and the parallel index conventions below
     // (polyLen[v][lane] / combineLOR(lane,..) / combineSpread(lane,..) /
     // SpreadInterp::applyMono/applyPoly(..,lane,..)) all move together.
@@ -423,8 +423,8 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
                         engine.polyLORRef(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{editorLane}, SE::LOR_ROT)  = rotB;
                     }
                 };
-                splitWriteVarleg(SE::EDITOR_LANE_VARIATION, PL::PL_VARIATION);
-                splitWriteVarleg(SE::EDITOR_LANE_LEGATO,    PL::PL_LEGATO);
+                splitWriteVarleg(PL::PL_VARIATION, PL::PL_VARIATION);
+                splitWriteVarleg(PL::PL_LEGATO,    PL::PL_LEGATO);
 
                 // Delegation toggles (§4d): 0 = follow mono (default, silent), 1 = Local East.
                 // When Local East, the LOR pushed above is read; when delegating, the engine

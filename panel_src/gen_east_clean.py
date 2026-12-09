@@ -45,14 +45,11 @@ ED_LANE_H = (ED_H - RANGE_MM) / ED_LANES   # 13mm — the LANE area below the ra
 # the voice-range strip, so every rowY()-anchored control shifts down by RANGE_MM.
 def rowY(r): return ED_Y + RANGE_MM + (r+0.5)*ED_LANE_H
 def ctrlY(k): return rowY(k)   # control/marker row for editor lane k (identity)
-# editor row -> ENGINE/spread poly lane (REST0/MEL1/OCT2/ACC3/QMIX4). Mirrors
-# dotModular::EDITOR_TO_ENGINE_LANE_QMIX (dsp/LaneMapping.hpp). East's SPREAD knobs bind by
-# SPREAD/engine-lane id (sprPid[] + getSpread(slot, spreadLane), REST=0) while cv/atten bind by
-# EDITOR lane (cvId/attenDispId + getMacroAtten by editor lane). So spread markers carry the
-# ENGINE id at the editor row; cv/atten stay editor-indexed. Emitting editor ids for spread put
-# REST's spread on the MEL row (the reported East mixup).
-EDITOR_TO_ENGINE=[1,2,4,0,3,5,6]   # MEL->1 OCT->2 QMIX->4 REST->0 ACC->3 VAR->5 LEG->6
-assert len(EDITOR_TO_ENGINE) == POLY_LANES, "EDITOR_TO_ENGINE has one entry per poly lane"
+# EDITOR_TO_ENGINE DELETED 2026-12-09. It held [1,2,4,0,3,5,6] and claimed to mirror
+# dotModular::EDITOR_TO_ENGINE_LANE_QMIX, which Phase 3b deleted when the mapping became the
+# identity. It was declared and length-asserted but NEVER indexed. Spread, cv and atten ids are
+# all editor-lane-indexed now, so the row IS the lane. The old mixup it described (REST's spread
+# emitted on the MEL row) can only come back if someone reintroduces a permutation.
 # 4 CV jacks + 4 attens + spread base — columns match SandsMonoVisual, whose grid began
 # at the OLD ED_X=88 slot (CC_PROMPT_04 moved ED_X to 97; 88 is WLEVEL_X now)
 JACK_X  = [6.0, 15.0, 24.0, 33.0]   # LEN/OFF/ROT/SPR-cv

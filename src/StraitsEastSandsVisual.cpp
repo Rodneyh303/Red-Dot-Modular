@@ -385,8 +385,9 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
 
         // Phase 2: Now 5 poly probability CV outs (added q-mix) — bound via SVG panel kit (output_prob_<lane>).
         // Output IDs and panel rows share the ONE unified lane order (MEL=0, OCT=1, QMIX=2,
-        // REST=3, ACC=4 — lane-index unification), so the jack at the MEL row drives
-        // PROB_OUT_MEL, etc. (Historically the two orders differed and needed a conversion table.)
+        // VAR=3, LEG=4, REST=5, ACC=6 — lane-index unification), so the jack at the MEL row
+        // drives PROB_OUT_MEL, etc. (Historically the two orders differed and needed a
+        // conversion table.)
         {
             Module* mod = module;
             auto themeOut = [mod](redDot::GoldPolyPort* p) {
@@ -1796,7 +1797,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 // the VAR lane draws the engine SCANNED read index (stepAdvanceStrandIdx +
                 // scan delta) — the gate-mode scan-ahead chevron, in-window by construction.
                 visualEditor->setLanePlayStep(
-                    el, (el == SequencerEngine::EDITOR_LANE_VARIATION)
+                    el, (el == SequencerEngine::PL_VARIATION)
                             ? variationLanePlayhead(eng)
                             : calcPlayhead(ph1222, cvLen, cvOff, cvRot));
             }
@@ -1843,7 +1844,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 // per voice; the VAR lane draws THIS voice.s SCANNED read index
                 // (stepAdvanceStrandIdx + scan delta) — scan-ahead, in-window by construction.
                 visualEditor->setLanePlayStep(
-                    l, (l == SequencerEngine::EDITOR_LANE_VARIATION)
+                    l, (l == SequencerEngine::PL_VARIATION)
                             ? variationLanePlayheadForVoice(eng, dotModular::VoiceResolver::slot(pv + 1))
                             : calcPlayhead(ph1253, cvLen, cvOff, cvRot));
             }

@@ -892,7 +892,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                 // playhead during a hold and rejoins on advance — in-window by
                 // construction (getStrandIdx folds mod len), not the retired global scan.
                 visualEditor->setLanePlayStep(
-                    l, (l == SequencerEngine::EDITOR_LANE_VARIATION)
+                    l, (l == SequencerEngine::PL_VARIATION)
                             ? variationLanePlayheadForVoice(eng, dotModular::VoiceResolver::slot(viewVoice + 1))
                             : calcPlayhead(ph, ownLen, ownOff, ownRot));
             }
