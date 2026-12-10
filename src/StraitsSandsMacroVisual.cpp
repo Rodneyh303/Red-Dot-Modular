@@ -64,7 +64,8 @@ extern Plugin* pluginInstance;
 
  // Spread mod-arcs (bipolar -1..1). Queued during construction, attached after
     // all controls (z-order). Effective spread = mod->spreadEffective[lane] (the
-    // CV-modulated value); set = the SPREAD_* param. Both normalised (v+1)/2.
+    // CV-modulated value); set = the stored value (getGlobalSpread). Both normalised
+    // (v+1)/2. (Was "the SPREAD_* param" -- those ids were deleted 2026-12-09.)
    
 
 struct StraitsSandsMacroVisualWidget : ModuleWidget,
@@ -186,7 +187,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             []() { return true; },
             storeResolver());
 
-        paramMgr = new SandsParameterManager(nullptr, nullptr, 7, 0, true);   // monoContext: V1 interpolates from the MONO draw
+        paramMgr = new SandsParameterManager(nullptr, nullptr, 7);
         flushSpreadArcs();   // attach spread mod-arcs on top of the trimpots
 
         // dot.modular connect mark (brand mark; greyed when no Monsoon attached).
@@ -328,7 +329,8 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
     }
 
     // LOR is STORE-BACKED (MVC step 1: LOR de-param). Macro's GLOBAL LOR lives in the store's
-    // dedicated globalLor[12] array (lane*3 + c), NOT East's per-slot lorBase[336] -- Macro's
+    // dedicated globalLor[21] array (7 lanes x 3, lane*3 + c; [12] in the 4-lane era), NOT
+    // East's per-slot lorBase[336] -- Macro's
     // LOR is global, not per-voice. globalLor is the array the ENGINE already reads
     // (MonsoonSandsManager getGlobalLor) and that already persists (PersistenceManager
     // editorGlobalLor). The 12 globalDnaId params were a redundant mirror of it; removing them
@@ -457,8 +459,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         if (paramMgr->patternEngine != pe) {
             paramMgr->patternEngine             = pe;
             paramMgr->sequencerEngine           = se;
-            paramMgr->spreadMgr.patternEngine   = pe;
-            paramMgr->spreadMgr.sequencerEngine = se;
         }
 
         auto* mod = static_cast<StraitsSandsMacroVisual*>(module);
@@ -495,13 +495,13 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         //    (Macro only owns lanes 0..3 when Mono delegates them — the manager handles
         //    ownership by reading from the correct expander.)
 
-        // Spread: processDNA has already applied CV offset to SPREAD_REST/MEL/OCT params.
-        // Read effective values here for SpreadManager display.
-        paramMgr->setSpreadAll(0, mod->spreadEffective[0]);
-        paramMgr->setSpreadAll(1, mod->spreadEffective[1]);
-        paramMgr->setSpreadAll(2, mod->spreadEffective[2]);
-        paramMgr->setSpreadAll(3, mod->spreadEffective[3]);
-        // (Spread target mode pulled from the engine by SpreadManager — no push needed.)
+        // The four setSpreadAll pushes DELETED 2026-12-09, with SpreadManager. They were a
+        // FOUR-LINE UNROLL over seven lanes writing into an array nothing read, so lanes 4..6
+        // were never pushed and it made no difference. The 2026-12-09 lane renumber changed
+        // WHICH four it covered (MEL/OCT/QMIX/REST became MEL/OCT/QMIX/VAR) and no test
+        // noticed, because the destination had no reader -- which is the argument for
+        // deleting it rather than widening it to seven. spreadEffective itself is still
+        // filled lane-generically by MonsoonSandsManager and read for display.
 
         // CV applied at control rate in Monsoon::process() — base + cv*atten*scale.
 
@@ -540,7 +540,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         pullLOR();   // store -> this editor's edit values (was saveLOR, which pushed the other way)
         // (syncPatternEngineToEditor DELETED — CC_PROMPT_UI_TO_RESOLVER_SPEC step 2: its
         //  probability writes were dead the same frame — the loop below overwrote all 7
-        //  lanes from the ONE accessor — and its SpreadManager::getInterpolatedValue path
+        //  lanes from the ONE accessor — and its getInterpolatedValue path
         //  was the last SpreadInterp-in-UI bar composition outside the accessor.)
         // ── The bars read the ONE accessor (CC_PROMPT_UI_TO_RESOLVER_SPEC step 2) ──
         // Every lane, every step, the DISPLAYED voice's slot — ONE expression for

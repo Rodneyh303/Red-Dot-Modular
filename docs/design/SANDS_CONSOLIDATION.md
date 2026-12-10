@@ -299,3 +299,130 @@ users don't conflate snapshot with live.
 
 (Not a core consolidation requirement — an ergonomic add that makes the group/voice cells easy. Record
 now; build with or after the consolidation.)
+
+## One-module merge — the opt-in model, and what the engine already does (2026-12-10, Rodney + review)
+
+Status: DESIGN NOTE. Recorded mid-discussion, before returning to the Sands fold work. Nothing here is
+scheduled. It refines the "dissolve to one module" option above, which this doc still holds as the
+OPTIONAL later refinement rather than the standing plan.
+
+### The proposal (Rodney)
+- Both the VOICE LANE and the PROBABILITY LANE opt in to global or per-voice settings. Sands shows and
+  edits whichever is selected — macro LOR/mask when opted into global, the voice equivalent when not.
+- A probability lane resolves against THE VOICE's selected voice-lane setting. Not its own choice of
+  which voice-lane to use.
+- Distribution BASE, before modulation, is global or per voice the same way LOR is.
+- Global lanes use the global distribution; per-voice lanes use their own (voice, lane) distribution.
+- Modulation: allow one or more modulation SETS to be created (jacks + attenuverters), each with a
+  switch saying whether its attenuverter settings are global or per voice.
+- The cost Rodney named up front: you lose different probability lanes WITHIN ONE VOICE running against
+  the macro voice-lane and the east voice-lane at the same time.
+
+### Why the voice lane is per voice, not per (voice, lane)
+Structural, not a preference. UAS V2 defines the probability lane's anchor as "the PROBABILITY lane's
+ROTATION when the VOICE LANE reaches the VOICE's rotation". A voice has one rotation, so one anchor
+stream. Letting lane A anchor to the global voice-lane while lane B anchors to the per-voice one would
+need that voice to have two rotations at once.
+
+So the cost Rodney named is not avoidable, and it should not be avoided. A suggestion made during this
+discussion — keep the voice-lane opt-in at (voice, lane) granularity "so nothing is lost" — is WRONG and
+is recorded here only so it is not proposed again.
+
+### What the engine already does (verified against the code, 2026-12-10)
+Every scope mechanism the proposal calls for already exists:
+
+| scope | global plane | per-voice plane | the switch |
+|-------|--------------|-----------------|------------|
+| voice lane | `voiceLorMacro[3]` | `voiceLorEast[48]` | `voiceLorLocalEast[16]` (0 = follow Macro) |
+| probability lane | `globalLor[21]` | `lorBase[336]` | `eastOwns[112]` |
+| mask | the macro mask | `maskEastKind[16]` | `maskLocalEastMask[16]` |
+| spread amount | `globalSpread[7]` | `spread[112]` | `eastOwns[112]`, via `combineSpread` |
+| distribution base | `globalWarpW/F/Tilt/AtomLevel/AtomMass/GapLoc/GapSize[7]` | the same six/seven at `[112]` | `warpDelegated_[v][lane]` |
+
+And the three per-lane ones ride ONE flag, which is exactly the coupling this doc already demands
+("whichever module drives a lane carries BOTH its probability resolution AND its correlation resolution
+together, as a package"):
+
+    eastOwns[v][lane] -> fillOwnersFromStore -> topo.owner(v,lane)
+        |- combineLOR        (the probability-lane window)
+        |- combineSpread     (correlation strength)
+        '- warpDelegated_    (the distribution base; MonsoonSandsManager.cpp fills it from topo.owner
+                              over all 16x7)
+
+UAS V2's build note already states the voice-lane half: "Macro is global: the voice-lane mode is a
+single global setting for all voices. East is per-voice."
+
+So the merge adds no dimension to the engine. It is one flag per (voice, lane) plus one per voice, both
+already there. The merge is mostly a UI and module-count change.
+
+### Spread is the one thing that splits
+Warp is fully paired — every per-(voice,lane) member has a `global*[LANES]` counterpart, including the
+curve itself (`warpF[N]` / `globalWarpF[LANES]`). Nothing about warp is unscoped.
+
+Spread has two halves and only one is scoped:
+- the AMOUNT is scoped per (voice, lane) like everything else;
+- the TARGET MODE is `spreadTargetMode[7]` — per lane, shared by every voice, with no global/per-voice
+  pair at all.
+
+That asymmetry is correct. The target mode says WHICH STRUCTURE a voice correlates against (Anchor V1 or
+Follow CA) and this doc's own distinction is that "BOTH use CA's connected GROUPS. The distinction is the
+correlation STRENGTH." Groups are common to both roles; strength is the only thing they differ on. A
+per-voice target mode would put voices in one group correlating against different structures, which is
+not fine grain, it is incoherent grouping. Leave it per lane.
+
+### Distribution: the base SELECTS, the modulation SUMS
+Worth keeping separate, because conflating them invents a conflict that is not there.
+- BASE: `resolveWarpCell` is a pure selection — `in.base` from the per-(voice,lane) plane, `in.macroBase`
+  from the global per-lane plane, `delegated` picking one. This is Rodney's proposal, already built.
+- MODULATION: the delta planes SUM. `distGlobalDelta[lane][p]` reaches every voice, delegated or not,
+  scaled per cell by `distSend[v][lane][p]` (default 1.0 = identity); `distOwnDelta[v][lane][p]` applies
+  on top for own cells. This is "THE ACTUAL REQUIREMENT" above — a global source plus a per-voice source,
+  attenuated and summed — and it is the MODULATION layer, not the base.
+
+Rodney's "per voice lanes use own voice and lane distribution" is about the base, where it already holds.
+If it is also wanted for modulation (own-only, no global term on per-voice lanes), that is reachable as
+`distSend` defaulting to 0 instead of 1.0 when the lane is East-owned: a default, not a rewrite, and it
+leaves the summed case available on the same mechanism.
+
+### Modulation sets — the one real constraint
+Jacks cannot be created at runtime. `FoldPortPlanCore.hpp`: "Rack's `config()` may be called ONCE per
+module — a re-call asserts, which is a crash Rodney's Rack run already caught once." So N modulation
+sets means reserving the maximum up front and showing/hiding, exactly as the fold container reserves its
+union across bands that may be hidden.
+
+The fold's law transfers and is the part that would bite: a slice must be computed from the DECLARED list,
+never the ENABLED subset. Otherwise creating or deleting set 2 renumbers sets 3 and 4 and every cable
+jumps to the wrong jack. Already built and gated by `lint_container_port_config.py`.
+
+Note that Rodney's shape SUPERSEDES the "each lane natively has BOTH a global and a per-voice mod input,
+summed" line in the unified-architecture section above: N sets each carrying its own global/per-voice
+scope switch is more general than a fixed pair per lane, and uses fewer jacks in the common case where
+nobody needs two sources on every lane.
+
+### What is actually left to build
+- The merged panel. Showing seven lanes' scope and the voice selection at once, legibly, without it
+  becoming a mode puzzle. A global lane wants one control; a per-voice lane wants the selected voice's,
+  which is how East already behaves — so each lane is a display-mode switch. This is the hard part and it
+  can only be judged in Rack.
+- The modulation sets, with the ports reserved as above.
+- UAS V2's free run and the six-mode matrix. Real engine work, with its own build order: free run is
+  cycle with the re-anchor suppressed, so it goes AFTER the cycle-phrase-anchor fix, never before.
+
+### A cheap way to de-risk the panel (suggestion, not a decision)
+The stores are all already correct, so the merged panel can be prototyped as a THIRD front over the same
+stores with Macro and East still attached. If it reads well, retire the two; if it does not, a panel is
+lost rather than an architecture. The shared-builder pattern used for the Sends and Distribution control
+grids is the same mechanism — two fronts over one store — and is now gated so a third cannot drift
+(`lint_single_editor_construction`).
+
+### Corrections made during this discussion (recorded so they are not repeated)
+- VAR/LEG are NOT excluded from Macro LOR delegation. A comment in `MonsoonExpanderManager.cpp` said they
+  were ("VAR/LEG stay East-owned ... so we call eastLorVal ... NOT combineLOR"); Rodney's 2026-12-08
+  ruling had already unified them, and all 7 lanes resolve through `combineLOR`/`combineSpread`. The
+  comment and the dead East-only write it described are deleted. There is no VAR/LEG exception to design
+  around.
+- `editor.globalLor` is `[21]` (7 lanes x 3), not `[12]`. Two comments carried the 4-lane-era width.
+- `maskLocalEastMask[16]` is not a missing lane dimension. Mask belongs to the VOICE level — the region
+  outside the voice LOR is what gets masked — so per-voice is the right shape, and it matches
+  `voiceLorLocalEast[16]` for the same reason.
+- Distribution does not need a new opt-in flag. `warpDelegated_` already carries it, from `eastOwns`.
