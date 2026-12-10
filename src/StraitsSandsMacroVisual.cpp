@@ -584,7 +584,8 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
     }
 
     // LOR is STORE-BACKED (MVC step 1: LOR de-param). Macro's GLOBAL LOR lives in the store's
-    // dedicated globalLor[12] array (lane*3 + c), NOT East's per-slot lorBase[336] -- Macro's
+    // dedicated globalLor[21] array (7 lanes x 3, lane*3 + c; [12] in the 4-lane era), NOT
+    // East's per-slot lorBase[336] -- Macro's
     // LOR is global, not per-voice. globalLor is the array the ENGINE already reads
     // (MonsoonSandsManager getGlobalLor) and that already persists (PersistenceManager
     // editorGlobalLor). The 12 globalDnaId params were a redundant mirror of it; removing them
