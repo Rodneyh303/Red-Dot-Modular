@@ -34,6 +34,8 @@ constexpr int   NPAR      = 8;      // p1, p2, tilt, level, mass, warp, gaploc, 
 constexpr float PANEL_HP   = 52.f;
 constexpr float PANEL_W_MM = PANEL_HP * 5.08f;    // 264.16
 constexpr float FOCUS_X    = 12.5f;               // lane focus button cx
+constexpr float FOCUS_SIZE_MM = 5.4f;             // the focus button's width/height (the builder's box.size)
+constexpr float FOCUS_HALF_MM = FOCUS_SIZE_MM / 2.f;   // 2.7 — how far the button reaches left of FOCUS_X
 constexpr float KNOB_X0    = 20.f;                // knob column cx = KNOB_X0 + col * KNOB_DX
 constexpr float KNOB_DX    = 10.f;
 constexpr float JACK_X0    = 100.f;               // mod-jack cx = JACK_X0 + col * JACK_DX
@@ -56,6 +58,12 @@ constexpr float ROW_PITCH  = dotModular::SandsGrid::LANE_H;        // 13.0 (was 
 // ORIGIN is the leftmost authored content, not the panel edge: the container draws the
 // chrome, so a band contributes only what it re-hosts.
 constexpr float ORIGIN_MM     = FOCUS_X;                      // 12.5
+// The leftmost widget is the focus button, placed by its CENTRE at FOCUS_X == ORIGIN_MM. So its
+// left edge sits FOCUS_HALF_MM (2.7) LEFT of the origin: content that pokes out of the band's
+// declared span. ORIGIN_MM stays the authored anchor (lint_dist_band_geometry.py checks that),
+// and the descriptor carries FOCUS_HALF_MM as the band's left overhang so the container tiles
+// 2.7 mm of extra room on the left and starts the content that far in -- the focus button then
+// clears the Macro host band's prob-out jacks to its left. See FoldBandDescriptor::leftOverhangMm.
 constexpr float BAND_RIGHT_MM = EDITOR_X1;                    // 260.16
 constexpr float BAND_WIDTH_MM = BAND_RIGHT_MM - ORIGIN_MM;    // 247.66 = 48.75 HP
 

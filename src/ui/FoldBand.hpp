@@ -100,6 +100,19 @@ struct FoldBandDescriptor {
     // for teardown; the per-frame feed reads them.
     void (*configPorts)(rack::engine::Module* m, int inBase, int outBase);
     bool drawClippedSvg;
+
+    // ── LEFT OVERHANG (CC_PROMPT_BAND_LEFT_OVERHANG) ──
+    // A band whose leftmost widget is placed by its CENTRE reaches half its width LEFT of
+    // originMm, outside the band's declared span. The Distribution band's focus button is the
+    // case: centred at ORIGIN_MM, so it pokes 2.7 mm (FOCUS_HALF_MM) into whatever band tiles to
+    // its left -- in SandsFold, the Macro host's prob-out jacks. ORIGIN_MM must stay the authored
+    // SVG anchor (lint_dist_band_geometry.py), so the band cannot move its origin to cover this.
+    // Instead the CONTAINER owns the overhang: the band declares how far its content reaches left
+    // of its origin, contentExtentPx() adds it to the tiled width, and place() starts the content
+    // that far in. Tiling stays gapless (FoldPlacementCore rejects any gap) -- the band simply owns
+    // the extra room rather than it being spacing between bands. Defaults to 0, so every band that
+    // places its leftmost control by a left edge or at its origin is unaffected by construction.
+    float leftOverhangMm = 0.f;
 };
 
 struct FoldBand : fold::IFoldBand {
@@ -111,7 +124,14 @@ struct FoldBand : fold::IFoldBand {
     // ── identity + layout (pure data) ──
     int            bandId()          const override { return bandId_; }
     const char*    title()           const override { return d_.title; }
-    float          contentExtentPx() const override { return fold::mmToPx(columnLayout().widthMm); }
+    // The tiled width includes the left overhang (the content that reaches left of originMm), so
+    // the container reserves room for it and the min-content floor grows by it too. This is the
+    // ONE place the overhang enters the width -- not also at FoldContainer's enabledSpecs
+    // assignment -- because every width caller (placeBands, minContentHp, the pop-out cap check)
+    // reads contentExtentPx(), and the cap check reads it directly, not through enabledSpecs.
+    float          contentExtentPx() const override {
+        return fold::mmToPx(columnLayout().widthMm + d_.leftOverhangMm);
+    }
     bool           isJackPanel()     const override { return d_.isJackPanel; }
     bool           flexible()        const override { return d_.flexible; }
     bool           alwaysOn()        const override { return d_.alwaysOn; }
@@ -165,7 +185,10 @@ struct FoldBand : fold::IFoldBand {
         // The live column layout -> the group transform. gx(g) is the group's laid-out panel-mm
         // x; the shift is how far it moved from its authored left when earlier groups hid.
         const fold::ColumnLayout L = columnLayout();
-        const float originMm = x0Px / fold::kMmPx - d_.originMm;
+        // Start the content leftOverhangMm INTO the tile: the tile is that much wider on the left
+        // (contentExtentPx), so the leftmost widget's centre lands overhang mm right of x0Px and
+        // its left edge sits on the band boundary rather than poking into the band to the left.
+        const float originMm = x0Px / fold::kMmPx + d_.leftOverhangMm - d_.originMm;
         ControlSite site = siteFromBand(
             panelSite_,
             d_.groupOf,
@@ -312,7 +335,9 @@ private:
             const float authoredLeftMm  = d_.colGroupX[g];
             const float authoredRightMm = (g + 1 < d_.colCount) ? d_.colGroupX[g + 1]
                                                                 : d_.colBoundMm;
-            const float clipLeftPx = x0Px + fold::mmToPx(slot.xMm - d_.originMm);
+            // Same leftOverhangMm shift place() applies, so the clipped art lands on the controls
+            // when a band overhangs (Distribution draws no clipped art, so this is inert there).
+            const float clipLeftPx = x0Px + fold::mmToPx(slot.xMm - d_.originMm + d_.leftOverhangMm);
             const float clipWpx    = fold::mmToPx(authoredRightMm - authoredLeftMm);
             nvgSave(vg);
             nvgIntersectScissor(vg, clipLeftPx, 0.f, clipWpx, svgHpx);
