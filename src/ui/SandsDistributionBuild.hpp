@@ -177,11 +177,23 @@ void buildSandsDistributionControls(W* w, const ControlSite& site,
                     // P1 jumped to 0.5 and then would not move until P2 came off its floor.
                     // That is correct maths saying nothing: the uniform distribution has no mode.
                     //
-                    // Stated generally rather than special-cased: if writing BOTH ends of this
-                    // param's own window mints the same member, moving the knob cannot change
-                    // anything, so lock it. Costs two mints per knob per draw (14 knobs here).
-                    return dotModular::warpWithParam(f, p, spec.lo)
-                        == dotModular::warpWithParam(f, p, spec.hi);
+                    // Stated generally rather than special-cased: write BOTH ends of this
+                    // param's own window and READ EACH BACK. If the member cannot tell them
+                    // apart, moving the knob cannot change anything, so lock it. Two mints per
+                    // knob per draw (14 knobs here), pure arithmetic.
+                    //
+                    // Compared through warpParamValue rather than with WarpF == WarpF. The
+                    // variant comparison links fine on clang and gcc/ELF and FAILS on MinGW:
+                    // std::__detail::__variant::__compare instantiates lambdas that ld cannot
+                    // export from the plugin DLL ("symbol wrong type (4 vs 3)"), which broke
+                    // Rodney's Windows build. Nothing else in the tree compares a WarpF -- the
+                    // editor feed's change-detector uses memcmp -- so this was the only site
+                    // that pulled those symbols in. Do NOT reintroduce operator== on a WarpF.
+                    const double atLo = dotModular::warpParamValue(
+                        dotModular::warpWithParam(f, p, spec.lo), p);
+                    const double atHi = dotModular::warpParamValue(
+                        dotModular::warpWithParam(f, p, spec.hi), p);
+                    return atLo == atHi;
                 };
             }
         }
