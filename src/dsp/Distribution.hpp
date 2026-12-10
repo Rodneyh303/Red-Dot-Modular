@@ -203,15 +203,29 @@ public:
     // ample; a needle spike IS a numerical atom. MODE_EPS keeps m^a off the 0/denormal
     // boundary. Proven by test_kumaraswamy_reparam: finite a,b>0, never NaN/inf, invCDF
     // strictly increasing, over the whole clamped box.
-    static constexpr double CONC_MAX = 5.0;    // 1 = uniform, 5 = peak height ~3.7
+    static constexpr double CONC_MAX = 5.0;    // 5 = peak height ~3.7
     static constexpr double MODE_EPS = 0.02;   // authoring mode floor/ceiling
+    // CONC_MIN added 2026-12-10. conc == 1 IS the uniform, and the uniform has no mode: the
+    // forward map returns a = b = 1 for EVERY mode and the inverse reads (1,1) back through the
+    // 0/0 sentinel as 0.5. In Rack that showed as "move P2 to its lowest and P1 jumps to 0.5,
+    // then P1 can't be moved unless I move P2" (Rodney). Correct maths, useless as a control.
+    //
+    // Holding the authored mode across that point would need a UI-only shadow of it -- a second
+    // source of truth for a fact the (a,b) store cannot carry. Moving the FLOOR off 1 instead
+    // costs nothing: b -> 1 continuously as conc -> 1+, so 1.02 is near-uniform (CDF .253/.509/
+    // .762 against the uniform's .25/.5/.75) and the mode stays live and exact there
+    // (round-trip 2.7e-15). The EXACT uniform is still reachable two other ways -- the Identity
+    // kind, and warp depth 0 -- so nothing is lost but the dead corner.
+    //
+    // The READ side keeps its (1,1) sentinel: a patch or a hand-authored (a,b) can still hold
+    // the exact uniform, and modeConcFromAb must still answer for it.
+    static constexpr double CONC_MIN = 1.02;
 
     static void abFromModeConc(double mode, double conc, double& a, double& b) {
-        if (!(conc >= 1.0)) conc = 1.0;                    // NaN-safe clamps into the box
+        if (!(conc >= CONC_MIN)) conc = CONC_MIN;          // NaN-safe clamps into the box
         else if (conc > CONC_MAX) conc = CONC_MAX;
         if (!(mode >= MODE_EPS)) mode = MODE_EPS;
         else if (mode > 1.0 - MODE_EPS) mode = 1.0 - MODE_EPS;
-        if (conc == 1.0) { a = 1.0; b = 1.0; return; }     // uniform; the mode is irrelevant
         a = conc;
         const double ma = std::pow(mode, a);
         b = (a - 1.0 + ma) / (a * ma);

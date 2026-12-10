@@ -128,12 +128,18 @@ static void testFiniteValid() {
 // ── 4. edge / degenerate ───────────────────────────────────────────────────────────────────────
 static void testEdge() {
     std::printf("  edge + degenerate\n");
-    // conc == 1: uniform regardless of mode (mode is irrelevant — documented)
-    double a, b;
+    // conc == 1 WAS "uniform regardless of mode", and that was the dead corner: every mode
+    // minting the same member is a knob that does nothing. CONC_MIN (2026-12-10) puts it out of
+    // the authoring window, so a requested conc of 1 now clamps to the floor and the mode keeps
+    // its authority. The exact uniform lives in the Identity kind and at warp depth 0.
+    double a, b, aF, bF;
+    KumaraswamyDistribution::abFromModeConc(0.7, KumaraswamyDistribution::CONC_MIN, aF, bF);
     KumaraswamyDistribution::abFromModeConc(0.7, 1.0, a, b);
-    check(a == 1.0 && b == 1.0, "conc=1 -> (a,b)=(1,1) uniform");
+    check(a == aF && b == bF, "conc=1 clamps UP to the floor, not down to (1,1)");
+    check(!(a == 1.0 && b == 1.0), "conc=1 no longer mints the dead uniform");
     KumaraswamyDistribution::abFromModeConc(0.02, 1.0, a, b);
-    check(a == 1.0 && b == 1.0, "conc=1 uniform at the mode floor too");
+    KumaraswamyDistribution::abFromModeConc(0.02, KumaraswamyDistribution::CONC_MIN, aF, bF);
+    check(a == aF && b == bF, "same at the mode floor");
     // the uniform's inverse: the mode formula is 0/0 -> the documented sentinel
     double m, c;
     KumaraswamyDistribution::modeConcFromAb(1.0, 1.0, m, c);
@@ -160,7 +166,9 @@ static void testEdge() {
     KumaraswamyDistribution::abFromModeConc(0.5, KumaraswamyDistribution::CONC_MAX, aCl, bCl);
     check(aIn == aCl && bIn == bCl, "conc>CONC_MAX clamps to 5");
     KumaraswamyDistribution::abFromModeConc(-1.0, 0.0, aIn, bIn);  // everything low
-    check(aIn == 1.0 && bIn == 1.0, "mode<eps and conc<1 -> uniform");
+    KumaraswamyDistribution::abFromModeConc(KumaraswamyDistribution::MODE_EPS,
+                                            KumaraswamyDistribution::CONC_MIN, aCl, bCl);
+    check(aIn == aCl && bIn == bCl, "mode<eps and conc<CONC_MIN -> the floor corner, not (1,1)");
     KumaraswamyDistribution::abFromModeConc(std::nan(""), std::nan(""), aIn, bIn);
     check(std::isfinite(aIn) && std::isfinite(bIn) && aIn > 0.0 && bIn > 0.0,
           "NaN inputs -> finite (clamped) output");
