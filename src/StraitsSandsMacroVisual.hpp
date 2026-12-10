@@ -294,7 +294,8 @@ struct StraitsSandsMacroVisual : Module, redDot::MacroTierSurface {
         }
 
         // Global L/O/R: STORE-BACKED (MVC step 1: LOR de-param) - no configParam, not
-        // host-exposed. Macro's global LOR lives in editor.globalLor[12], read by the engine
+        // host-exposed. Macro's global LOR lives in editor.globalLor[21] (7 lanes x 3, indexed
+        // lane*3 + c -- it was [12] in the 4-lane era), read by the engine
         // (getGlobalLor) and persisted (editorGlobalLor). Writers are onLorEdit (live, per
         // drag move) and onLorCommit (the undo step); loadLOR/pullLOR read the store back
         // into this editor's edit values. (saveLOR DELETED 2026-12-08 -- it pushed the other
