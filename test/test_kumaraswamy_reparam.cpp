@@ -166,12 +166,45 @@ static void testEdge() {
           "NaN inputs -> finite (clamped) output");
 }
 
+// THE INERT CORNER (2026-12-10). Rodney, in Rack: "I move P2 to its lowest setting and that
+// causes P1 to jump to 0.5. Then P1 can't be moved unless I move P2."
+//
+// That is this basis being honest. conc == 1 IS the uniform distribution, and the uniform has no
+// mode: abFromModeConc returns a = b = 1 for EVERY mode ("uniform; the mode is irrelevant"), and
+// modeConcFromAb reads (1,1) back through the 0/0 sentinel as mode 0.5. So the mode knob writes
+// and reads 0.5 whatever the user does.
+//
+// Nothing was wrong with the maths; the UI said nothing about it. The fix is a LOCK on an inert
+// param (ui/SandsDistributionBuild.hpp), and the lock's premise is exactly what this pins: at
+// conc == 1 the mode cannot move the member, and one notch above it can. If this test ever
+// fails, that lock is either locking a live knob or freeing a dead one.
+static void testInertCorner() {
+    double aLo, bLo, aHi, bHi;
+    KumaraswamyDistribution::abFromModeConc(KumaraswamyDistribution::MODE_EPS, 1.0, aLo, bLo);
+    KumaraswamyDistribution::abFromModeConc(1.0 - KumaraswamyDistribution::MODE_EPS, 1.0, aHi, bHi);
+    check(aLo == aHi && bLo == bHi,
+          "conc == 1: both ends of the mode window mint the SAME (a,b) -- the knob is inert");
+    check(aLo == 1.0 && bLo == 1.0, "conc == 1: that member is the uniform (1,1)");
+
+    double mode = -1, conc = -1;
+    KumaraswamyDistribution::modeConcFromAb(1.0, 1.0, mode, conc);
+    check(mode == 0.5 && conc == 1.0,
+          "conc == 1: the mode reads back as the 0.5 sentinel -- the jump Rodney saw");
+
+    // one notch above the floor the mode is live again, so the lock must RELEASE there
+    KumaraswamyDistribution::abFromModeConc(KumaraswamyDistribution::MODE_EPS, 1.01, aLo, bLo);
+    KumaraswamyDistribution::abFromModeConc(1.0 - KumaraswamyDistribution::MODE_EPS, 1.01, aHi, bHi);
+    check(!(aLo == aHi && bLo == bHi),
+          "conc just above 1: the mode window ends mint DIFFERENT members -- the knob is live");
+}
+
 int main() {
     std::printf("== Kumaraswamy (mode, concentration) reparam ==\n");
     testRoundTrip();
     testModeCorrect();
     testFiniteValid();
     testEdge();
+    testInertCorner();
     std::printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
