@@ -55,6 +55,17 @@ constexpr float ROW_PITCH = dotModular::SandsGrid::LANE_H;        // 13.0
 // ── the band's own span ──
 // ORIGIN is the leftmost authored content, not the panel edge: the container draws the chrome,
 // so a band contributes only what it re-hosts. The container supplies the 20 mm back as basePx.
+// The send knobs are Tag_Grey_Trim_Bar (res/controls/RDM_Grey_Trim_Bar.svg, viewBox
+// -4.5..+4.5 = 9 mm square) and the builder centres each on its anchor. The FIRST send column
+// sits exactly at SEND_X0 == ORIGIN_MM (asserted below), so that knob reaches KNOB_HALF_MM left
+// of the band's origin -- onto whatever band tiles to its left. Same shape as the Distribution
+// band's focus button, which got the container-owned overhang in CC_PROMPT_BAND_LEFT_OVERHANG;
+// the Sends band is newer and never declared one, which is the overlap Rodney saw in Rack on
+// 2026-12-10 (Macro host's prob-out jacks under the first send knobs). At 4.5 mm it is nearly
+// twice the Distribution band's 2.7.
+constexpr float KNOB_SIZE_MM  = 9.0f;
+constexpr float KNOB_HALF_MM  = KNOB_SIZE_MM / 2.f;   // 4.5
+
 constexpr float ORIGIN_MM     = SEND_X0;
 constexpr float BAND_RIGHT_MM = DIST_X0 + (NPAR - 1) * COL_DX + 6.f;
 constexpr float BAND_WIDTH_MM = BAND_RIGHT_MM - ORIGIN_MM;

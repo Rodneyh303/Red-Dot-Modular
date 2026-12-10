@@ -84,6 +84,15 @@ GRID_BUILDERS = {
         "home": "ui/SandsDistributionBuild.hpp",
         "fronts": ("SandsDistributionBand.hpp", "SandsDistributionExpander.cpp"),
     },
+    # Added 2026-12-10. This one is here because its ABSENCE from a front was a live Rack bug,
+    # not a hypothetical: the per-kind P1/P2 window refresh lived only in the standalone's
+    # step(), so the fold band's P1/P2 kept their construction-time range -- they froze, and the
+    # band's curve editor drew the clamped values instead of the authored ones. A shared body
+    # only helps if every front actually calls it, which is exactly what this check enforces.
+    "refreshDistKindWindows": {
+        "home": "ui/SandsDistributionBuild.hpp",
+        "fronts": ("SandsDistributionBand.hpp", "SandsDistributionExpander.cpp"),
+    },
 }
 
 # The editor's gesture callbacks (SandsVisualEditorV4.hpp). An assignment to one -- `ed->onX =`

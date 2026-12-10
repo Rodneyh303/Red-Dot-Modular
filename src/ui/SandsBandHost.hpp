@@ -39,6 +39,7 @@
 #include "SandsEditorFeed.hpp"             // DistEditorViews + WarpCurveEditor (the Distribution band's editor)
 #include "../Monsoon.hpp"                  // Monsoon (slotLiveFrom reads the displayed voice)
 #include "../SandsDistributionExpander.hpp" // SandsDistributionIds (LANES / PARAMS_PER_LANE)
+#include <array>
 
 namespace redDot {
 
@@ -52,6 +53,11 @@ struct SandsBandHostWidget : redDot::fold::ContainerWidget,
     // places no knobs leaves these null. (One registry per container — fine while one band uses
     // it; a second knob-placing band on the same container is step 2+.)
     redDot::StoreKnob<Monsoon>* knobs_[LANES][NPAR] = {};
+    // Per-lane last-seen distribution KIND, for refreshDistKindWindows (ui/SandsDistributionBuild.hpp).
+    // -1 = never seen, so the first frame always sets P1/P2's window. The band had the registry
+    // above but not this, so nothing ever moved those two knobs' min/max off their construction
+    // values -- the 2026-12-10 frozen-P1/P2 + wrong-curve pair.
+    std::array<int, LANES> lastKind_ = {-1, -1, -1, -1, -1, -1, -1};
 
     // The Macro builder's scratch, the SAME surface the standalone widget carries: the left CV-
     // depth knobs (the standalone hides them on the mono tab) and the trimpots that want a spread

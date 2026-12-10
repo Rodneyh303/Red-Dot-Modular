@@ -75,9 +75,13 @@ inline void buildSandsDistributionBand(W* w, const ControlSite& site,
 inline void feedSandsDistributionBand(SandsBandHostWidget* host, fold::ContainerModule* mod) {
     (void)mod;
     if (!host || !host->bandDistEditor_) return;
+    auto resolveMon = [host]() -> Monsoon* { return redDot::lookupMonsoon(host->module); };
+    // P1/P2's per-kind window FIRST, then the editor. Same order as the standalone's step(): the
+    // windows gate what those two knobs can hold, and the editor draws what they hold.
+    redDot::refreshDistKindWindows(host, resolveMon, host->distRoleOf_);
     redDot::feedDistributionEditor(
         host->bandDistEditor_, host->bandDistViews_,
-        [host]() -> Monsoon* { return redDot::lookupMonsoon(host->module); },
+        resolveMon,
         host->distRoleOf_,
         host->editorLane_);
 }
