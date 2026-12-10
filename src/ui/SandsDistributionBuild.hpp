@@ -157,15 +157,31 @@ void buildSandsDistributionControls(W* w, const ControlSite& site,
                     }
                 });
             w->knobs_[l][p] = k;
-            // P1/P2: the kind window + the absent-param lock refresh in step()
-            // (the spec's unused-param law: absent -> a locked, harmless control).
+            // P1/P2: the kind window (refreshDistKindWindows, below) + the lock.
+            // (the spec's unused-param law: absent -> a locked, harmless control.)
             if (p <= 1) {
                 k->lockWhen = [macroRoleOf, resolveMon, l, p]() -> bool {
                     Monsoon* m = resolveMon();
                     if (!m) return true;
                     const bool role = macroRoleOf();
                     const WarpF& f = role ? m->getGlobalWarpF(l) : m->getWarpF(W::slotLiveFrom(m), l);
-                    return !WarpCurvePopup::warpParamSpec(dotModular::warpEffKind(f), p).present;
+                    const int kind = dotModular::warpEffKind(f);
+                    const auto spec = WarpCurvePopup::warpParamSpec(kind, p);
+                    if (!spec.present) return true;        // the kind has no such param
+                    // THE INERT-PARAM LOCK (2026-12-10). A param can be present for its KIND and
+                    // still be powerless at the SIBLING's current value, because some authoring
+                    // bases have a degenerate corner. Kumaraswamy is the one Rodney hit: its
+                    // basis is (mode, conc), and at conc == 1 the distribution IS uniform --
+                    // abFromModeConc returns a = b = 1 "uniform; the mode is irrelevant" for
+                    // EVERY mode, and modeConcFromAb reads (1,1) back as the 0.5 sentinel. So
+                    // P1 jumped to 0.5 and then would not move until P2 came off its floor.
+                    // That is correct maths saying nothing: the uniform distribution has no mode.
+                    //
+                    // Stated generally rather than special-cased: if writing BOTH ends of this
+                    // param's own window mints the same member, moving the knob cannot change
+                    // anything, so lock it. Costs two mints per knob per draw (14 knobs here).
+                    return dotModular::warpWithParam(f, p, spec.lo)
+                        == dotModular::warpWithParam(f, p, spec.hi);
                 };
             }
         }
