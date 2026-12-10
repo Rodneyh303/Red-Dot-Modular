@@ -482,7 +482,11 @@ inline WarpParamSpec warpParamSpec(int kind, int which) {
         /* identity    */ { "",        0.f,  1.f, 0.f,   false },
         /* triangular  */ { "",        0.f,  1.f, 0.f,   false },
         /* power       */ { "",        0.f,  1.f, 0.f,   false },
-        /* kumaraswamy */ { "conc",    1.f,  5.f, 2.f,   true  },   // CONC_MAX=5 (load-bearing)
+        /* kumaraswamy */ { "conc", (float)KumaraswamyDistribution::CONC_MIN,
+                                   (float)KumaraswamyDistribution::CONC_MAX, 2.f, true },
+        //   the floor is 1.02, not 1: conc == 1 is the uniform, which has no mode, so the
+        //   mode knob went dead there (see CONC_MIN in Distribution.hpp). The window and
+        //   the clamp read the SAME two constants, so they cannot drift apart.
         /* logit-norm  */ { "sigma",  0.2f,  3.f, 1.f,   true  },
         /* logit-sig   */ { "b",      -3.f,  3.f, 0.f,   true  },
         /* mobius      */ { "",        0.f,  1.f, 0.f,   false },
