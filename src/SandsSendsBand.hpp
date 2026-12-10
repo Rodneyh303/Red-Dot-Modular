@@ -93,6 +93,21 @@ inline constexpr FoldBandDescriptor kSandsSendsDescriptor{
     // No jacks, so no port naming; no band art yet, so the container's background is all there is.
     /*configPorts*/     nullptr,
     /*drawClippedSvg*/  false,
+
+    // The first send knob is centred at ORIGIN_MM and is 9 mm wide, so it reaches 4.5 mm left of
+    // the band's origin. The container tiles that much extra room on the left and starts the
+    // content there, so the knobs clear the band to their left instead of sitting on its jacks.
+    /*leftOverhangMm*/  sandsSends::KNOB_HALF_MM,
 };
+
+// GATE, same rule as the Distribution band's: the declared overhang must COVER how far the
+// leftmost widget actually reaches left of the band's content origin, re-derived from the knob's
+// own size and position rather than restating the initialiser. test_fold_band_overhang pins the
+// container's arithmetic but takes the overhang as a PARAMETER, so it never reads this
+// descriptor -- without this, setting the field back to 0 leaves the whole suite green.
+static_assert(kSandsSendsDescriptor.leftOverhangMm
+                  >= sandsSends::KNOB_HALF_MM - sandsSends::sendXRel(0),
+              "the declared left overhang must cover how far the first send knob reaches left of "
+              "the band's content origin, or it overlaps the band tiled to its left");
 
 }  // namespace redDot

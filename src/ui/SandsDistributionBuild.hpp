@@ -39,6 +39,7 @@
 #include "Controls.hpp"             // Tag_Grey_Trim_Bar (the popup's knob face)
 #include "DexpFocusButton.hpp"       // the lane-focus dot
 #include "WarpCurvePopup.hpp"        // paramValue/withParam/warpParamSpec
+#include "SandsEditorFeed.hpp"       // distCurF — the kind read must match what the editor draws
 #include "../SandsDistributionExpander.hpp"  // SandsDistributionIds + Monsoon accessors
 #include "../dsp/LaneMapping.hpp"    // dotModular::SandsLaneNames::EDITOR
 #include "../dsp/WarpStages.hpp"     // kTiltMax / kAtomMassMax / kAtomLevelDefault
@@ -189,6 +190,48 @@ void buildSandsDistributionControls(W* w, const ControlSite& site,
                 b->isLight = [w]() { return w->themeLight_; };
                 b->box.size = mm2px(Vec(sandsDist::FOCUS_SIZE_MM, sandsDist::FOCUS_SIZE_MM));
             }));
+    }
+}
+
+// ── THE PER-KIND P1/P2 WINDOW REFRESH (shared, 2026-12-10) ──────────────────────────────────
+// Moved out of SandsDistributionExpander's step() VERBATIM, because the fold band never had it
+// and the omission showed in Rack two ways at once (Rodney, 2026-12-10): the band's P1 and P2
+// knobs froze, and the band's curve editor drew a distribution unlike the standalone's for the
+// same settings.
+//
+// Why exactly those two symptoms: P1/P2 are the only params whose WINDOW depends on the
+// distribution KIND, and this loop is the only thing that moves it. The builder above registers
+// every knob into w->knobs_ and sets P1/P2's lockWhen -- and its own comment says the window
+// refresh happens "in step()", which only the standalone implemented. So the band's P1/P2 kept
+// the range they were CONSTRUCTED with: a value outside that range clamps, the knob stops
+// responding, and the editor then draws a curve built from the clamped value instead of the
+// authored one. It bit only for kinds whose window differs from the construction default, which
+// is why both symptoms were intermittent.
+//
+// Call per frame from EVERY front; it does nothing until a lane's kind flips.
+// W must carry knobs_[LANES][NPAR], lastKind_[LANES] (init -1) and slotLiveFrom.
+template <class W>
+inline void refreshDistKindWindows(W* w,
+                                   const std::function<Monsoon*()>& resolveMon,
+                                   const std::function<bool()>& macroRoleOf) {
+    if (!w) return;
+    Monsoon* m = resolveMon ? resolveMon() : nullptr;
+    if (!m) return;
+    const bool role = macroRoleOf ? macroRoleOf() : false;
+    const int  slot = W::slotLiveFrom(m);
+    for (int l = 0; l < SandsDistributionIds::LANES; ++l) {
+        // the DUAL-aware kind: a dual's windows are its MEMBER's windows
+        const int kind = dotModular::warpEffKind(redDot::distCurF(m, l, role, slot));
+        if (kind == w->lastKind_[l]) continue;
+        w->lastKind_[l] = kind;
+        for (int p = 0; p <= 1; ++p) {
+            auto* k = w->knobs_[l][p];
+            if (!k) continue;
+            const auto spec = dotModular::WarpCurvePopup::warpParamSpec(kind, p);
+            k->minValue = spec.lo; k->maxValue = spec.hi; k->defaultValue = spec.def;
+            k->label = std::string(dotModular::SandsLaneNames::EDITOR[l]) + " warp "
+                     + (spec.present ? spec.label : "\u2014");
+        }
     }
 }
 

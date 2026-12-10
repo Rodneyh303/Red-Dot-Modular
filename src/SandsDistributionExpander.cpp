@@ -341,21 +341,12 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
         if (leftFiller)  { leftFiller->active  = familyModel(module->leftExpander.module);  leftFiller->bgColour  = bg; }
         if (rightFiller) { rightFiller->active = familyModel(module->rightExpander.module); rightFiller->bgColour = bg; }
 
-        // per-kind windows for P1/P2 (+label) — only on a kind flip per lane
-        // (the DUAL-aware kind: a dual's windows are its MEMBER's windows)
-        for (int l = 0; l < LANES; ++l) {
-            const int kind = dotModular::warpEffKind(curF(l));
-            if (kind == lastKind_[l]) continue;
-            lastKind_[l] = kind;
-            for (int p = 0; p <= 1; ++p) {
-                auto* k = knobs_[l][p];
-                if (!k) continue;
-                const auto spec = WarpCurvePopup::warpParamSpec(kind, p);
-                k->minValue = spec.lo; k->maxValue = spec.hi; k->defaultValue = spec.def;
-                k->label = std::string(dotModular::SandsLaneNames::EDITOR[l]) + " warp "
-                         + (spec.present ? spec.label : "—");
-            }
-        }
+        // per-kind windows for P1/P2 (+label) — now the SHARED body, so the fold band gets it
+        // too (it did not, and that was the 2026-12-10 frozen-P1/P2 + wrong-curve pair).
+        redDot::refreshDistKindWindows(
+            this,
+            [this]() -> Monsoon* { return redDot::lookupMonsoon(module); },
+            [this]() -> bool { return macroRoleNow(); });
 
         // the permanent editor: the shared feed rebuilds it on ANY external change and skips when
         // nothing moved (its own memcmp/stage/role/slot/lane detector, moved out of here).
