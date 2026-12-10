@@ -30,6 +30,7 @@
 #include "ui/StoreBound.hpp"         // bindStoreKnob (the de-param law)
 #include "ui/Controls.hpp"           // Tag_Grey_Trim_Bar (the knob face)
 #include "ui/WarpCurvePopup.hpp"     // WarpCurveEditor + makeKindDefault + distFromWarp
+#include "ui/WarpCurveEditorBuild.hpp"  // buildWarpCurveEditor — the ONE WarpCurveEditor construction
 #include "ui/DistributionCurveWidget.hpp"
 #include "ui/ModuleLookup.hpp"       // lookupMonsoon (the theme follows the network)
 #include "ui/StraitsSeamFiller.hpp"  // the family seam
@@ -356,10 +357,8 @@ struct SandsPhaseDistSubpanelWidget : ModuleWidget,
         }
 
         // ── the permanent DistributionCurveWidget (the selected set's plot) ────
-        curve = new WarpCurveEditor();
-        curve->box.pos = mm2px(Vec(EDITOR_X0, EDITOR_Y0));
-        curve->box.size = mm2px(Vec(EDITOR_W, EDITOR_H));
-        addChild(curve);
+        curve = redDot::buildWarpCurveEditor(this,
+            mm2px(Vec(EDITOR_X0, EDITOR_Y0)), mm2px(Vec(EDITOR_W, EDITOR_H)));
         curve->onKindMenu = [this]() { openPdsKindMenu(); };
         refreshEditor(0);
 

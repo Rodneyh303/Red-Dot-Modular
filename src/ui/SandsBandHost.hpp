@@ -31,9 +31,12 @@
 #include <utility>
 #include <vector>
 
+#include <functional>
+
 #include "FoldContainer.hpp"               // redDot::fold::ContainerWidget
 #include "SvgPanelKit.hpp"                 // Compose<ShapeQuery, Bind>
 #include "StoreBound.hpp"                  // redDot::StoreKnob<Monsoon>
+#include "SandsEditorFeed.hpp"             // DistEditorViews + WarpCurveEditor (the Distribution band's editor)
 #include "../Monsoon.hpp"                  // Monsoon (slotLiveFrom reads the displayed voice)
 #include "../SandsDistributionExpander.hpp" // SandsDistributionIds (LANES / PARAMS_PER_LANE)
 
@@ -86,6 +89,20 @@ struct SandsBandHostWidget : redDot::fold::ContainerWidget,
     void attachMacroVisualEditor(rack::widget::Widget* editor, rack::widget::Widget* tabs) {
         bandEditor_ = editor;
         bandTabs_   = tabs;
+    }
+
+    // The Distribution band's permanent curve editor (a WarpCurveEditor, NOT the Macro lane
+    // editor — a different type in its own slot, so a Macro-and-Distribution container hosts both
+    // at once). Its view objects + change-detector live in bandDistViews_ (the editor borrows
+    // them). distRoleOf_ is the band's role, captured at place time: the feed needs it and the
+    // feed wrapper is a free function that only gets the host. FoldBand tracks bandDistEditor_ in
+    // placed_ and nulls it on re-layout, like the lane editor.
+    dotModular::WarpCurveEditor* bandDistEditor_ = nullptr;
+    DistEditorViews              bandDistViews_;
+    std::function<bool()>        distRoleOf_;
+    void attachDistEditor(dotModular::WarpCurveEditor* editor, std::function<bool()> roleOf) {
+        bandDistEditor_ = editor;
+        distRoleOf_     = std::move(roleOf);
     }
 };
 

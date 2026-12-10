@@ -6,6 +6,7 @@
 
 #include "ui/SvgPanelKit.hpp"        // Compose<ShapeQuery, Bind, Reload> + loadPanel/findNamed + kitStep
 #include "ui/StoreBound.hpp"         // bindStoreKnob (the de-param law)
+#include "ui/SandsSendsBuild.hpp"    // buildSandsSendsControls — the ONE shared control grid (band + standalone)
 #include "ui/Controls.hpp"           // Tag_Grey_Trim_Bar (the family's knob face)
 #include "ui/StraitsSeamFiller.hpp"  // the family seam (spec: StraitsSeamFiller-style continuity)
 #include "ui/ConnectMark.hpp"        // the connect mark (its own next-hop)
@@ -120,60 +121,18 @@ struct SandsMacroSendSubpanelWidget : ModuleWidget,
         addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, RACK_GRID_HEIGHT - RACK_GRID_WIDTH)));
 
         auto resolveMon = [this]() -> Monsoon* { return redDot::lookupMonsoon(module); };
-        static const char* const* laneNames = dotModular::SandsLaneNames::EDITOR;
 
-        // ── the 84 store-backed send controls ────────────────────────────────
-        // SETTER LIFETIME LAW: setters capture ONLY by-value indices (no widget,
-        // no module pointer — the store module arrives as the argument); the
-        // shared slot resolves at CALL time (the spec's "read the selected voice
-        // from the shared state").
-        //
-        // 1) the EXISTING mix-in sends (moved off the Macro visual's right strip,
-        //    verbatim conventions: bipolar −1..1, default 0 = opt-in) — anchor
-        //    param_msend_<l>_<item> (inline prefix literals — the audit reads the
-        //    bind's FIRST string literal as the family prefix; the *_ANCHOR
-        //    constants in the header are the documentation of that), store
-        //    editor.macroSend.
-        for (int l = 0; l < LANES; ++l)
-            for (int item = 0; item < NITEM; ++item)
-                redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(this,
-                    "param_msend_" + std::to_string(l) + "_" + std::to_string(item),
-                    resolveMon, -1.f, 1.f, 0.f,
-                    std::string(laneNames[l]) + " mix-in "
-                        + SandsMacroSendIds::SEND_CAPTIONS[item] + " (send voice)",
-                    [l, item](Monsoon& m) { return m.getMacroSend(slotLiveFrom(&m), l, item); },
-                    [l, item](Monsoon& m, float v) { m.setMacroSend(slotLiveFrom(&m), l, item, v); });
-
-        // 2) the PRE/POST taps (verbatim conventions: 0..1, default 1.0 = POST) —
-        //    anchor param_mtap_<l>_<k>, store editor.macroTap.
-        for (int l = 0; l < LANES; ++l)
-            for (int k = 0; k < NTAP; ++k)
-                redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(this,
-                    "param_mtap_" + std::to_string(l) + "_" + std::to_string(k),
-                    resolveMon, 0.f, 1.f, 1.f,
-                    std::string(laneNames[l]) + " "
-                        + SandsMacroSendIds::TAP_CAPTIONS[k] + " send tap (PRE-POST, send voice)",
-                    [l, k](Monsoon& m) { return m.getMacroTap(slotLiveFrom(&m), l, k); },
-                    [l, k](Monsoon& m, float v) { m.setMacroTap(slotLiveFrom(&m), l, k, v); });
-
-        // 3) the NEW distribution-param send amounts (0..1, default 1.0 = full
-        //    send — the fold's identity default; 0 = the voice receives none of
-        //    the Macro-sent global component) — anchor param_mdist_<l>_<p>,
-        //    store editor.warp.distSend. The setter pairs the write with the
-        //    matching pending rebuild scope (the fold lands in the baked mirror).
-        for (int l = 0; l < LANES; ++l)
-            for (int p = 0; p < NPAR; ++p)
-                redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(this,
-                    "param_mdist_" + std::to_string(l) + "_" + std::to_string(p),
-                    resolveMon, 0.f, 1.f, dotModular::WarpBank::kDistSendDefault,
-                    std::string(laneNames[l]) + " dist-send "
-                        + SandsMacroSendIds::DIST_CAPTIONS[p] + " (send voice)",
-                    [l, p](Monsoon& m) { return m.getDistSend(slotLiveFrom(&m), l, p); },
-                    [l, p](Monsoon& m, float v) {
-                        const int slot = slotLiveFrom(&m);
-                        m.setDistSend(slot, l, p, v);
-                        m.requestWarpRebuildVoiceLane(slot, l);
-                    });
+        // ── the 98 store-backed send controls, through the ONE shared builder ─
+        // SandsSendsBuild.hpp places the 28 mix-in sends, 14 PRE/POST taps and 56
+        // distribution-param sends, and the fold Sends band runs the SAME body (the one-
+        // coordinate-source law: a band never re-derives a panel's placement). siteFromPanel is
+        // findNamed+centerOf verbatim, so the standalone places bit-identically — the no-impact
+        // wiring golden (test/goldens/wiring_sands_macro_send.txt) pins that. The role callable is
+        // unused by the sends builder (sends always author the send voice's own row), so a dummy
+        // true is fine; the builder carries its own send-voice slot resolver.
+        redDot::buildSandsSendsControls<SandsMacroSendSubpanelWidget>(
+            this, redDot::siteFromPanel(this),
+            []() { return true; }, resolveMon);
 
         // ── the seam fillers (family continuity — the lane-widget wiring) ─────
         // RULE-FREE + host bg: the Sands family's seam design is the HOST's

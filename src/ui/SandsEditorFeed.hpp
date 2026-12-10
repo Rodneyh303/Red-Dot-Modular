@@ -21,12 +21,20 @@
 // VisualExpanderHelpers.hpp, the bar values in SandsProbView.
 
 #include <cstdio>
+#include <cstring>
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <variant>
 
 #include "../Monsoon.hpp"
 #include "../dsp/SandsProbView.hpp"
+#include "../dsp/WarpStages.hpp"       // ws:: gap/dual display helpers (the distribution feed)
 #include "SandsGrid.hpp"
 #include "SandsVisualEditorV4.hpp"
+#include "WarpCurvePopup.hpp"          // WarpCurveEditor / WarpStagesView / MonotoneCurveView / distFromWarp
 #include "VisualExpanderHelpers.hpp"
+#include "../dsp/LaneMapping.hpp"      // dotModular::SandsLaneNames::EDITOR (the kind menu's lane name)
 
 namespace redDot {
 
@@ -216,6 +224,241 @@ inline void feedEastEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) {
         // header is what this needs and is its own piece of work.
         ed->setRangeState(std::max(1, L), O, R, rp, sg, false, label);
     }
+}
+
+// ── the DISTRIBUTION tier's feed: the permanent curve editor (WarpCurveEditor) ──────────────
+//
+// CC_PROMPT_FOLD_STEP4_DIST_EDITOR_AND_SENDS §1. The Distribution expander did this inline in its
+// own step()+refreshEditor; the fold band needs the SAME display and must not re-derive it (the
+// feedMacroEditor lesson: the standalone's live feed had drifted from the shared one). So the
+// refresh lives here, and the standalone calls it too.
+//
+// Unlike the lane-editor feed, the WarpCurveEditor keeps NO display state of its own — the view
+// objects it points at (the member view, the composed stages view, the always-K density view) are
+// unique_ptrs the HOST owns and the editor borrows. DistEditorViews is that owned state plus the
+// change-detector; the standalone holds one as a member, the band one on its host.
+
+struct DistEditorViews {
+    std::unique_ptr<dotModular::Distribution>    memberView_, view_;
+    dotModular::WarpStagesView*                  stagesView_ = nullptr;   // view_'s derived alias
+    std::unique_ptr<dotModular::WarpStagesView>  kView_;                  // the always-K density view
+    // the change-detector: refresh only when the addressed warp actually moved (the CPU gate)
+    dotModular::WarpF  lastF_{};
+    double lastTilt_ = -1e9, lastLevel_ = -1e9, lastMass_ = -1e9, lastGapLoc_ = -1e9, lastGapSize_ = -1e9;
+    float  lastW_ = -1e9f;
+    bool   lastRole_ = false;
+    int    lastSlot_ = -1, lastLane_ = -1;
+};
+
+// The East-local delta row a lane's cells take: the per-voice row for the shared slot, NULL on a
+// delegated lane (delegated cells mirror the Macro row — the display must match the engine or it
+// would show a modulation the cells never play). Moved verbatim from the standalone's distOwnRow_.
+inline const float* distOwnRow(Monsoon* m, bool role, int lane, int slot) {
+    if (role) return nullptr;
+    if (m->engine.pe.warpDelegated_[slot][lane]) return nullptr;
+    return m->editor.warp.distOwnDelta[slot][lane];
+}
+
+// The role-aware WarpF the lane controls address, live: the store + the send-bus deltas, the same
+// fold the engine runs at rebuild time, so the editor breathes with the mods as the cells do.
+// Moved verbatim from the standalone's curF (role/slot are now parameters, not live reads).
+inline dotModular::WarpF distCurF(Monsoon* m, int lane, bool role, int slot) {
+    using dotModular::WarpF;
+    if (!m) return WarpF{};
+    WarpF f = role ? m->getGlobalWarpF(lane) : m->getWarpF(slot, lane);
+    if (m->editor.warp.distDeltasActive) {
+        const float* glob = m->editor.warp.distGlobalDelta[lane];
+        const float* own  = distOwnRow(m, role, lane, slot);
+        const float* sendRow = role ? nullptr : m->editor.warp.distSend[slot][lane];
+        const int kind = dotModular::warpEffKind(f);   // a dual's params are the MEMBER's
+        for (int p = 0; p <= 1; ++p) {
+            const float d = glob[p] * (sendRow ? sendRow[p] : 1.f) + (own ? own[p] : 0.f);
+            if (d == 0.f) continue;
+            const dotModular::WarpParamSpec win = dotModular::warpParamSpec(kind, p);
+            if (!win.present) continue;                    // unused-param: the no-op
+            const double base = dotModular::warpParamValue(f, p);
+            f = dotModular::warpWithParam(f, p,
+                std::clamp(base + (double)d, (double)win.lo, (double)win.hi));
+        }
+    }
+    return f;
+}
+
+// The composing-view stage inputs (tilt / atom level+mass / gap loc+size), store + deltas. Moved
+// verbatim from the standalone's curStages.
+inline void distCurStages(Monsoon* m, int lane, bool role, int slot,
+                          double& tp, double& al, double& am, double& gl, double& gs) {
+    namespace ws = dotModular::warpStages;
+    tp = role ? (m ? m->getGlobalWarpTilt(lane) : 0.f)
+              : (m ? m->getWarpTilt(slot, lane) : 0.f);
+    al = role ? (m ? m->getGlobalWarpAtomLevel(lane) : 0.5f)
+              : (m ? m->getWarpAtomLevel(slot, lane) : 0.5f);
+    am = role ? (m ? m->getGlobalWarpAtomMass(lane) : 0.f)
+              : (m ? m->getWarpAtomMass(slot, lane) : 0.f);
+    gl = role ? (m ? m->getGlobalWarpGapLoc(lane) : (float)ws::kGapLocDefault)
+              : (m ? m->getWarpGapLoc(slot, lane) : (float)ws::kGapLocDefault);
+    gs = role ? (m ? m->getGlobalWarpGapSize(lane) : 0.f)
+              : (m ? m->getWarpGapSize(slot, lane) : 0.f);
+    if (m && m->editor.warp.distDeltasActive) {
+        const float* glob = m->editor.warp.distGlobalDelta[lane];
+        const float* own  = distOwnRow(m, role, lane, slot);
+        const float* sendRow = role ? nullptr : m->editor.warp.distSend[slot][lane];
+        const float g2 = glob[2] * (sendRow ? sendRow[2] : 1.f);
+        const float g3 = glob[3] * (sendRow ? sendRow[3] : 1.f);
+        const float g4 = glob[4] * (sendRow ? sendRow[4] : 1.f);
+        const float g6 = glob[6] * (sendRow ? sendRow[6] : 1.f);
+        const float g7 = glob[7] * (sendRow ? sendRow[7] : 1.f);
+        tp += g2 + (own ? own[2] : 0.f);
+        al += g3 + (own ? own[3] : 0.f);
+        am += g4 + (own ? own[4] : 0.f);
+        gl += g6 + (own ? own[6] : 0.f);
+        gs += g7 + (own ? own[7] : 0.f);
+    }
+}
+
+// The effective depth the cells take — authored w folded through the same algebra + clampW. Moved
+// verbatim from the standalone's curW.
+inline float distCurW(Monsoon* m, int lane, bool role, int slot) {
+    if (!m) return 0.f;
+    float w = role ? m->getGlobalWarpW(lane) : m->getWarpW(slot, lane);
+    if (m->editor.warp.distDeltasActive) {
+        const float* glob = m->editor.warp.distGlobalDelta[lane];
+        const float* own  = distOwnRow(m, role, lane, slot);
+        const float* sendRow = role ? nullptr : m->editor.warp.distSend[slot][lane];
+        const float d = glob[5] * (sendRow ? sendRow[5] : 1.f) + (own ? own[5] : 0.f);
+        w = redDot::WarpPolicy::clampW(w + d);   // the fold's own clamp, verbatim
+    }
+    return w;
+}
+
+// Push the addressed lane's distribution into the curve editor, rebuilding the view objects only
+// when it changed (the standalone's step()-detector, moved in). The editor shows a chosen LANE;
+// the voice is the shared displayed voice (read live, the old slotLive). role is the GROUP's
+// (Macro = global, East = per-voice), read live through roleOf because the standalone's is a
+// topology answer that follows a drag. isLight is NOT wired here (it depends on neither lane nor
+// the warp) — the caller wires it once at construction.
+//
+// (Signature note: the prompt sketched feedDistributionEditor(ed, m, viewVoice). The editor is
+// addressed by LANE not voice, and both the Monsoon and the role must be read LIVE, so this takes
+// the two callables the Sands builders already pass plus the focused lane; the viewVoice is the
+// shared displayed voice, read live inside.)
+inline void feedDistributionEditor(dotModular::WarpCurveEditor* ed, DistEditorViews& v,
+                                   const std::function<Monsoon*()>& resolveMon,
+                                   const std::function<bool()>& roleOf, int lane) {
+    namespace ws = dotModular::warpStages;
+    using dotModular::WarpF;
+    using dotModular::WarpStagesView;
+    using dotModular::MonotoneCurveView;
+    using dotModular::PchipDistribution;
+    using dotModular::DrawnWarp;
+    using dotModular::kWarpPoolCap;
+    using dotModular::WarpCurvePopup;
+    if (!ed) return;
+    Monsoon* m = resolveMon ? resolveMon() : nullptr;
+    if (!m) return;   // the standalone's refreshEditor returns on !m; the editor keeps its last view
+    const bool role = roleOf ? roleOf() : false;
+    const int  slot = m->engine.pe.displayedVoice().v;
+
+    // ── the change-detector: nothing moved since the last rebuild → leave the views alone ──
+    const WarpF f = distCurF(m, lane, role, slot);
+    double tp = 0, al = 0.5, am = 0, gl = 0.5, gs = 0;
+    distCurStages(m, lane, role, slot, tp, al, am, gl, gs);
+    const float w = distCurW(m, lane, role, slot);
+    if (std::memcmp(&f, &v.lastF_, sizeof(WarpF)) == 0
+            && tp == v.lastTilt_ && al == v.lastLevel_ && am == v.lastMass_
+            && gl == v.lastGapLoc_ && gs == v.lastGapSize_
+            && w == v.lastW_ && role == v.lastRole_ && slot == v.lastSlot_ && lane == v.lastLane_)
+        return;
+
+    // ── rebuild (the standalone's refreshEditor body, verbatim) ──
+    ed->editCurve = nullptr;
+    const WarpF& member = f;
+    if (const auto* dw = std::get_if<DrawnWarp>(&member)) {
+        if (dw->idx < kWarpPoolCap) {
+            v.memberView_ = std::make_unique<MonotoneCurveView>(m->editor.warp.pool[dw->idx]);
+            ed->editCurve = &m->editor.warp.pool[dw->idx];
+        } else {
+            v.memberView_ = std::make_unique<PchipDistribution>();
+        }
+    } else {
+        v.memberView_ = WarpCurvePopup::distFromWarp(member);
+    }
+    v.lastF_ = f; v.lastTilt_ = tp; v.lastLevel_ = al; v.lastMass_ = am;
+    v.lastGapLoc_ = gl; v.lastGapSize_ = gs;
+    v.lastW_ = w;
+    v.lastRole_ = role; v.lastSlot_ = slot; v.lastLane_ = lane;
+    v.view_ = std::make_unique<WarpStagesView>(v.memberView_.get(), tp, al, am);
+    v.stagesView_ = static_cast<WarpStagesView*>(v.view_.get());
+    v.stagesView_->gapLoc = gl; v.stagesView_->gapSize = gs; v.stagesView_->dual = (w < 0.f);
+    v.kView_ = std::make_unique<WarpStagesView>(v.memberView_.get(), tp, al, am);
+    v.kView_->gapLoc = gl; v.kView_->gapSize = gs; v.kView_->dual = false;
+    ed->dist = v.view_.get();
+
+    double barLevel = al, barMass = am, bandLo = gl, bandHi = gl + gs;
+    if (v.stagesView_->dual) {
+        const double a = ws::clampGapLoc(gl), b = ws::clampGapLoc(gl + gs);
+        ws::dualMarkers(a, b, al, am,
+                        [&](double x) { return v.memberView_->cdf(ws::tiltMapInv(x, ws::clampTilt(tp))); },
+                        [&](double x) { return ws::gapCdf(x, a, b,
+                            [&](double xx) { return v.memberView_->cdf(ws::tiltMapInv(xx, ws::clampTilt(tp))); }); },
+                        barLevel, barMass, bandLo, bandHi);
+    }
+    ed->atomLevel = barLevel;
+    ed->atomMass  = barMass;
+    ed->gapLo = ws::clampGapLoc(bandLo);
+    ed->gapHi = ws::clampGapLoc(bandHi);
+    ed->warpDepth = v.lastW_;
+    const bool dualReading = (v.lastW_ < 0.f);
+    ed->warpTDual = dualReading;
+    DistEditorViews* vp = &v;
+    ed->warpT    = [vp](double u) { return vp->view_ ? vp->view_->invCDF(u) : u; };
+    ed->warpTpdf = [vp, dualReading](double u) {
+        if (!vp->kView_) return 1.0;
+        return dualReading ? vp->kView_->pdf(u) : vp->kView_->pdf(vp->kView_->invCDF(u));
+    };
+    // Drawn edits → the scoped mirror rebuild, resolving the Monsoon + role + the live slot the
+    // same way the standalone's onEdit did (macroRoleNow / slotLive, both live).
+    ed->onEdit = [resolveMon, roleOf, lane]() {
+        Monsoon* mm = resolveMon ? resolveMon() : nullptr;
+        if (!mm) return;
+        if (roleOf && roleOf()) mm->requestWarpRebuildLaneDelegating(lane);
+        else                    mm->requestWarpRebuildVoiceLane(mm->engine.pe.displayedVoice().v, lane);
+    };
+    ed->hostGeneration++;   // the change-gate's host pin (CC_FIX_CURVE_WIDGET_CPU)
+}
+
+// The warp-KIND right-click menu for a distribution curve editor, shared by the standalone
+// expander and the fold band (the standalone's openEditorKindMenu is now a call to this). role is
+// the group's (read live — a topology answer in the standalone), lane the focused lane; both the
+// ✓-read and the commit go through the SAME role/slot addressing the feed uses, so a menu pick and
+// a knob write land identically. afterCommit lets the caller force an immediate refresh (the
+// standalone does; the band's per-frame feed catches it next frame, so it passes a no-op).
+inline void openSandsDistKindMenu(const std::function<Monsoon*()>& resolveMon,
+                                  const std::function<bool()>& roleOf, int lane,
+                                  const std::function<void()>& afterCommit) {
+    dotModular::WarpKindMenuTarget t;
+    t.resolveMon = resolveMon;
+    t.cur = [resolveMon, roleOf, lane]() -> dotModular::WarpF {
+        Monsoon* m = resolveMon ? resolveMon() : nullptr;
+        if (!m) return dotModular::WarpF{};
+        const bool role = roleOf && roleOf();
+        return distCurF(m, lane, role, m->engine.pe.displayedVoice().v);
+    };
+    t.commitF = [resolveMon, roleOf, lane](const dotModular::WarpF& f) {
+        Monsoon* m = resolveMon ? resolveMon() : nullptr;
+        if (!m) return;
+        if (roleOf && roleOf()) {
+            m->setGlobalWarpF(lane, f);
+            m->requestWarpRebuildLaneDelegating(lane);
+        } else {
+            const int s = m->engine.pe.displayedVoice().v;
+            m->setWarpF(s, lane, f);
+            m->requestWarpRebuildVoiceLane(s, lane);
+        }
+    };
+    t.afterCommit = afterCommit ? afterCommit : std::function<void()>([]() {});
+    t.laneName    = dotModular::SandsLaneNames::EDITOR[lane];
+    dotModular::openWarpKindMenu(t);
 }
 
 }  // namespace redDot

@@ -3,15 +3,15 @@
 # CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE step 0 pulled four gate blocks when the band code
 # they checked was deleted. Step 1b restored two (their subjects returned): "container port
 # config" (SandsFold is a ContainerModule subclass again) and "dist band geometry" (the
-# Distribution descriptor is back). The two below are still absent. A gate that quietly stops
-# existing is the same failure as a test that never runs — the arc has already had that once,
-# with eight of them — so lint_gates_pending_restore.py PRINTS these on every suite run and
-# FAILS if one is listed here while its lint is also wired into run_all.sh (it cannot be both
-# pending and running) or if a line is missing its restoring step.
+# Distribution descriptor is back). Step 4 restored the third, "sends band geometry", when the
+# Sends band returned (CC_PROMPT_FOLD_STEP4_DIST_EDITOR_AND_SENDS §2): lint_sends_band_geometry.py
+# is back and wired into run_all.sh. NOTHING IS PENDING NOW. A gate that quietly stops existing
+# is the same failure as a test that never runs — the arc has already had that once, with eight
+# of them — so lint_gates_pending_restore.py PRINTS any pending gate on every suite run and FAILS
+# if one is listed here while its lint is also wired into run_all.sh (it cannot be both pending
+# and running) or if a line is missing its restoring step.
 #
 # One line per gate: <gate name as run_all.sh echoes it>: <the step that restores it>
 #
 # Before adding a line, ask whether the gate can be restored now instead. An entry here means
 # the gate does not run, and a gate that does not run looks exactly like a passing one.
-
-sends band geometry: step 4 (the Sends band). lint_sends_band_geometry.py was deleted with the Sends band in step 0; recreate it from 3e86b85c^ and re-wire the block when SandsSendsBand returns.

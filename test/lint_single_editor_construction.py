@@ -5,6 +5,16 @@ CC_PROMPT_SANDS_STEP2_FIXUP §1 and its follow-up. Two invariants, same intent -
 construction AND its gesture callbacks live only in the shared Macro builder
 (src/ui/SandsMacroVisualBuild.hpp), so a host band can never get a drifted or a missing one.
 
+Plus a THIRD, same family (CC_PROMPT_FOLD_STEP4_DIST_EDITOR_AND_SENDS §1): the curve-editor
+widget (dotModular::WarpCurveEditor) is CONSTRUCTED in one place. It is reused by three features
+-- the distribution-warp editor (the Distribution expander + the Distribution fold band) and
+phase distortion (the SandsPhaseDist subpanel + the standalone module) -- so unlike the lane
+editor its CALLBACKS differ per caller and are not policed; only the `new` is. Every caller
+routes through buildWarpCurveEditor (ui/WarpCurveEditorBuild.hpp); the WarpCurvePopup builds its
+own inline because it IS the editor's home. So `new WarpCurveEditor` may appear in exactly those
+two files and nowhere else -- a fourth copy (the fold band's, had it not gone through the builder)
+is the duplication this closes.
+
   (1) CONSTRUCTION. `new SandsVisualEditorV4` must appear in exactly ONE file under src/ outside
       SandsVisualEditorV4.hpp itself: the builder. The standalone and the Macro fold band each
       built their own before §1, and the two had drifted -- the band's copy never wired
@@ -48,6 +58,34 @@ ALLOW_EAST = "StraitsEastSandsVisual.cpp"
 
 NEW_RE = re.compile(r"\bnew\s+SandsVisualEditorV4\b")
 
+# The curve editor (WarpCurveEditor) is constructed in exactly these two files: the shared
+# builder every module/subpanel/band routes through, and the popup, which IS the editor's home.
+WARP_BUILDER = "ui/WarpCurveEditorBuild.hpp"
+WARP_HOME = "ui/WarpCurvePopup.hpp"
+WARP_NEW_RE = re.compile(r"\bnew\s+WarpCurveEditor\b")
+
+# ── The SHARED CONTROL GRIDS (added on review, 2026-12-09) ───────────────────────────────
+# A band and its standalone subpanel are two fronts over ONE store, so their control grid must
+# come from ONE body. Step 4 extracted two: the sends grid and the distribution grid. Nothing
+# pinned them. The report cited the wiring golden as proof the sends extraction was
+# byte-identical, but that golden records BIND-CALL-SITE FAMILIES with no id-expression -- its
+# own header says transposing two params within a family leaves it unchanged -- so it cannot
+# tell a shared body from two that merely bind the same accessors. Re-inlining either front
+# would leave the whole suite green, which is the drift this extraction closed in the first
+# place (the standalone's inline feed block, "the exact feedMacroEditor drift").
+#
+# The rule: each grid builder is DEFINED once and CALLED from exactly its two fronts.
+GRID_BUILDERS = {
+    "buildSandsSendsControls": {
+        "home": "ui/SandsSendsBuild.hpp",
+        "fronts": ("SandsSendsBand.hpp", "SandsMacroSendSubpanel.cpp"),
+    },
+    "buildSandsDistributionControls": {
+        "home": "ui/SandsDistributionBuild.hpp",
+        "fronts": ("SandsDistributionBand.hpp", "SandsDistributionExpander.cpp"),
+    },
+}
+
 # The editor's gesture callbacks (SandsVisualEditorV4.hpp). An assignment to one -- `ed->onX =`
 # or `visualEditor->onX =`, via -> or . -- is editor wiring and belongs in the builder. `==` is
 # not an assignment, so it is excluded.
@@ -62,6 +100,7 @@ CALLBACK_RE = re.compile(
 def main() -> int:
     new_hits: list[tuple[str, int]] = []
     cb_hits: list[tuple[str, int, str]] = []
+    warp_new_hits: list[tuple[str, int]] = []
     for path in sorted(SRC.rglob("*")):
         if not path.is_file() or path.suffix not in (".hpp", ".cpp"):
             continue
@@ -76,6 +115,8 @@ def main() -> int:
         for i, line in enumerate(text.splitlines(), 1):
             if NEW_RE.search(line):
                 new_hits.append((rel, i))
+            if WARP_NEW_RE.search(line):
+                warp_new_hits.append((rel, i))
             for mobj in CALLBACK_RE.finditer(line):
                 cb_hits.append((rel, i, mobj.group(1)))
 
@@ -103,6 +144,52 @@ def main() -> int:
                      "here after the builder is exactly why the fold band's right-click fell "
                      "through (the §1-class leak)")
 
+    # (3) curve-editor construction: exactly the builder + the popup home, nowhere else.
+    warp_builder = [h for h in warp_new_hits if h[0] == WARP_BUILDER]
+    warp_home    = [h for h in warp_new_hits if h[0] == WARP_HOME]
+    warp_other   = [h for h in warp_new_hits if h[0] not in (WARP_BUILDER, WARP_HOME)]
+    if len(warp_builder) == 0:
+        fails.append(f"no `new WarpCurveEditor` in {WARP_BUILDER} -- the shared builder "
+                     "(buildWarpCurveEditor) must be the one place modules construct the editor")
+    for rel, ln in warp_other:
+        fails.append(f"{rel}:{ln} constructs a WarpCurveEditor. The only construction sites are "
+                     f"{WARP_BUILDER} (the shared builder) and {WARP_HOME} (the editor's home); "
+                     "route this through buildWarpCurveEditor (§1)")
+
+    # (4) the shared control grids: defined once, called from exactly their two fronts.
+    # Line-scanned with // stripped, matching the checks above -- a comment naming the builder
+    # must not read as a third front.
+    grid_report = []
+    for fn, spec in GRID_BUILDERS.items():
+        home, fronts = spec["home"], spec["fronts"]
+        name_re = re.compile(r"\b" + fn + r"\b")
+        defined = False
+        callers: set[str] = set()
+        for path in sorted(list(SRC.rglob("*.hpp")) + list(SRC.rglob("*.cpp"))):
+            rel = path.relative_to(SRC).as_posix()
+            if rel.startswith("deprecated/"):
+                continue
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                code = line.split("//", 1)[0]
+                if not name_re.search(code):
+                    continue
+                if rel == home:
+                    # the definition: the name followed by a parameter list
+                    if re.search(r"\b" + fn + r"\s*\(", code):
+                        defined = True
+                else:
+                    callers.add(rel)
+        if not defined:
+            fails.append(f"{fn} is not defined in {home} -- the shared grid body must have ONE home")
+        for rel in sorted(c for c in callers if Path(c).name not in fronts):
+            fails.append(f"{rel} reaches {fn} but is not one of its two fronts "
+                         f"({', '.join(fronts)}). A band and its standalone are two fronts over "
+                         f"one store; a third means the grid has drifted out of {home}")
+        for f in (f for f in fronts if not any(Path(c).name == f for c in callers)):
+            fails.append(f"{f} no longer reaches {fn} -- it has stopped using the shared grid "
+                         "body, which is the inline drift the extraction closed")
+        grid_report.append(f"{fn} has one home ({home}) and {len(callers)} front(s)")
+
     if fails:
         print(f"FAIL: {len(fails)} editor build/wire problem(s)")
         for f in fails:
@@ -113,6 +200,10 @@ def main() -> int:
     cb_extra  = f" (plus {ALLOW_EAST})" if east_cb else ""
     print(f"PASS: SandsVisualEditorV4 is constructed in one place, {BUILDER}{new_extra}; its "
           f"{len(builder_cb)} callback wiring(s) are all in the builder{cb_extra}")
+    print(f"PASS: WarpCurveEditor is constructed in one place, {WARP_BUILDER} (plus {WARP_HOME}, "
+          f"the editor's home); {len(warp_other)} other construction site(s)")
+    for line in grid_report:
+        print(f"PASS: {line}")
     return 0
 
 

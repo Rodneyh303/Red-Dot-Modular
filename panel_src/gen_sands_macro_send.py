@@ -27,17 +27,49 @@ redraws the live seam colours; the panel art carries the static rails).
 
 nanosvg-safe (solid fills/strokes, no gradient/mask/text/url).
 """
-import os, sys
+import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from straits_art import *
+
+
+def _read_sands_grid():
+    """LANE_TOP, RANGE_LANE_H and LANE_H read off src/ui/SandsGrid.hpp.
+
+    The lane ladder has ONE source, SandsGrid. SandsSendsBandGeometry.hpp reads it via
+    constexpr (laneRowY(0), LANE_H); this generator reads the same three constants rather than
+    keeping a third copy -- retyping the ladder is how the 1.5 mm drift started. The companion
+    gen_sands_distribution.py already reads SandsGrid; this one joined it so the Sends taps line
+    up with the Distribution knobs and the Macro editor's lanes when the three sit side by side.
+    lint_sends_band_geometry.py parses the same constants the same way and checks the SVG
+    against the header at 0 drift.
+    """
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "..", "src", "ui", "SandsGrid.hpp")
+    src = open(path, encoding="utf-8", errors="replace").read()
+    out = {}
+    for name in ("LANE_TOP", "RANGE_LANE_H", "LANE_H"):
+        m = re.search(r"static\s+constexpr\s+float\s+" + name + r"\s*=\s*([0-9.]+)f?\s*;", src)
+        if not m:
+            raise SystemExit("gen_sands_macro_send: could not read %s from SandsGrid.hpp" % name)
+        out[name] = float(m.group(1))
+    return out
 
 HP = 30
 W  = HP * 5.08          # 152.4 mm
 
 # ── grid geometry (mm) — MUST match the widget's column centres ───────────────
 LANES       = 7
-ROW_TOP     = 27.0       # centre y of lane row 0
-ROW_PITCH   = 12.6
+# ── the lane ladder: SandsGrid's, not this panel's own ───────────────────────
+# Was 27.0 / 12.6, this panel's own ladder. In a fold container the Sends band sits beside the
+# Distribution band, whose lanes are on SandsGrid's ladder (laneRowY(0)=25.5, LANE_H=13.0); side
+# by side the two drifted up to 1.5 mm, a knob row not level with its lane. Read SandsGrid so
+# there is one ladder: the band geometry header reads it via constexpr, this generator reads the
+# same numbers, and the lint checks the SVG against the header at 0 drift. Moves the STANDALONE's
+# rows (lane 0 up 1.5 mm, pitch +0.4 mm/lane) -- the standalone and the band now read one panel
+# on one ladder.
+_GRID       = _read_sands_grid()
+ROW_TOP     = _GRID["LANE_TOP"] + _GRID["RANGE_LANE_H"] + 0.5 * _GRID["LANE_H"]  # 25.5
+ROW_PITCH   = _GRID["LANE_H"]                                                     # 13.0
 SEND_X0     = 20.0       # the mix-in send columns (LEN/OFF/ROT/SPR)
 SEND_DX     = 9.0
 N_SEND      = 4

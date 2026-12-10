@@ -7,10 +7,11 @@
 //
 // WHAT IS PLACED: the 56 store-backed distribution knobs, the 56 mod jacks, the 7 lane-focus
 // dots — the standalone's three control families, through the SAME builder, at the §3-shifted
-// origin. WHAT IS NOT: the permanent curve editor. Its column (kColEditor) is always-on so the
-// band's extent still reserves its span, but nothing is placed in it — the editor carries live
-// view state the standalone rebuilds per draw, and moving that into a band is the piece most
-// likely to go wrong silently, so it ships separately (the standalone band deferred it too).
+// origin — PLUS the permanent curve editor in the always-on kColEditor column
+// (CC_PROMPT_FOLD_STEP4_DIST_EDITOR_AND_SENDS §1). The editor is constructed through the one
+// shared builder (buildWarpCurveEditor) and fed through the one shared feed
+// (feedDistributionEditor), both shared with the standalone so the band and the panel cannot show
+// different things from the same engine — the feedMacroEditor drift lesson, applied up front.
 //
 // THE ROLE is the GROUP's, and it is declared HERE, in the descriptor. Global-on-Macro and
 // per-voice-on-East is the distinction between the two groups, so the role is the identity of
@@ -25,6 +26,8 @@
 #include "SandsDistributionBandGeometry.hpp"       // sandsDist:: column table + colGroupOfAnchor
 #include "SandsDistributionExpander.hpp"           // SandsDistributionIds (captions, lane/param counts)
 #include "ui/SandsDistributionBuild.hpp"           // buildSandsDistributionControls (the shared body)
+#include "ui/WarpCurveEditorBuild.hpp"             // buildWarpCurveEditor (the ONE editor construction)
+#include "ui/SandsEditorFeed.hpp"                  // feedDistributionEditor + openSandsDistKindMenu
 #include "dsp/LaneMapping.hpp"                      // dotModular::SandsLaneNames::EDITOR
 
 namespace redDot {
@@ -37,9 +40,51 @@ inline constexpr const char* kDistColNames[sandsDist::kColCount] = {
     "Curve editor",      // kColEditor — always on, reserves its span
 };
 
-// The Distribution panel's table. constexpr so a panel is data, not a type. place() is the
-// shared builder instantiated on the fold host widget + the container module (which carries the
-// role flag the builder reads); feed/draw are null — the editor and band art are deferred (§4).
+// The Distribution band's place: the shared control grid PLUS the permanent curve editor. The
+// standalone builds its editor in its OWN ctor (not inside buildSandsDistributionControls), so the
+// band cannot take it from that builder without the standalone getting a second editor. So the
+// band's place is this thin wrapper — the controls, then the ONE-construction editor
+// (buildWarpCurveEditor) at the always-on editor column, wired to the SHARED feed and kind menu
+// (CC_PROMPT_FOLD_STEP4_DIST_EDITOR_AND_SENDS §1). The editor's x arrives through the site, like
+// every control, so a container lays it out at the editor column.
+template <class W>
+inline void buildSandsDistributionBand(W* w, const ControlSite& site,
+                                       std::function<bool()> macroRoleOf,
+                                       std::function<Monsoon*()> resolveMon) {
+    buildSandsDistributionControls(w, site, macroRoleOf, resolveMon);
+
+    Px edPx;
+    if (site.locateEditor && site.locateEditor(sandsDist::EDITOR_X0, 20.0f, edPx)) {
+        // A fresh editor each re-layout, so reset the host's view state or the feed's change-
+        // detector (last*) would skip the new, empty editor and it would draw nothing.
+        w->bandDistViews_ = DistEditorViews{};
+        auto* ed = redDot::buildWarpCurveEditor(
+            w, rack::math::Vec(edPx.x, edPx.y), rack::mm2px(rack::math::Vec(96.16f, 90.0f)));
+        ed->isLight    = [w]() { return w->themeLight_; };
+        ed->onKindMenu = [resolveMon, macroRoleOf, w]() {
+            redDot::openSandsDistKindMenu(resolveMon, macroRoleOf, w->editorLane_,
+                                          std::function<void()>());   // per-frame feed catches it
+        };
+        w->attachDistEditor(ed, macroRoleOf);
+    }
+}
+
+// The band's per-frame feed (FoldBandDescriptor::feed): push the focused lane's distribution into
+// the curve editor through the SHARED feed, so the band shows exactly what the standalone does.
+// role travels on the host (distRoleOf_, captured at place time by attachDistEditor).
+inline void feedSandsDistributionBand(SandsBandHostWidget* host, fold::ContainerModule* mod) {
+    (void)mod;
+    if (!host || !host->bandDistEditor_) return;
+    redDot::feedDistributionEditor(
+        host->bandDistEditor_, host->bandDistViews_,
+        [host]() -> Monsoon* { return redDot::lookupMonsoon(host->module); },
+        host->distRoleOf_,
+        host->editorLane_);
+}
+
+// The Distribution panel's table. constexpr so a panel is data, not a type. place() is the band
+// wrapper above (shared controls + the curve editor); feed is the band's per-frame editor push
+// (the curve editor now ships — CC_PROMPT_FOLD_STEP4 §1; the band art is still deferred).
 inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
     /*title*/        "DISTRIBUTION",
     /*isJackPanel*/  false,   // a 48.75 HP knob band with a jack column inside, not an edge strip
@@ -72,8 +117,8 @@ inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
     // omitting it is a compile error rather than a silent global write.
     /*macroRole*/    true,
 
-    /*place*/        &buildSandsDistributionControls<SandsBandHostWidget>,
-    /*feed*/         nullptr,
+    /*place*/        &buildSandsDistributionBand<SandsBandHostWidget>,
+    /*feed*/         &feedSandsDistributionBand,
     /*draw*/         nullptr,
 
     // Part Two's extra fields. Distribution keeps the defaults: its 56 mod inputs ARE the
