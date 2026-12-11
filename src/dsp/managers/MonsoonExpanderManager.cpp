@@ -1016,6 +1016,11 @@ void MonsoonExpanderManager::macroPopulationProduce_(SequencerEngine& engine) {
         // cannot change within one tick (Rack rewrites expander pointers
         // between process() calls, never during one). LOOKUP AUTHORITY: the
         // memoized lookupMonsoon — one walk per generation, not per tick.
+        // LINT-OK(macro-surface): macroVis cannot be null here. This sits inside the
+        // `topo.config == SandsTopology::Config::MACRO_SOLE` branch, and MACRO_SOLE means the
+        // Macro visual IS the sole tier surface. The unconditional macroBase reads at the top
+        // of that branch would fault first if it ever were. Stated rather than left implicit
+        // because asModule() is pure virtual and a null call is an immediate segfault.
         auto* mmV = redDot::lookupMonsoon(macroVis->asModule());
         for (int v = 1; v <= effPolyVoices; ++v) {
             // Global LOR per lane (Macro owns → no per-voice/ownership branch).
