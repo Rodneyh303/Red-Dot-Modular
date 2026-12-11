@@ -555,6 +555,37 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
           smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
         else
           printf "  \033[32m✓\033[0m  link-shape sweep: every symbol our %d TUs need is defined by one of them\n" "$obj_i"
+
+          # ---- variant-equality export gate (2026-12-11) ----------------------------
+          # The two gates above cannot see this fault. The syntax smoke never links. The
+          # link-shape sweep reads UNDEFINED symbols -- things we need and nobody defines.
+          # This one is the opposite shape: a symbol that IS defined and that MinGW's ld
+          # then REFUSES TO EXPORT from plugin.dll.
+          #
+          # What happened: a `WarpF == WarpF` in the fold distribution lock instantiated
+          # std::__detail::__variant::__compare / __do_visit over the warp alternatives.
+          # GCC emits those as comdat definitions, so Linux and macOS linked clean and both
+          # CI jobs went green. MinGW's ld rejected three of them --
+          #   "cannot export _ZSt10__do_visit...__compare...: symbol wrong type (4 vs 3)"
+          # -- and the Windows build died at the link step, after every test had passed.
+          #
+          # Nothing in this plugin needs to compare two WarpF values. The editor feed's
+          # change-detector uses memcmp; the distribution lock reads each member back
+          # through warpParamValue. So the honest rule is a flat zero.
+          #
+          # Anchored on "std::operator==<dotModular::" and not on "operator==<dotModular::":
+          # the latter also matches __gnu_cxx::operator== on vector<MonotoneCurve::Point>
+          # iterators, which is ordinary container code and must not fail the gate.
+          variant_eq="$(grep -c "std::operator==<dotModular::" "$objdir/defined.txt" 2>/dev/null || true)"
+          if [ "${variant_eq:-0}" -ne 0 ]; then
+            printf "  \033[31m✗\033[0m  variant equality over our own types: %s instantiations (MinGW ld CANNOT export these)\n" "$variant_eq"
+            grep -o "std::operator==<dotModular::[A-Za-z_]*" "$objdir/defined.txt" 2>/dev/null \
+              | sort -u | head -4 | sed 's/^/       /'
+            printf "       Compare the VALUES, not the variants. Do not add operator== on a WarpF.\n"
+            smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
+          else
+            printf "  \033[32m✓\033[0m  no std::variant equality over our types (the MinGW export failure of 2026-12-11)\n"
+          fi
         fi
       fi
     fi
