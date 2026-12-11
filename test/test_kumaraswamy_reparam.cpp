@@ -186,24 +186,32 @@ static void testEdge() {
 // param (ui/SandsDistributionBuild.hpp), and the lock's premise is exactly what this pins: at
 // conc == 1 the mode cannot move the member, and one notch above it can. If this test ever
 // fails, that lock is either locking a live knob or freeing a dead one.
-static void testInertCorner() {
-    double aLo, bLo, aHi, bHi;
-    KumaraswamyDistribution::abFromModeConc(KumaraswamyDistribution::MODE_EPS, 1.0, aLo, bLo);
-    KumaraswamyDistribution::abFromModeConc(1.0 - KumaraswamyDistribution::MODE_EPS, 1.0, aHi, bHi);
-    check(aLo == aHi && bLo == bHi,
-          "conc == 1: both ends of the mode window mint the SAME (a,b) -- the knob is inert");
-    check(aLo == 1.0 && bLo == 1.0, "conc == 1: that member is the uniform (1,1)");
+// conc == 1 is the uniform, which has no mode: every mode minted the same (1,1), so P1 jumped
+// to the 0.5 sentinel and froze until P2 came off its floor. That was Rodney's lock-up.
+//
+// CONC_MIN > 1 removes the corner instead of special-casing it. These checks pin that: at the
+// LOWEST REACHABLE conc the mode must still be live. Drop CONC_MIN back to 1.0 and the first
+// two fire.
+static void testConcFloorKeepsModeLive() {
+    check(KumaraswamyDistribution::CONC_MIN > 1.0,
+          "CONC_MIN is strictly above 1 -- the uniform is not reachable through (mode, conc)");
 
+    // ask for conc below the floor; the clamp lifts it, so the mode window must stay live
+    for (double asked : {0.0, 0.5, 1.0, KumaraswamyDistribution::CONC_MIN}) {
+        double aLo, bLo, aHi, bHi;
+        KumaraswamyDistribution::abFromModeConc(KumaraswamyDistribution::MODE_EPS, asked, aLo, bLo);
+        KumaraswamyDistribution::abFromModeConc(
+            1.0 - KumaraswamyDistribution::MODE_EPS, asked, aHi, bHi);
+        check(!(aLo == aHi && bLo == bHi),
+              "conc asked below/at the floor: the mode window ends mint DIFFERENT members");
+        check(!(aLo == 1.0 && bLo == 1.0),
+              "conc asked below/at the floor: the member is never the uniform (1,1)");
+    }
+
+    // (1,1) can still arrive from a stored a/b pair, and reads back as the 0.5 sentinel
     double mode = -1, conc = -1;
     KumaraswamyDistribution::modeConcFromAb(1.0, 1.0, mode, conc);
-    check(mode == 0.5 && conc == 1.0,
-          "conc == 1: the mode reads back as the 0.5 sentinel -- the jump Rodney saw");
-
-    // one notch above the floor the mode is live again, so the lock must RELEASE there
-    KumaraswamyDistribution::abFromModeConc(KumaraswamyDistribution::MODE_EPS, 1.01, aLo, bLo);
-    KumaraswamyDistribution::abFromModeConc(1.0 - KumaraswamyDistribution::MODE_EPS, 1.01, aHi, bHi);
-    check(!(aLo == aHi && bLo == bHi),
-          "conc just above 1: the mode window ends mint DIFFERENT members -- the knob is live");
+    check(mode == 0.5 && conc == 1.0, "a == b == 1 reads back as the 0.5 mode sentinel");
 }
 
 int main() {
@@ -212,7 +220,7 @@ int main() {
     testModeCorrect();
     testFiniteValid();
     testEdge();
-    testInertCorner();
+    testConcFloorKeepsModeLive();
     std::printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
