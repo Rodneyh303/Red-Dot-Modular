@@ -837,6 +837,26 @@ if [ -z "$filter" ] || [[ "modarcpairing" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# ── macro-surface null guard ───────────────────────────
+# MacroTierSurface::asModule() is PURE VIRTUAL, so calling it on a null surface loads a
+# vtable pointer from address 0 and segfaults. A null surface is the NORMAL case
+# (CLAUDE.md): a fold can host the Macro tier with no standalone Macro visual in the
+# chain. On 2026-12-11 that killed Rack on the first draw frame after a Straits East
+# Sands Visual was added beside a fold -- the East spread arc's isActive lambda
+# null-tested macroVis for one expression and dereferenced it in the next.
+# Guard detection is brace-aware, not line-distance; see the lint's header.
+# Skipped by the name filter unless it matches "macrosurface".
+if [ -z "$filter" ] || [[ "macrosurface" == *"$filter"* ]]; then
+  echo "macro-surface null guard:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  macro-surface null guard SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_macro_surface_null_guard.py"; then
+    note_fail "macro-surface null guard"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "globallorwriter" == *"$filter"* ]]; then
   echo "globalLor single writer:"
   if [ -z "$PYBIN" ]; then

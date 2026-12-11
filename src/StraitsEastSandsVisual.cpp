@@ -176,8 +176,27 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                     // MVC step 1d: delegated ⟺ !eastOwnsLane (store-backed). Helper covers
                     // delegated (CV live) + owned (mono-slot send + CV live). sendSlot = kMonoSlot.
                     bool delegated = macroVis && !eastOwnsLane(lane);
+                    // macroVis IS null whenever no standalone Macro visual sits in the chain --
+                    // a fold hosting the Macro tier makes that ordinary, not an error (CLAUDE.md:
+                    // "a null surface is the normal case"). asModule() is PURE VIRTUAL, so
+                    // calling it on null loads a vtable pointer from address 0 and segfaults
+                    // before the callee is even entered. That killed Rack on 2026-12-11 the
+                    // moment a Straits East Sands Visual was added beside a fold, inside
+                    // ModArcOverlay::draw on the first frame.
+                    //
+                    // The null test one line above is why this read as safe: the guard is there,
+                    // it just guards `delegated` and not the dereference.
+                    //
+                    // macroSpreadModulatesLane already documents "macro may be null -> false",
+                    // and false is the right answer: no Macro visual, no Macro modulation, arc
+                    // inactive. So hand it the null rather than dereferencing to produce it.
+                    //
+                    // Why no cable was needed to reproduce: the East-own-CV test above returns
+                    // early when this lane's spread CV is patched, so only an UNPATCHED lane
+                    // reaches here -- which is every lane of a freshly added module.
                     return StraitsMacroVisualIds::macroSpreadModulatesLane(
-                        macroVis->asModule(), lane, delegated, dotModular::VoiceResolver::kMonoSlot);
+                        macroVis ? macroVis->asModule() : nullptr,
+                        lane, delegated, dotModular::VoiceResolver::kMonoSlot);
                 }
                 if (v >= 16) return false;   // Phase A: 16 voices (was 15)
                 // Gate on a REAL modulation source (not a transient set-vs-effective
