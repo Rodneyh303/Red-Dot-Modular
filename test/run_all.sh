@@ -856,6 +856,25 @@ if [ -z "$filter" ] || [[ "modarcpairing" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# ── macro host needs the tier surface ──────────────────
+# A container hosting the Macro host band must implement redDot::MacroTierSurface, because
+# that base is the ONLY route the engine has to the Macro tier. Without it the manager's
+# dynamic_cast finds nothing, cachedMacroSandsVisual stays null and publishGlobalProduce_
+# returns on its first line -- the global LOR and spread controls write the store and
+# nothing reads them. Nothing crashes, so only a Rack session catches it, and one did
+# (Rodney, 2026-12-11: "spread knob has no effect on folds macro").
+# Skipped by the name filter unless it matches "macrohost".
+if [ -z "$filter" ] || [[ "macrohost" == *"$filter"* ]]; then
+  echo "macro host needs tier surface:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  macro host needs tier surface SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_macro_host_needs_surface.py"; then
+    note_fail "macro host needs tier surface"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "globallorwriter" == *"$filter"* ]]; then
   echo "globalLor single writer:"
   if [ -z "$PYBIN" ]; then

@@ -30,7 +30,19 @@
 // THE NAME — ONE constant (Singapore-geography naming is brand identity; the slug lives here).
 constexpr const char* kSandsFoldSlug = "SandsFold";
 
-struct SandsFold : redDot::fold::ContainerModule {
+// MacroTierSurface is a SECOND base, exactly as on StraitsSandsMacroVisual. The engine reaches
+// the Macro tier only through it: MonsoonExpanderManager's hop-through arm claims
+// cachedMacroSandsVisual with a dynamic_cast to this type, and without that claim
+// MonsoonSandsManager::publishGlobalProduce_ returns on its first line (`if (!macroVis) return;`),
+// so every global LOR and spread consumer reads through a null and nothing is published.
+//
+// That is not hypothetical. The manager's own comment on the claim predicted it -- "the 'lane
+// lengths stuck at 16, spread does nothing' report" -- and Rodney hit precisely that on
+// 2026-12-11: the fold's Macro spread knob moved, wrote editor.globalSpread through the shared
+// builder's bindStoreKnob, and nothing ever read it, because the fold declared a band with
+// macroRole true while answering no surface. The claim arm was already correct; the cast had
+// nothing to land on.
+struct SandsFold : redDot::fold::ContainerModule, redDot::MacroTierSurface {
     // The group's bands, held by value and exposed as a pointer list so their lifetime is the
     // module's. Order and bases are the frozen union's (SandsMacroIds), NOT literals: the Macro
     // host is FIRST (inBase 0 / outBase 0), Sends is next but takes NO id (0 jacks, so its base ==
@@ -74,6 +86,32 @@ struct SandsFold : redDot::fold::ContainerModule {
 
     json_t* dataToJson() override { return foldStateToJson(); }
     void dataFromJson(json_t* rootJ) override { foldStateFromJson(rootJ); }
+
+    // ── MacroTierSurface ──────────────────────────────────────────────────────────────────
+    // Three virtuals, each the standalone's own accessor shifted onto the frozen union. The
+    // surface's DATA (macroBase, spreadEffective, the pre/post deltas, the LOR gesture pair)
+    // lives on the base, so the container simply owns its own copy -- nothing to forward.
+    rack::engine::Module* asModule() override { return this; }
+
+    // The band's LOCAL input ids ARE the standalone's ids: configSandsMacroPorts names every
+    // jack at `inBase + cvId(lane, c)` / `inBase + vlCvId(item)`, which is what makes a tooltip
+    // read the same folded or not. So the mapping is the local id through the union mapper, and
+    // NOT hand arithmetic -- sandsMacro::globalInput already range-checks the local id against
+    // that band's run and answers -1 outside it, which is the off-by-one this file most needs
+    // not to reinvent.
+    rack::engine::Input* hostInput(int localId) {
+        const int id = redDot::sandsMacro::globalInput(redDot::sandsMacro::kMacroHost, localId);
+        if (id < 0 || id >= (int) inputs.size()) return nullptr;
+        return &inputs[id];
+    }
+
+    rack::engine::Input* macroCvPort(int lane, int param) override {
+        return hostInput(StraitsMacroVisualIds::macroCvId(lane, param));
+    }
+
+    rack::engine::Input* macroVoiceLorCvPort(int item) override {
+        return hostInput(StraitsMacroVisualIds::vlCvId(item));
+    }
 
     SandsFold() {
         // The Macro group's global warp/direction rows are declared by each descriptor's
