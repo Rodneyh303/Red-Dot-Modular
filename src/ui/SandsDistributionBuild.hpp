@@ -38,6 +38,7 @@
 #include "StoreBound.hpp"            // bindStoreKnob (the de-param law)
 #include "Controls.hpp"             // Tag_Grey_Trim_Bar (the popup's knob face)
 #include "DexpFocusButton.hpp"       // the lane-focus dot
+#include "FlatPort.hpp"            // FlatPJ301MPort (framebuffer-free jack)
 #include "WarpCurvePopup.hpp"        // paramValue/withParam/warpParamSpec
 #include "SandsEditorFeed.hpp"       // distCurF — the kind read must match what the editor draws
 #include "../SandsDistributionExpander.hpp"  // SandsDistributionIds + Monsoon accessors
@@ -204,7 +205,10 @@ void buildSandsDistributionControls(W* w, const ControlSite& site,
     // APPENDED at input ids 42..55, the pre-gap 42 keep their ids) ──────────
     for (int l = 0; l < LANES; ++l)
         for (int p = 0; p < NPAR; ++p)
-            w->template bindInput<PJ301MPort>(
+            // FlatPJ301MPort, not PJ301MPort: 56 stock jacks means 56 GL framebuffers to
+            // allocate and first-paint, which is what made them fill in row by row while
+            // the framebuffer-free StoreKnobs beside them appeared at once. See FlatPort.hpp.
+            w->template bindInput<FlatPJ301MPort>(
                 "input_dexpmod_" + std::to_string(l) + "_" + std::to_string(p),
                 SandsDistributionIds::modInputId(l, p));
 

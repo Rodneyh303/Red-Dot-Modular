@@ -390,40 +390,28 @@ void MonsoonExpanderManager::sync(SequencerEngine& engine, bool caQueueFires) {
             // independent of spread; spread (WITH Macro blend via combineSpread) is applied in the
             // per-voice block alongside REST/MEL/…/QMIX.
             if (eastLOR) {
-                using SE = SequencerEngine;
-                // VAR/LEG LOR now uses the UNIFIED eastLorVal path (identical to REST/MEL/OCT/ACC/
-                // QMIX): cvId(engLane,c) CV jack + getMacroAtten(slot, engLane*4+c) depth +
-                // getLorBase(slot, engLane, item). The separate varlegCvId/varlegAtten path is
-                // RETIRED (sands consolidation: VAR/LEG are full poly lanes, one CV/atten store).
-                // No Macro blend: VAR/LEG stay East-owned (an owned lane would annihilate the
-                // per-voice divergence that IS the feature), so we call eastLorVal (East-only)
-                // NOT combineLOR (which adds Macro ownership/blend). The LOR bank for VAR/LEG ==
-                // the engine lane (5/6) — same identity the old varlegStoreBank(vl) returned.
-                // mmOwn (hoisted before the loop) is the Monsoon for eastLOR — reuse it
-                // instead of re-walking the chain per voice.
-                // F+G: the named bounds; each lane's LEN lands first (hoisted) so its
-                // ROT hi is that lane's length − 1 (the lanes' rule; eastLorVal returns
-                // the base UNCLAMPED when the CV jack is unpatched, hence max(0,·)).
-                // (C1b Stage B) the VAR/LEG split (the splitWriteLane law, eastLorVal
-                // form — no Macro blend on these lanes): the store gets the base-only
-                // row, the delta pushes to the pending, the base write is gated.
-                auto splitWriteVarleg = [&](int editorLane, int bank) {
-                    const int lenC = (int)std::lround(eastLorVal(bank, 0, bank, 0, 1.f, (float)dotModular::kLaneLengthMax));
-                    const int offC = (int)std::lround(eastLorVal(bank, 1, bank, 1, 0.f, (float)dotModular::kLaneOffsetMax));
-                    const int rotC = (int)std::lround(eastLorVal(bank, 2, bank, 2, 0.f, std::max(0.f, (float)lenC - 1.f)));
-                    const int lenB = (int)std::lround(eastLorVal(bank, 0, bank, 0, 1.f, (float)dotModular::kLaneLengthMax, false));
-                    const int offB = (int)std::lround(eastLorVal(bank, 1, bank, 1, 0.f, (float)dotModular::kLaneOffsetMax, false));
-                    const int rotB = (int)std::lround(eastLorVal(bank, 2, bank, 2, 0.f, std::max(0.f, (float)lenC - 1.f), false));
-                    const std::array<int, 3> d3 = { lenC - lenB, offC - offB, rotC - rotB };
-                    engine.pushLaneLorCvPoly(dotModular::VoiceResolver::slot(v + 1), editorLane, d3.data());
-                    if (lorLaneLiveC1b(editorLane)) {
-                        engine.polyLORRef(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{editorLane}, SE::LOR_LEN)  = lenB;
-                        engine.polyLORRef(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{editorLane}, SE::LOR_OFF)  = offB;
-                        engine.polyLORRef(dotModular::VoiceResolver::slot(v + 1), dotModular::LaneId{editorLane}, SE::LOR_ROT)  = rotB;
-                    }
-                };
-                splitWriteVarleg(PL::PL_VARIATION, PL::PL_VARIATION);
-                splitWriteVarleg(PL::PL_LEGATO,    PL::PL_LEGATO);
+                // The East-ONLY VAR/LEG LOR write (splitWriteVarleg, eastLorVal, no Macro
+                // blend) was DELETED 2026-12-10. It was dead and its comment was worse than
+                // dead -- it said "VAR/LEG stay East-owned ... so we call eastLorVal (East-only)
+                // NOT combineLOR", which stopped being true on 2026-12-08 when the VAR/LEG block
+                // further down this function started writing the same lorStore_ cells through
+                // combineLOR, with full ownership resolution (Rodney: "all the places where
+                // variation and legato are still an exception should not be exceptions ...
+                // INCLUDING delegation").
+                //
+                // Both wrote the same destination -- polyLORRef and polyLenERef are both
+                // lorStore_[v][lane][item] -- and the ownership-resolved block runs AFTER this
+                // one in the same per-voice loop, so every value written here was overwritten
+                // before anything read it. pushLaneLorCvPoly ASSIGNS rather than accumulates, so
+                // the duplicate push was not a doubling bug either; just six redundant
+                // eastLorVal evaluations per lane per voice per frame.
+                //
+                // The stale comment is the reason this is worth a commit rather than a quiet
+                // tidy: read on its own it states the OPPOSITE of the live rule, and it is sitting
+                // in the file anyone reads to learn how delegation works. The direction loop in
+                // this same block already had this cleanup ("the old `l < POLY_LANES` else-arm
+                // ... was DEAD CODE ... deleted together with its stale comment"); this is the
+                // last instance of the same pattern.
 
                 // Delegation toggles (§4d): 0 = follow mono (default, silent), 1 = Local East.
                 // When Local East, the LOR pushed above is read; when delegating, the engine
@@ -1026,6 +1014,11 @@ void MonsoonExpanderManager::macroPopulationProduce_(SequencerEngine& engine) {
         // cannot change within one tick (Rack rewrites expander pointers
         // between process() calls, never during one). LOOKUP AUTHORITY: the
         // memoized lookupMonsoon — one walk per generation, not per tick.
+        // LINT-OK(macro-surface): macroVis cannot be null here. This sits inside the
+        // `topo.config == SandsTopology::Config::MACRO_SOLE` branch, and MACRO_SOLE means the
+        // Macro visual IS the sole tier surface. The unconditional macroBase reads at the top
+        // of that branch would fault first if it ever were. Stated rather than left implicit
+        // because asModule() is pure virtual and a null call is an immediate segfault.
         auto* mmV = redDot::lookupMonsoon(macroVis->asModule());
         for (int v = 1; v <= effPolyVoices; ++v) {
             // Global LOR per lane (Macro owns → no per-voice/ownership branch).

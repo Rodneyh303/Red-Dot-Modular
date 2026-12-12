@@ -285,7 +285,7 @@ struct StraitsEastSandsVisual : Module {
 
         // Spread base (4): STORE-BACKED (MVC step 1d). SPREAD_R/M/O/A ids KEPT (name panel slots)
         // but reserve NO param slots — StoreKnob reads/writes editor.spread[currentSlot(), lane]
-        // (V1 → slot 0; poly → polySlot). The widget syncs editor.spread → SpreadManager per frame.
+        // (V1 → slot 0; poly → polySlot).
 
         // Display proxies for the selected-voice owner/send controls (copied
         // to/from the per-voice MACRO_OWN/SEND params on voice switch). Owner is

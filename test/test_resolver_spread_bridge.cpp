@@ -220,9 +220,12 @@ static constexpr long    kCases  = 120000;   // ≥100k per the gate spec
 
 int main() {
     SUITE("Shell surface (names + constants keep resolving)");
-    TEST("kSpreadLanes==4; kBipolarSpan is SpreadPolicy's 2.f, same bits", {
-        if (SpreadResolver::kSpreadLanes != 4)
-            throw std::runtime_error("kSpreadLanes drifted");
+    // kSpreadLanes==4 DROPPED 2026-12-09 with the constant. It claimed four spread lanes
+    // for seven, alongside a comment saying VAR/LEG "have no spread and are never resolved
+    // here" -- false since the 2026-12-01 equal-footing fix (test_varleg_spread_equal_
+    // footing pins it). It was never a loop bound in src/; this assertion was its only
+    // reader, so it pinned a wrong number in place rather than catching anything.
+    TEST("kBipolarSpan is SpreadPolicy's 2.f, same bits; clampSpread delegates", {
         if (!sameBits(SpreadResolver::kBipolarSpan, SpreadPolicy::kBipolarSpan)
             || !sameBits(SpreadResolver::kBipolarSpan, 2.f))
             throw std::runtime_error("kBipolarSpan is not the policy's single 2.f definition");

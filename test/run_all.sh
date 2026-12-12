@@ -555,6 +555,37 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
           smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
         else
           printf "  \033[32m✓\033[0m  link-shape sweep: every symbol our %d TUs need is defined by one of them\n" "$obj_i"
+
+          # ---- variant-equality export gate (2026-12-11) ----------------------------
+          # The two gates above cannot see this fault. The syntax smoke never links. The
+          # link-shape sweep reads UNDEFINED symbols -- things we need and nobody defines.
+          # This one is the opposite shape: a symbol that IS defined and that MinGW's ld
+          # then REFUSES TO EXPORT from plugin.dll.
+          #
+          # What happened: a `WarpF == WarpF` in the fold distribution lock instantiated
+          # std::__detail::__variant::__compare / __do_visit over the warp alternatives.
+          # GCC emits those as comdat definitions, so Linux and macOS linked clean and both
+          # CI jobs went green. MinGW's ld rejected three of them --
+          #   "cannot export _ZSt10__do_visit...__compare...: symbol wrong type (4 vs 3)"
+          # -- and the Windows build died at the link step, after every test had passed.
+          #
+          # Nothing in this plugin needs to compare two WarpF values. The editor feed's
+          # change-detector uses memcmp; the distribution lock reads each member back
+          # through warpParamValue. So the honest rule is a flat zero.
+          #
+          # Anchored on "std::operator==<dotModular::" and not on "operator==<dotModular::":
+          # the latter also matches __gnu_cxx::operator== on vector<MonotoneCurve::Point>
+          # iterators, which is ordinary container code and must not fail the gate.
+          variant_eq="$(grep -c "std::operator==<dotModular::" "$objdir/defined.txt" 2>/dev/null || true)"
+          if [ "${variant_eq:-0}" -ne 0 ]; then
+            printf "  \033[31m✗\033[0m  variant equality over our own types: %s instantiations (MinGW ld CANNOT export these)\n" "$variant_eq"
+            grep -o "std::operator==<dotModular::[A-Za-z_]*" "$objdir/defined.txt" 2>/dev/null \
+              | sort -u | head -4 | sed 's/^/       /'
+            printf "       Compare the VALUES, not the variants. Do not add operator== on a WarpF.\n"
+            smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
+          else
+            printf "  \033[32m✓\033[0m  no std::variant equality over our types (the MinGW export failure of 2026-12-11)\n"
+          fi
         fi
       fi
     fi
@@ -871,6 +902,45 @@ if [ -z "$filter" ] || [[ "macrohost" == *"$filter"* ]]; then
 "
   elif ! "$PYBIN" "$here/lint_macro_host_needs_surface.py"; then
     note_fail "macro host needs tier surface"
+  fi
+  echo "-----"
+fi
+
+# ── macro-surface null guard ───────────────────────────
+# MacroTierSurface::asModule() is PURE VIRTUAL, so calling it on a null surface loads a
+# vtable pointer from address 0 and segfaults. A null surface is the NORMAL case
+# (CLAUDE.md): a fold can host the Macro tier with no standalone Macro visual in the
+# chain. On 2026-12-11 that killed Rack on the first draw frame after a Straits East
+# Sands Visual was added beside a fold -- the East spread arc's isActive lambda
+# null-tested macroVis for one expression and dereferenced it in the next.
+# Guard detection is brace-aware, not line-distance; see the lint's header.
+# Skipped by the name filter unless it matches "macrosurface".
+if [ -z "$filter" ] || [[ "macrosurface" == *"$filter"* ]]; then
+  echo "macro-surface null guard:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  macro-surface null guard SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_macro_surface_null_guard.py"; then
+    note_fail "macro-surface null guard"
+  fi
+  echo "-----"
+fi
+
+# ── dist mod publish cadence ──────────────────────
+# Rack calls process() PER SAMPLE. The distribution mod publish rebuilds the warp mirror
+# (16 voices x 32 steps per dirty lane), so undivided it costs thousands of warp-cell
+# evaluations per sample on the audio thread and the transport slows with it -- an external
+# clock included, because the engine falls behind real time. Its consumers run at STEP rate
+# (engine) and FRAME rate (display). CC_PROMPT_EAST_DIST_PER_VOICE_MOD.md found this and left
+# the divider as an open question long enough for it to be hit in Rack; hence a gate.
+# Skipped by the name filter unless it matches "distcadence".
+if [ -z "$filter" ] || [[ "distcadence" == *"$filter"* ]]; then
+  echo "dist mod publish cadence:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  dist mod publish cadence SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_dist_publish_control_rate.py"; then
+    note_fail "dist mod publish cadence"
   fi
   echo "-----"
 fi

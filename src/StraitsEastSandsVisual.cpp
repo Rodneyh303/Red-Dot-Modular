@@ -23,7 +23,6 @@
 #include "ui/ConnectMark.hpp"
 #include "ui/GoldPolyPort.hpp"
 #include "dsp/managers/SandsParameterManager.hpp"
-#include "dsp/managers/SpreadManager.hpp"
 #include "dsp/SandsProbView.hpp"   // the ONE view of the GENERATED probability — bars and prob-OUT read the same number through it (CA6 and the ch1+ mirror gap)
 #include "dsp/VoiceResolver.hpp"   //  activeVoiceCount + voice identity, single source of truth for the tab→voice mapping and uniform 16-voice addressing for prob-out
 #include "dsp/LaneMapping.hpp"        // lane constants + strong types (identity — tables deleted Phase 3b)
@@ -177,8 +176,27 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                     // MVC step 1d: delegated ⟺ !eastOwnsLane (store-backed). Helper covers
                     // delegated (CV live) + owned (mono-slot send + CV live). sendSlot = kMonoSlot.
                     bool delegated = macroVis && !eastOwnsLane(lane);
+                    // macroVis IS null whenever no standalone Macro visual sits in the chain --
+                    // a fold hosting the Macro tier makes that ordinary, not an error (CLAUDE.md:
+                    // "a null surface is the normal case"). asModule() is PURE VIRTUAL, so
+                    // calling it on null loads a vtable pointer from address 0 and segfaults
+                    // before the callee is even entered. That killed Rack on 2026-12-11 the
+                    // moment a Straits East Sands Visual was added beside a fold, inside
+                    // ModArcOverlay::draw on the first frame.
+                    //
+                    // The null test one line above is why this read as safe: the guard is there,
+                    // it just guards `delegated` and not the dereference.
+                    //
+                    // macroSpreadModulatesLane already documents "macro may be null -> false",
+                    // and false is the right answer: no Macro visual, no Macro modulation, arc
+                    // inactive. So hand it the null rather than dereferencing to produce it.
+                    //
+                    // Why no cable was needed to reproduce: the East-own-CV test above returns
+                    // early when this lane's spread CV is patched, so only an UNPATCHED lane
+                    // reaches here -- which is every lane of a freshly added module.
                     return StraitsMacroVisualIds::macroSpreadModulatesLane(
-                        macroVis->asModule(), lane, delegated, dotModular::VoiceResolver::kMonoSlot);
+                        macroVis ? macroVis->asModule() : nullptr,
+                        lane, delegated, dotModular::VoiceResolver::kMonoSlot);
                 }
                 if (v >= 16) return false;   // Phase A: 16 voices (was 15)
                 // Gate on a REAL modulation source (not a transient set-vs-effective
@@ -553,7 +571,8 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         // CV/atten/spread system, one store (macroAtten), no dead second store.
         // Spread base: STORE-BACKED (MVC step 1d). editor.spread[currentSlot(), lane] (V1 → slot 0
         // = Mono's spread, locked; poly → polySlot). The per-frame push syncs editor.spread →
-        // SpreadManager (the engine's poly spread source). lockWhen/displayValueFn carry over.
+        // the store (Monsoon::getSpread -- the engine's poly spread source).
+        // lockWhen/displayValueFn carry over.
         // (sprPid removed: the spread base now binds by the DESCRIPTIVE anchor
         //  param_spr_<editorLane>, not the numeric SpreadParamId — the numeric name
         //  collided with the atten family. The param id is still SPREAD_R+lane implicitly
@@ -670,7 +689,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             );
         }
 
-        paramMgr = new SandsParameterManager(nullptr, nullptr, 15, 0);
+        paramMgr = new SandsParameterManager(nullptr, nullptr, 15);
 
         // SANDS CONSOLIDATION: the separate VAR/LEG delegation OwnerCells (param_owner_7/8)
         // are RETIRED. VAR/LEG are full poly lanes now — their ownership is handled by the
@@ -1562,8 +1581,6 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         if (paramMgr->patternEngine != pe) {
             paramMgr->patternEngine             = pe;
             paramMgr->sequencerEngine           = se;
-            paramMgr->spreadMgr.patternEngine   = pe;
-            paramMgr->spreadMgr.sequencerEngine = se;
         }
 
         // Grey out voice tabs beyond the active poly count (numPolyVoices).
@@ -1585,27 +1602,16 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         // MINTED VoiceSlot (slot(V) takes the voice number = slot + 1), never a raw int.
         monsoon->engine.pe.setDisplayedVoice(dotModular::VoiceResolver::slot(selectedVoice + 1));
 
-        // Per-frame write-back of display proxies → the selected voice's params, so edits
-        // take effect immediately. Poly tabs only — the mono tab (index 0) is display-only
-        // (its base lives on Sands Mono); writing it back would corrupt poly slot 0.
-        if (selectedVoice >= 1) {
-            // (per-frame saveVoiceMacro DELETED — MVC step 1d: store-backed knobs/cells write directly.)
-
-            // DISPLAY/STORE/ENGINE separation (see DISPLAY_STORE_ENGINE_SEPARATION.md):
-            //  - STORE:   SPREAD_* param → *InterpId + smgr. Always East's real value now —
-            //             the knob no longer force-overwrites the param (a ceded lane's knob
-            //             DISPLAYS Macro's base via DimmableTrimpot.displayValueFn instead).
-            //  - ENGINE:  combineSpread arbitrates at playback (ceded → Macro base+CV, owned →
-            //             East store), independent of this store. So writing East's value here
-            //             for a ceded lane is harmless — the engine plays Macro regardless.
-            //  - Result: cede shows/plays Macro, store keeps East → reclaim reverts. No guards.
-            // MVC step 1d: sync editor.spread[polySlot] → SpreadManager (the engine's poly spread
-            // source). Was params[SPREAD_*]; the store-backed knob writes editor.spread directly.
-            auto& smgr = paramMgr->spreadMgr;
-            const int ps = currentSlot();
-            for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane)
-                smgr.setSpread(polyVoice(), lane, monsoon->getSpread(ps, lane));
-        }
+        // The per-frame spread write-back DELETED 2026-12-09, with SpreadManager. It copied
+        // the store into SpreadManager's spread[16][7] every frame for the selected voice,
+        // and nothing read that array -- the note it carried said so itself: "combineSpread
+        // arbitrates at playback (ceded -> Macro base+CV, owned -> East store), INDEPENDENT
+        // OF THIS STORE". The engine reads Monsoon::getSpread; the bars read SandsProbView.
+        // (per-frame saveVoiceMacro was already gone -- MVC step 1d: store-backed knobs and
+        // cells write directly.) DISPLAY/STORE/ENGINE separation: see
+        // DISPLAY_STORE_ENGINE_SEPARATION.md -- a ceded lane's knob DISPLAYS Macro's base via
+        // DimmableTrimpot.displayValueFn while the store keeps East's value, so cede shows
+        // and plays Macro and reclaim reverts, with no guards.
         // ── Direction sync: push the DirCell display proxy values into the engine's
         //    laneDirPending_ (mono tab) or laneDirVPending_ (poly tabs). The DirCell
         //    writes the display proxy (dirDispId); the engine reads laneDirPending_ /
@@ -1636,7 +1642,7 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             // on a timer.
             // (Mono still pushes above until step 4 moves it to the Mono expander.)
         }
-        // (Spread target mode is now pulled from the engine by SpreadManager —
+        // (Spread target mode is now pulled from the engine —
         // Monsoon::process mirrors the menu setting onto engine.pe each frame. No
         // per-widget push needed.)
 
