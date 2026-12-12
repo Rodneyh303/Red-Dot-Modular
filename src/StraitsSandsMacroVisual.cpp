@@ -116,41 +116,12 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             return self->module ? redDot::lookupMonsoon(self->module) : nullptr; };
     }
  std::vector<rack::Widget*> leftAttenuverters;  // 12 CV-depth knobs; hidden on tab-1 when mono attached
+    // The arc attach is the shared builder's second pass (flushSandsMacroSpreadArcs, in
+    // ui/SandsMacroVisualBuild.hpp). It used to live here as this widget's own body, so the fold
+    // band -- which runs the same builder -- placed the trimpots and attached nothing. One body,
+    // both fronts; test/lint_single_editor_construction.py holds the name.
     void flushSpreadArcs() {
-        auto* mod = dynamic_cast<StraitsSandsMacroVisual*>(module);
-        for (auto& pr : pendingSpreadArcs) {
-            auto* knob = pr.first; int lane = pr.second;
-            if (!knob) continue;
-            auto* arc = new redDot::ModArcOverlay();
-            arc->radius   = std::min(knob->box.size.x, knob->box.size.y) * 0.5f + mm2px(0.6f);
-            arc->attachOverKnob(knob, mm2px(2.5f));
-            StraitsSandsMacroVisual* mm = mod;
-            // Read the SET value from the STORE via lane, not from a param by id. Correct
-            // both before step 1d (Macro's step() mirrors param -> store, so this is the
-            // same number) and after it (the store becomes authoritative). This removes the
-            // arcs' dependence on paramId -- what made them a step-1d blocker.
-            arc->getSetNorm = [mm, lane]() -> float {
-                Monsoon* mon = mm ? redDot::lookupMonsoon(mm) : nullptr;
-                if (!mon) return 0.5f;
-                return rack::math::clamp((mon->getGlobalSpread(lane) + 1.f) * 0.5f, 0.f, 1.f);
-            };
-            arc->getModNorm = [mm, lane]() -> float {
-                if (!mm || lane < 0 || lane >= dotModular::SandsGrid::POLY_LANES) return 0.5f;
-                return rack::math::clamp((mm->spreadEffective[lane] + 1.f) * 0.5f, 0.f, 1.f);
-            };
-            arc->isActive = [mm, lane]() -> bool {
-                if (!mm || lane < 0 || lane >= dotModular::SandsGrid::POLY_LANES) return false;
-                Monsoon* mon = redDot::lookupMonsoon(mm);
-                if (!mon || !mon->modVizMacro) return false;
-                // Gate on the spread CV jack actually being connected — NOT a
-                // set-vs-effective delta, which races during a manual knob turn
-                // (control-rate spreadEffective lags the live param → red residue arc;
-                // same desync as the Monsoon big-5 fix).
-                return mm->inputs[macroCvId(lane, 3)].isConnected();
-            };
-            addChild(arc);
-        }
-        pendingSpreadArcs.clear();
+        redDot::flushSandsMacroSpreadArcs(this, dynamic_cast<StraitsSandsMacroVisual*>(module));
     }
 
     explicit StraitsSandsMacroVisualWidget(StraitsSandsMacroVisual* mod) {

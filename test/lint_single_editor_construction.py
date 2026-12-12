@@ -93,6 +93,16 @@ GRID_BUILDERS = {
         "home": "ui/SandsDistributionBuild.hpp",
         "fronts": ("SandsDistributionBand.hpp", "SandsDistributionExpander.cpp"),
     },
+    # Added 2026-12-12, and here for the same reason as the entry above: its absence from a
+    # front was a live Rack bug. The spread mod-arc attach lived only in the standalone
+    # widget's ctor, so the fold band placed the trimpots and attached nothing -- "folds has
+    # lost mod arcs on LOR display that macro has". The arcs cannot be attached by the
+    # builder itself (a radius needs the laid-out knob's box.size), which is exactly why it
+    # is a second pass that a front can forget to call.
+    "flushSandsMacroSpreadArcs": {
+        "home": "ui/SandsMacroVisualBuild.hpp",
+        "fronts": ("SandsMacroHostBand.hpp", "StraitsSandsMacroVisual.cpp"),
+    },
 }
 
 # The editor's gesture callbacks (SandsVisualEditorV4.hpp). An assignment to one -- `ed->onX =`
