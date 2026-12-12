@@ -3,7 +3,6 @@
 #include "SandsDistributionExpander.hpp"
 
 #include <cmath>
-#include <cstring>   // std::memcpy — the producer fingerprint image
 
 #include "ui/SvgPanelKit.hpp"        // Compose<ShapeQuery, Bind, Reload> + loadPanel/findNamed
 #include "ui/SandsDistributionBuild.hpp"  // buildSandsDistributionControls — the shared control grid
@@ -74,24 +73,44 @@ void SandsDistributionExpander::process(const ProcessArgs&) {
     }
 }
 
-// The producer's INPUT image: everything publishProduce_ reads. Miss one and a change to it
-// would never trigger a publish.
-size_t SandsDistributionExpander::publishFingerprint_(void* dst) {
-    auto* out = static_cast<unsigned char*>(dst);
-    size_t n = 0;
-    const bool macro = resolveMacroRole();          // memoized by the topology epoch
-    std::memcpy(out + n, &macro, sizeof(macro)); n += sizeof(macro);
-    for (int id = 0; id < SandsDistributionIds::NUM_MOD_INPUTS; ++id) {
-        const float v = inputs[id].isConnected() ? inputs[id].getVoltage() : 0.f;
-        std::memcpy(out + n, &v, sizeof(v)); n += sizeof(v);
-    }
-    // publishOwnMods targets the SHARED-SELECTED voice, so a voice switch is an input change even
-    // when every jack is still -- without this the switch's zero-and-rebuild would not fire.
+// compare(): did any input the produce reads move? EARLY-OUT on the first one that did.
+// The test is kPubEps against the SAME shadow the produce publishes from (lastGlob_/lastOwn_),
+// so this returns false for exactly the changes the produce would have discarded -- sub-eps
+// jitter never reaches the produce at all. The manager gates this on everRan, so the first run
+// always happens and the shadow is always valid here.
+bool SandsDistributionExpander::publishCompare_() {
+    namespace ID = SandsDistributionIds;
+    const bool macro = resolveMacroRole();                     // memoized by the topology epoch
+    if (macro != macroRole.load(std::memory_order_relaxed)) return true;   // role flip
+
     Monsoon* m = redDot::lookupMonsoon(this);
-    const int slot = m ? m->engine.pe.displayedVoice().v : -1;
-    std::memcpy(out + n, &slot, sizeof(slot)); n += sizeof(slot);
-    return n;   // 1 + 56*4 + 4 = 229 bytes, well under kMaxFingerprint
+    if (!m) return false;                                      // isolated: nothing to publish into
+
+    // The per-voice publish targets the SHARED-SELECTED voice, so a voice switch is an input
+    // change even when every jack is still -- without this its zero-and-rebuild would not fire.
+    if (!macro && m->engine.pe.displayedVoice().v != lastOwnSlot_) return true;
+
+    // Explicit pointer, not `const auto&`: the ternary decays both arrays to
+    // float(*)[PARAMS_PER_LANE], so a reference would bind to a temporary pointer. Correct
+    // either way, but the pointer says what it is.
+    const float (*shadow)[ID::PARAMS_PER_LANE] = macro ? lastGlob_ : lastOwn_;
+    for (int l = 0; l < ID::LANES; ++l)
+        for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
+            const int   id = ID::modInputId(l, p);
+            const float d  = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
+            if (std::fabs(d - shadow[l][p]) > kPubEps) return true;
+        }
+    return false;
 }
+
+// capture(): nothing to store. The produce IS the capture here -- publishMacroSends/
+// publishOwnMods write lastGlob_/lastOwn_ for exactly the params they published, macroRole for
+// the role and lastOwnSlot_ for the slot, which is every field compare() reads. Re-storing them
+// would mean a second scan of the 56 jacks per change for no gain, and writing the shadow for
+// params the produce did NOT publish would be WRONG: a CV drifting slower than kPubEps per tick
+// would have its drift absorbed each tick and would never accumulate past the threshold, so it
+// would never publish at all.
+void SandsDistributionExpander::publishCapture_() {}
 
 // The work. Identical to what process() used to do inline, moved behind the declaration.
 void SandsDistributionExpander::publishProduce_() {

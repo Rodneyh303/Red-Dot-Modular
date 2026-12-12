@@ -187,10 +187,20 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
     void publishMacroSends(Monsoon* m);
     void publishOwnMods(Monsoon* m);
 
-    // The declared Control producer. fingerprint = every input the produce reads (the role, the
-    // 56 jack voltages, and the shared-selected voice, since the per-voice publish targets it).
-    size_t publishFingerprint_(void* dst);
-    void   publishProduce_();
+    // The declared Control producer, in the D17 compare-in-place shape rather than with a
+    // fingerprint image, because this producer ALREADY owns its shadow and its own change
+    // threshold: lastGlob_/lastOwn_ are the shadow and kPubEps is the test. A fingerprint would
+    // duplicate both and be strictly worse on three counts --
+    //   · it compares RAW voltage, so sub-kPubEps jitter on any of the 56 jacks would run the
+    //     produce 1500x/second to discover there is nothing to publish;
+    //   · RateManager::dispatch calls fingerprint() TWICE on a run (once to compare, once to
+    //     re-snapshot after), so a change cost three jack scans instead of two;
+    //   · it builds and memcmps a 229-byte image per tick that the eps test does not need.
+    // compare() early-outs on the FIRST field that moved, so the common cases are cheap: a
+    // steady patch scans and finds nothing, and a moving CV stops at its first jack.
+    bool publishCompare_();
+    void publishCapture_();
+    void publishProduce_();
 
     // ── the CONTROL-RATE cadence (2026-12-12) ────────────────────────────────────────────
     // This publish is NOT per-sample work, and until now it was. Rack calls process() once
@@ -245,8 +255,9 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
         // fingerprint compare and nothing else.
         rateManager.declareProducer(
             redDot::Rate::Control,
-            [this](void* dst) { return publishFingerprint_(dst); },
-            [this]()           { publishProduce_(); });
+            [this]() { return publishCompare_(); },
+            [this]() { publishCapture_(); },
+            [this]() { publishProduce_(); });
         // configInput with the canonical lane names + the param captions — the
         // tooltips the DAW/host sees for the 56 mod jacks (the 42 pre-gap ids
         // FROZEN; the gap jacks appended at 42..55).
