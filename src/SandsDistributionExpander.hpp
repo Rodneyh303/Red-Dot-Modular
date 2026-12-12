@@ -177,7 +177,7 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
     // (audio thread — the same thread Monsoon::process rebuilds on, so warped_
     // keeps its single writer). Publish is change-gated (kPubEps on param units —
     // a steady CV costs nothing; the publish overwrites, nothing latches), the
-    // heartbeat bumps every block, and a frozen heartbeat is Monsoon's watchdog
+    // heartbeat bumps every CONTROL TICK, and a frozen heartbeat is Monsoon's watchdog
     // signal to drop the plane (module deleted/bypassed). CV scale: volts/10 —
     // the CvTerm unit convention (±10 V = a full unit of the param).
     static constexpr float kPubEps = 1e-4f;
@@ -186,8 +186,44 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
     void publishMacroSends(Monsoon* m);
     void publishOwnMods(Monsoon* m);
 
+    // ── the CONTROL-RATE cadence (2026-12-12) ────────────────────────────────────────────
+    // This publish is NOT per-sample work, and until now it was. Rack calls process() once
+    // per SAMPLE; a module only gets a coarser rate by dividing, and this one never did.
+    // Every comment here said "per block", which is not a thing a Rack module has.
+    //
+    // What that cost: a CV moving more than kPubEps (1 mV, after the volts/10 scale) marks
+    // its lane dirty, and a dirty lane calls rebuildWarpMirrorLane -- 16 voices x 32 steps
+    // = 512 cells, each a full warpMixCell -> resolveWarpCell -> foldDistDeltas -> invCDF
+    // chain. With all 7 lanes moving that is ~3,584 cell evaluations EVERY SAMPLE, on the
+    // audio thread. CC_PROMPT_EAST_DIST_PER_VOICE_MOD.md had already found it ("that is the
+    // cost that matters") and left the divider as its open Q3.
+    //
+    // Nobody needed that freshness. The cadence arc (CC_PROMPT_CADENCE_C1/C1b/C4) is explicit
+    // that modulation commits on a cadence and not per sample, and for PROBABILITY the engine
+    // consumes at STEP rate while the display reads at FRAME rate -- both orders of magnitude
+    // slower. Both Sands visuals already run their probability CV OUTPUTS at /32, commented
+    // "CONTROL rate (~1.5 kHz @48k)". This input was the one probability path left at audio
+    // rate, so it now joins the same tier.
+    //
+    // 1.5 kHz is the plugin's control rate, matching Keppel and Woodlands verbatim rather
+    // than inventing a number, and sample-rate aware so 96 kHz does not double the cost.
+    // Still ~25x the display's frame rate and far above any step rate. The watchdog above
+    // tolerates 0.5 s of silence, so a ~0.67 ms tick has roughly 750x of margin.
+    //
+    // The divider sits at the TOP of process(), before the role read. That is deliberate: a
+    // role flip is detected by comparing against macroRole, so if the store ran per sample
+    // while the flip handling ran on the tick, a flip landing between ticks would be stored
+    // and then never seen. Dividing the whole body keeps the compare honest.
+    rack::dsp::ClockDivider controlDiv_;
+    void setControlRate(float sr) {
+        int d = (int) std::round(sr / 1500.f);
+        controlDiv_.setDivision(d < 1 ? 1 : d);
+    }
+    void onSampleRateChange(const SampleRateChangeEvent& e) override { setControlRate(e.sampleRate); }
+
     SandsDistributionExpander() {
         config(0, SandsDistributionIds::NUM_MOD_INPUTS, 0, 0);
+        setControlRate(APP->engine->getSampleRate());
         // configInput with the canonical lane names + the param captions — the
         // tooltips the DAW/host sees for the 56 mod jacks (the 42 pre-gap ids
         // FROZEN; the gap jacks appended at 42..55).
