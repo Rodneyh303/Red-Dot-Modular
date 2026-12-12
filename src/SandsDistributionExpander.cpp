@@ -90,6 +90,13 @@ bool SandsDistributionExpander::publishCompare_() {
     // change even when every jack is still -- without this its zero-and-rebuild would not fire.
     if (!macro && m->engine.pe.displayedVoice().v != lastOwnSlot_) return true;
 
+    // A delegation flip is an input change on its own (see lastDelegated_ in the header).
+    if (!macro) {
+        const int slot = m->engine.pe.displayedVoice().v;
+        for (int l = 0; l < ID::LANES; ++l)
+            if (m->engine.pe.warpDelegated(slot, l) != lastDelegated_[l]) return true;
+    }
+
     // Explicit pointer, not `const auto&`: the ternary decays both arrays to
     // float(*)[PARAMS_PER_LANE], so a reference would bind to a temporary pointer. Correct
     // either way, but the pointer says what it is.
@@ -140,8 +147,21 @@ void SandsDistributionExpander::publishProduce_() {
             }
     }
 
+    zeroedAny_ = false;
     if (macro) publishMacroSends(m);
     else       publishOwnMods(m);
+
+    // THE FLAG CAN NOW GO FALSE AGAIN. setDistGlobalDelta/setDistOwnDelta only ever set
+    // distDeltasActive TRUE ("if (x != 0.f) ... = true"), and the only thing that cleared it
+    // was a full clearDist*Deltas() on a role flip or watchdog death. So once any delta had
+    // ever been nonzero the flag latched, and every resolveWarpCell in the bank went on
+    // calling foldDistDeltas forever -- after the cables were unpatched, after every delta was
+    // back to zero. Correct output (the fold early-outs on d == 0), permanently wasted work.
+    //
+    // Re-evaluating costs one early-out scan of 7*8 + 16*7*8 cells, and only on a publish that
+    // actually wrote a zero over something -- cable removal, a delegation change, a voice
+    // switch. Steady modulation never reaches it.
+    if (zeroedAny_) m->recomputeDistDeltasActive();
 }
 
 // ── the CROSS-VOICE publish (Macro host): the jacks' unit deltas land in
@@ -157,6 +177,7 @@ void SandsDistributionExpander::publishMacroSends(Monsoon* m) {
             const int   id = ID::modInputId(l, p);   // one stride: lane * PARAMS_PER_LANE + p
             const float d  = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
             if (std::fabs(d - lastGlob_[l][p]) > kPubEps) {
+                if (d == 0.f && lastGlob_[l][p] != 0.f) zeroedAny_ = true;   // see publishProduce_
                 m->setDistGlobalDelta(l, p, d);
                 lastGlob_[l][p] = d;
                 laneDirty = true;
@@ -182,6 +203,7 @@ void SandsDistributionExpander::publishOwnMods(Monsoon* m) {
                     if (m->editor.warp.distOwnDelta[lastOwnSlot_][l][p] != 0.f) {
                         m->setDistOwnDelta(lastOwnSlot_, l, p, 0.f);
                         rowHad = true;
+                        zeroedAny_ = true;
                     }
                     lastOwn_[l][p] = 0.f;
                 }
@@ -192,10 +214,34 @@ void SandsDistributionExpander::publishOwnMods(Monsoon* m) {
     }
     for (int l = 0; l < ID::LANES; ++l) {
         bool laneDirty = false;
+        // DELEGATED LANES TAKE NOTHING FROM HERE. resolveWarpCell passes the own-delta row as
+        // `nullptr` for a delegated cell -- "the own component reaches only the voice's own
+        // cells" -- so publishing this lane's jacks would write a value nobody can read and
+        // rebuild 32 cells that cannot change. Worse, a nonzero own delta keeps the GLOBAL
+        // distDeltasActive flag true, which makes every resolveWarpCell in the bank pay
+        // foldDistDeltas for nothing. So skip it, and zero any row left behind by the lane
+        // having been owned a moment ago.
+        lastDelegated_[l] = m->engine.pe.warpDelegated(slot, l);
+        if (lastDelegated_[l]) {
+            bool had = false;
+            for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
+                if (m->editor.warp.distOwnDelta[slot][l][p] != 0.f) {
+                    m->setDistOwnDelta(slot, l, p, 0.f);
+                    had = true;
+                }
+                lastOwn_[l][p] = 0.f;
+            }
+            if (had) {
+                zeroedAny_ = true;
+                m->engine.pe.rebuildWarpMirrorVoiceLane(slot, l);
+            }
+            continue;
+        }
         for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
             const int   id = ID::modInputId(l, p);   // one stride: lane * PARAMS_PER_LANE + p
             const float d  = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
             if (std::fabs(d - lastOwn_[l][p]) > kPubEps) {
+                if (d == 0.f && lastOwn_[l][p] != 0.f) zeroedAny_ = true;
                 m->setDistOwnDelta(slot, l, p, d);
                 lastOwn_[l][p] = d;
                 laneDirty = true;

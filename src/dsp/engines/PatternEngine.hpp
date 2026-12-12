@@ -387,6 +387,13 @@ struct PatternEngine {
     void setWarpDelegated(int v, int lane, bool d) {
         if (v >= 0 && v < kVoiceSlots && lane >= 0 && lane < PL_LANES) warpDelegated_[v][lane] = d;
     }
+    // The matching READ. A delegated cell takes Macro's curve and resolveWarpCell passes its
+    // own-delta row as nullptr, so a per-voice publisher needs this to know whether writing an
+    // own delta for (v, lane) could affect anything at all.
+    bool warpDelegated(int v, int lane) const {
+        return (v >= 0 && v < kVoiceSlots && lane >= 0 && lane < PL_LANES)
+                   ? warpDelegated_[v][lane] : false;
+    }
     // ── The dirty mask (STEP 3): scoped, IMMEDIATE rebuilds. "Display rebuilds
     // immediately on edit" (§2) — the edit paths call the narrow scope directly;
     // the scope IS the mask, no deferred flags to flush. All no-op without a bank.

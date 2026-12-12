@@ -182,6 +182,14 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
     // signal to drop the plane (module deleted/bypassed). CV scale: volts/10 —
     // the CvTerm unit convention (±10 V = a full unit of the param).
     static constexpr float kPubEps = 1e-4f;
+    // Set by a publish that wrote a ZERO over a nonzero delta, so publishProduce_ knows to
+    // re-evaluate distDeltasActive. Not persisted: it is per-publish scratch.
+    bool zeroedAny_ = false;
+    // compare()'s shadow for DELEGATION. Delegation is an input to the per-voice publish now
+    // (a delegated lane is skipped and its row zeroed), so a delegation flip has to wake the
+    // producer even when every jack is perfectly still -- otherwise the skip-and-zero would
+    // never run. Per-voice only: the Macro publish does not consult delegation.
+    bool lastDelegated_[SandsDistributionIds::LANES] = {};
     float lastGlob_[SandsDistributionIds::LANES][SandsDistributionIds::PARAMS_PER_LANE] = {};
     float lastOwn_[SandsDistributionIds::LANES][SandsDistributionIds::PARAMS_PER_LANE]  = {};
     void publishMacroSends(Monsoon* m);
