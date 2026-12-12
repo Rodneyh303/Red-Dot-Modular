@@ -62,7 +62,29 @@ jobs:
           sudo apt-get install -y build-essential libgl-dev libglu-dev unzip curl
 
       # --- Rack SDK -------------------------------------------------------
-      - name: Download Rack SDK
+      # SPLIT BY PLATFORM, like Build and Unit tests below, and for the same reason.
+      # This was ONE `shell: bash` step for all three until 2026-12-12, and on Windows
+      # `shell: bash` is GIT BASH -- not the MSYS2 environment the step above installs
+      # `unzip` and `curl` into. So the unzip resolved only while the runner image
+      # happened to expose an unzip.exe to Git Bash. GitHub rotated the windows-latest
+      # image around 2026-12-10 and it stopped doing so, and every Windows build on
+      # every branch, master included, died here with
+      #   unzip: command not found      (exit 127)
+      # at the SDK step, before a single file was compiled. Nothing in the plugin was
+      # wrong. Do not merge these two steps back into one.
+      - name: Download Rack SDK (Windows / MSYS2)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -e
+          URL="https://vcvrack.com/downloads/Rack-SDK-${RACK_SDK_VERSION}-${{ matrix.sdk }}.zip"
+          echo "Fetching $URL"
+          curl -fL "$URL" -o rack-sdk.zip
+          unzip -q rack-sdk.zip     # unzips to ./Rack-SDK
+          test -d Rack-SDK/include  # fail HERE, not 200 lines into a confusing compile
+
+      - name: Download Rack SDK (macOS / Linux)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -e
@@ -70,6 +92,7 @@ jobs:
           echo "Fetching $URL"
           curl -fL "$URL" -o rack-sdk.zip
           unzip -q rack-sdk.zip     # unzips to ./Rack-SDK
+          test -d Rack-SDK/include  # fail HERE, not 200 lines into a confusing compile
 
       # --- build ----------------------------------------------------------
       # NOTE 2 (IMPORTANT -- distribution correctness): the Makefile currently
