@@ -39,6 +39,8 @@
 #include "StoreEditAction.hpp"      // applyAndPushStoreEdit (the DirCell's undo + the editor gestures')
 #include "Controls.hpp"             // Tag_Grey_Trim_Bar (the trimpot face)
 #include "GoldPolyPort.hpp"         // redDot::GoldPolyPort (the themed poly port)
+#include "ModArcOverlay.hpp"        // redDot::ModArcOverlay (the spread mod-arcs below)
+#include "../dsp/MacroTierSurface.hpp"  // redDot::MacroTierSurface (spreadEffective + CV jacks)
 #include "OwnerCell.hpp"            // DirCell
 #include "SandsVisualEditorV4.hpp"  // the lane editor this builds (CC_PROMPT_SANDS_STEP2_FIXUP §1)
 #include "TabButton.hpp"            // TabButtonGroup (the voice tabs)
@@ -529,6 +531,58 @@ void buildSandsMacroControls(W* w, const ControlSite& site,
         w->template bindInput<redDot::GoldPolyPort>("input_vlor_dir_mod",
             vlorDirModId(), std::function<void(redDot::GoldPolyPort*)>(themeIn));
     }
+}
+
+// ── the spread mod-arcs, the SECOND half of placing the trimpots ──────────────────────────
+// buildSandsMacroControls above fills host->pendingSpreadArcs as it places each spread trimpot.
+// It cannot attach the arcs itself: an arc needs the laid-out knob's box.size for its radius, so
+// the attach is a separate pass once the knobs exist. The standalone ran that pass in its own
+// ctor and the fold band ran nothing, so the band placed the trimpots and left the queue full --
+// Rodney, 2026-12-12: "folds has lost mod arcs on LOR display that macro has". SandsBandHost.hpp
+// had even written the gap down: "the fold band places the controls but attaches no arcs".
+//
+// Same shape as refreshDistKindWindows and the P1/P2 freeze: a shared body only helps if every
+// front calls it. test/lint_single_editor_construction.py now holds this name too.
+//
+// It takes the MacroTierSurface rather than a concrete module, which is what lets one body serve
+// both fronts: spreadEffective and the Macro CV jacks are the SURFACE's, and since #509 the fold
+// container is one. That also drops a raw `mm->inputs[macroCvId(lane,3)]` index in favour of the
+// base's macroCvConnected, which null-checks the port -- the same unchecked-surface-access family
+// as the East arc segfault of 2026-12-11.
+template <typename HostT>
+inline void flushSandsMacroSpreadArcs(HostT* w, redDot::MacroTierSurface* surface) {
+    if (!w) return;
+    for (auto& pr : w->pendingSpreadArcs) {
+        auto* knob = pr.first;
+        const int lane = pr.second;
+        if (!knob) continue;
+        auto* arc = new redDot::ModArcOverlay();
+        arc->radius = std::min(knob->box.size.x, knob->box.size.y) * 0.5f + rack::mm2px(0.6f);
+        arc->attachOverKnob(knob, rack::mm2px(2.5f));
+
+        // Read the SET value from the STORE by lane, never from a param by id -- that is what
+        // freed the arcs from the param system in MVC step 1d.
+        arc->getSetNorm = [surface, lane]() -> float {
+            Monsoon* mon = surface ? redDot::lookupMonsoon(surface->asModule()) : nullptr;
+            if (!mon) return 0.5f;
+            return rack::math::clamp((mon->getGlobalSpread(lane) + 1.f) * 0.5f, 0.f, 1.f);
+        };
+        arc->getModNorm = [surface, lane]() -> float {
+            if (!surface || lane < 0 || lane >= dotModular::SandsGrid::POLY_LANES) return 0.5f;
+            return rack::math::clamp((surface->spreadEffective[lane] + 1.f) * 0.5f, 0.f, 1.f);
+        };
+        arc->isActive = [surface, lane]() -> bool {
+            if (!surface || lane < 0 || lane >= dotModular::SandsGrid::POLY_LANES) return false;
+            Monsoon* mon = redDot::lookupMonsoon(surface->asModule());
+            if (!mon || !mon->modVizMacro) return false;
+            // Gate on the spread CV jack being CONNECTED, not on a set-vs-effective delta, which
+            // races during a manual knob turn (control-rate spreadEffective lags the live value
+            // and leaves a red residue arc -- the Monsoon big-5 desync).
+            return surface->macroCvConnected(lane, 3);
+        };
+        w->addChild(arc);
+    }
+    w->pendingSpreadArcs.clear();
 }
 
 }  // namespace redDot
