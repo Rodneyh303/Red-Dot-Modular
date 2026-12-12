@@ -716,7 +716,9 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             paramMgr->sequencerEngine           = se;
         }
 
-        auto* mod = static_cast<StraitsSandsMacroVisual*>(module);
+        // No `mod` local here any more: deleting the four setSpreadAll pushes (see the note
+        // further down) removed step()'s last use of it, and the declaration stayed behind as a
+        // -Wunused-variable warning. Anything below that needs the module casts at its own site.
 
         if (!initialized) {
             loadLOR();
@@ -959,29 +961,17 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
 
     // (the mix-in SEND grid labels MOVED with the strip — the send column headers
     // now draw on the SandsMacroSendSubpanel. The CRV header stays here.)
-    void draw(const DrawArgs& args) override {
-        ModuleWidget::draw(args);
-        NVGcontext* vg = args.vg;
-
-        // (P1/G1 no-hide: the old V1 atten-masking rectangle was removed — Macro's left
-        // attenuverters are always visible, including on the V1 tab.)
-
-        bool isLight = false;
-        if (auto* mon = getMonsoon()) isLight = mon->lightTheme;
-
-        auto font = APP->window->loadFont(rack::asset::system("res/fonts/DejaVuSans-Bold.ttf"));
-        if (!font) font = APP->window->uiFont;
-        if (!font) return;
-        nvgFontFaceId(vg, font->handle);
-
-        NVGcolor head = isLight ? nvgRGB(40,44,52) : nvgRGB(210,214,222);
-
-        auto anchorMM = [&](const std::string& name, bool& ok) -> Vec {
-            if (NSVGshape* s = findNamed(name)) { ok = true; return centerOf(s); }   // px
-            ok = false; return Vec(0, 0);
-        };
-
-    }
+    // No draw() override. Removing the V1 atten-masking rectangle (P1/G1 no-hide: Macro's left
+    // attenuverters are always visible, including on the V1 tab) took away the only thing this
+    // override drew. What was left behind was `ModuleWidget::draw(args)` followed by a theme
+    // flag, a font load, an unused heading colour and an anchor lambda nobody called -- no
+    // nvgFill, nvgStroke, nvgText or nvgBeginPath anywhere in the body. So the override already
+    // meant exactly ModuleWidget::draw(args), and the colour and the lambda were the
+    // -Wunused-but-set-variable pair in this file.
+    //
+    // Deleting it also stops a stray nvgFontFaceId. It ran AFTER ModuleWidget::draw had drawn
+    // the children, so it changed nothing here and only left the font bound for whatever drew
+    // next.
 };
 
 // (pubSlewedLane_ DELETED with the old change-fingerprint gate — CC_PROMPT_UI_TO_RESOLVER_SPEC
