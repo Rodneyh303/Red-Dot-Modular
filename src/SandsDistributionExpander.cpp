@@ -3,6 +3,7 @@
 #include "SandsDistributionExpander.hpp"
 
 #include <cmath>
+#include <cstring>   // std::memcpy — the producer fingerprint image
 
 #include "ui/SvgPanelKit.hpp"        // Compose<ShapeQuery, Bind, Reload> + loadPanel/findNamed
 #include "ui/SandsDistributionBuild.hpp"  // buildSandsDistributionControls — the shared control grid
@@ -56,12 +57,44 @@ bool SandsDistributionExpander::resolveMacroRole() {
 }
 
 void SandsDistributionExpander::process(const ProcessArgs&) {
-    // CONTROL RATE, not audio rate (see the long note at controlDiv_ in the header). Everything
-    // below is publish work whose consumers run at step rate (the engine) or frame rate (the
-    // display), so running it per sample bought nothing and cost up to ~3,584 warp-cell
-    // evaluations per sample in mirror rebuilds.
-    if (!controlDiv_.process()) return;
+    // NO GATE HERE, deliberately. The divider only FEEDS the Control tier; the manager decides
+    // when the publish runs (see the note at controlDiv_ in the header, and
+    // CC_PROMPT_RATE_MANAGER_SPEC.md: "there is NO public 'compute now' and NO raw divider").
+    rateManager.advance(redDot::Rate::Control, controlDiv_.process());
+    rateManager.dispatch(redDot::Rate::Control);
 
+    // The heartbeat is NOT part of the producer, and that is load-bearing: a producer only runs
+    // when its fingerprint MOVED, so a steady CV would never run it -- and a frozen heartbeat is
+    // exactly what Monsoon's watchdog reads as "this publisher died", which would then clear a
+    // perfectly live plane after 0.5 s. Liveness is a property of the TICK, not of the inputs, so
+    // it rides ticked() instead.
+    if (rateManager.ticked(redDot::Rate::Control)) {
+        if (Monsoon* m = redDot::lookupMonsoon(this))
+            ++m->editor.warp.distPublishSeq[macroRole.load(std::memory_order_relaxed) ? 0 : 1];
+    }
+}
+
+// The producer's INPUT image: everything publishProduce_ reads. Miss one and a change to it
+// would never trigger a publish.
+size_t SandsDistributionExpander::publishFingerprint_(void* dst) {
+    auto* out = static_cast<unsigned char*>(dst);
+    size_t n = 0;
+    const bool macro = resolveMacroRole();          // memoized by the topology epoch
+    std::memcpy(out + n, &macro, sizeof(macro)); n += sizeof(macro);
+    for (int id = 0; id < SandsDistributionIds::NUM_MOD_INPUTS; ++id) {
+        const float v = inputs[id].isConnected() ? inputs[id].getVoltage() : 0.f;
+        std::memcpy(out + n, &v, sizeof(v)); n += sizeof(v);
+    }
+    // publishOwnMods targets the SHARED-SELECTED voice, so a voice switch is an input change even
+    // when every jack is still -- without this the switch's zero-and-rebuild would not fire.
+    Monsoon* m = redDot::lookupMonsoon(this);
+    const int slot = m ? m->engine.pe.displayedVoice().v : -1;
+    std::memcpy(out + n, &slot, sizeof(slot)); n += sizeof(slot);
+    return n;   // 1 + 56*4 + 4 = 229 bytes, well under kMaxFingerprint
+}
+
+// The work. Identical to what process() used to do inline, moved behind the declaration.
+void SandsDistributionExpander::publishProduce_() {
     // The role is a TOPOLOGY answer — event-driven via the epoch memo above.
     const bool macro    = resolveMacroRole();
     const bool wasMacro = macroRole.load(std::memory_order_relaxed);
@@ -90,10 +123,6 @@ void SandsDistributionExpander::process(const ProcessArgs&) {
 
     if (macro) publishMacroSends(m);
     else       publishOwnMods(m);
-
-    // The heartbeat (Monsoon::process's watchdog stamp — bumped every control tick we
-    // live, on OUR role's slot: 0 = the cross-voice publisher, 1 = per-voice).
-    ++m->editor.warp.distPublishSeq[macro ? 0 : 1];
 }
 
 // ── the CROSS-VOICE publish (Macro host): the jacks' unit deltas land in
