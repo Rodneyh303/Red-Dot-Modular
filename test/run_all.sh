@@ -875,6 +875,25 @@ if [ -z "$filter" ] || [[ "macrohost" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# ── dist mod publish cadence ──────────────────────
+# Rack calls process() PER SAMPLE. The distribution mod publish rebuilds the warp mirror
+# (16 voices x 32 steps per dirty lane), so undivided it costs thousands of warp-cell
+# evaluations per sample on the audio thread and the transport slows with it -- an external
+# clock included, because the engine falls behind real time. Its consumers run at STEP rate
+# (engine) and FRAME rate (display). CC_PROMPT_EAST_DIST_PER_VOICE_MOD.md found this and left
+# the divider as an open question long enough for it to be hit in Rack; hence a gate.
+# Skipped by the name filter unless it matches "distcadence".
+if [ -z "$filter" ] || [[ "distcadence" == *"$filter"* ]]; then
+  echo "dist mod publish cadence:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  dist mod publish cadence SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_dist_publish_control_rate.py"; then
+    note_fail "dist mod publish cadence"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "globallorwriter" == *"$filter"* ]]; then
   echo "globalLor single writer:"
   if [ -z "$PYBIN" ]; then
