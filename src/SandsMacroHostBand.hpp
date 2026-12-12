@@ -82,8 +82,20 @@ inline void configSandsMacroPorts(rack::engine::Module* m, int inBase, int outBa
 // pins that). The feed and the standalone share feedMacroEditor, so the fold and the panel cannot
 // come to show different things from the same engine.
 inline void feedSandsMacroBand(SandsBandHostWidget* host, fold::ContainerModule* mod) {
-    (void)mod;
     if (!host) return;
+
+    // Attach any spread mod-arcs the builder queued while placing the trimpots. This is the
+    // feed's job rather than the place hook's for two reasons: an arc's radius comes from the
+    // laid-out knob's box.size, so it needs a pass AFTER placement, and /*place*/ is
+    // buildSandsMacroControls itself with no module argument -- while the feed is handed the
+    // container, which since #509 IS the MacroTierSurface the arcs read.
+    //
+    // Draining the queue makes this self-limiting: it costs one loop on the first frame after a
+    // place, and nothing thereafter. A reflow re-places and re-queues, so the new knobs get new
+    // arcs. Deliberately ABOVE the `!ed` return below -- the arcs are over trimpots, not over the
+    // lane editor, and must not be skipped on a frame where the editor is not up yet.
+    redDot::flushSandsMacroSpreadArcs(host, dynamic_cast<redDot::MacroTierSurface*>(mod));
+
     auto* ed = dynamic_cast<SandsVisualEditorV4*>(host->bandEditor_);
     if (!ed) return;
     Monsoon* m = redDot::lookupMonsoon(host->module);
