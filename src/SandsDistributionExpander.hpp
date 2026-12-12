@@ -51,6 +51,7 @@
 #include "ui/ModuleLookupCore.hpp"  // the topology epoch + lookupMemoizedT
 #include "dsp/SandsDistributionRole.hpp"  // the dual-role walk (rack-free, unit-tested)
 #include "ui/SandsSnap.hpp"      // the guest mixin (the host's snap harvest reads it)
+#include "ui/RateManager.hpp"  // redDot::RateManager -- the cadence authority
 
 using namespace rack;
 
@@ -186,6 +187,21 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
     void publishMacroSends(Monsoon* m);
     void publishOwnMods(Monsoon* m);
 
+    // The declared Control producer, in the D17 compare-in-place shape rather than with a
+    // fingerprint image, because this producer ALREADY owns its shadow and its own change
+    // threshold: lastGlob_/lastOwn_ are the shadow and kPubEps is the test. A fingerprint would
+    // duplicate both and be strictly worse on three counts --
+    //   · it compares RAW voltage, so sub-kPubEps jitter on any of the 56 jacks would run the
+    //     produce 1500x/second to discover there is nothing to publish;
+    //   · RateManager::dispatch calls fingerprint() TWICE on a run (once to compare, once to
+    //     re-snapshot after), so a change cost three jack scans instead of two;
+    //   · it builds and memcmps a 229-byte image per tick that the eps test does not need.
+    // compare() early-outs on the FIRST field that moved, so the common cases are cheap: a
+    // steady patch scans and finds nothing, and a moving CV stops at its first jack.
+    bool publishCompare_();
+    void publishCapture_();
+    void publishProduce_();
+
     // ── the CONTROL-RATE cadence (2026-12-12) ────────────────────────────────────────────
     // This publish is NOT per-sample work, and until now it was. Rack calls process() once
     // per SAMPLE; a module only gets a coarser rate by dividing, and this one never did.
@@ -210,10 +226,20 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
     // Still ~25x the display's frame rate and far above any step rate. The watchdog above
     // tolerates 0.5 s of silence, so a ~0.67 ms tick has roughly 750x of margin.
     //
-    // The divider sits at the TOP of process(), before the role read. That is deliberate: a
-    // role flip is detected by comparing against macroRole, so if the store ran per sample
-    // while the flip handling ran on the tick, a flip landing between ticks would be stored
-    // and then never seen. Dividing the whole body keeps the compare honest.
+    // WHO OWNS THE CADENCE (2026-12-12, second pass). The first version of this gated the
+    // body with `if (!controlDiv_.process()) return;`, which fixed the cost but used the exact
+    // mechanism CC_PROMPT_RATE_MANAGER_SPEC.md exists to retire: "ENFORCEMENT: there is NO
+    // public 'compute now' and NO raw divider. A producer only DECLARES (Rate, fn); the manager
+    // owns WHEN it runs." So the publish is now a DECLARED Control producer and process() holds
+    // no gate at all -- the divider only FEEDS the tier, which is the spec's Stage 0 wrapper
+    // pattern and exactly what both Sands visuals already do with probOutDiv.
+    //
+    // The manager is this module's OWN, not the host's, even though spec step 4 wants expanders
+    // to share an injected one. RateManager has no undeclare -- producers_ is append-only
+    // push_back -- so a producer declared on the host would outlive this module and leave the
+    // host dispatching a lambda holding a dangling `this`. Both Sands visuals own theirs for the
+    // same reason. Sharing needs a removal API first.
+    redDot::RateManager rateManager;
     rack::dsp::ClockDivider controlDiv_;
     void setControlRate(float sr) {
         int d = (int) std::round(sr / 1500.f);
@@ -224,6 +250,14 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
     SandsDistributionExpander() {
         config(0, SandsDistributionIds::NUM_MOD_INPUTS, 0, 0);
         setControlRate(APP->engine->getSampleRate());
+        // Declare the publish ONCE, at Control. The manager runs it only on that tier's tick,
+        // at most once per tick, and only when the fingerprint moved -- so a steady CV costs a
+        // fingerprint compare and nothing else.
+        rateManager.declareProducer(
+            redDot::Rate::Control,
+            [this]() { return publishCompare_(); },
+            [this]() { publishCapture_(); },
+            [this]() { publishProduce_(); });
         // configInput with the canonical lane names + the param captions — the
         // tooltips the DAW/host sees for the 56 mod jacks (the 42 pre-gap ids
         // FROZEN; the gap jacks appended at 42..55).

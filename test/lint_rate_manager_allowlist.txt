@@ -1,0 +1,37 @@
+# Raw divider GATES that are not declared RateManager producers.
+#
+# One entry per line:  <path>:<dividerName>: <why it is still a gate>
+# Keyed by path + divider NAME, not line number, so an entry survives the code moving.
+#
+# Two different things can land here, and they are NOT the same:
+#
+#   (a) MIGRATION DEBT -- the work belongs at an existing tier and simply has not been
+#       converted yet. These should shrink to zero (CC_PROMPT_RATE_MANAGER_SPEC.md step 5:
+#       "DELETE the raw dividers + scattered `if (divider.process())` once all consumers are
+#       declarations").
+#
+#   (b) NO SUITABLE TIER EXISTS -- the work runs on a cadence the Rate enum does not name.
+#       An entry like this is not debt against the migration; it is an open question about
+#       the enum, and it should say so rather than read as "someone forgot".
+#
+# Adding a line is fine when it names a real reason. Adding one to silence a NEW gate is the
+# thing this check exists to stop -- that is how the distribution publish ran per sample for
+# months with nothing failing.
+#
+# A divider that FEEDS a tier -- rateManager.advance(Rate::X, div.process()) -- is not a gate
+# and never needs an entry.
+
+# ── (b) no suitable tier ───────────────────────────────────────────────────────────────────
+# Both are MIDI MPE in/out and want a MIDI-appropriate cadence. Rate has { Sample, Frame,
+# Control, PPQN, Step, Phrase } and none of them means "MIDI". They currently land on
+# sampleRate/1500 via setControlRate, which is Control's number by coincidence rather than
+# because MIDI belongs at Control -- MPE expression is its own traffic shape with its own
+# reasons (per-note pressure/slide resolution, and what a host or device can actually absorb),
+# and the right rate for it is not derived from Control's.
+#
+# OPEN (Rodney, 2026-12-12): whether Rate should gain a Midi tier at all is undecided. Adding
+# one is cheap; justifying its number is not, and the spec is explicit that the population
+# table is "populate-from-measurement" rather than guessed. Until that is settled these stay
+# gates, deliberately, and this entry is the record of WHY -- not of a forgotten migration.
+src/Keppel.cpp:controlDiv_: MIDI MPE in/out -- wants a MIDI cadence that the Rate enum does not name; see the OPEN note above. Not migration debt.
+src/Woodlands.cpp:controlDiv_: MIDI MPE in/out -- same open question as Keppel, same reason. Not migration debt.
