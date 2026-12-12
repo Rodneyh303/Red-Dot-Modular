@@ -78,6 +78,21 @@ void SandsDistributionExpander::process(const ProcessArgs&) {
 // so this returns false for exactly the changes the produce would have discarded -- sub-eps
 // jitter never reaches the produce at all. The manager gates this on everRan, so the first run
 // always happens and the shadow is always valid here.
+// NOTE (Rodney, 2026-12-12): none of the distribution mod jacks have attenuverters yet. When
+// they land, mind which side of this compare they sit on, because the last two bugs in this
+// producer were both a missing input -- the selected voice, then delegation. An input the
+// produce reads and the compare does not means the producer never wakes: turn the knob with a
+// static CV and nothing happens until the CV next moves.
+//
+// Two shapes, and the second avoids this file entirely:
+//   (a) attenuate HERE, before the kPubEps test. Then the attenuverter is an input and needs a
+//       shadow in this function, exactly like lastDelegated_ below.
+//   (b) follow distSend, which is already a per-voice scaler of the Macro-sent deltas read by
+//       foldDistDeltas at FOLD time: store the raw CV, keep the depth in its own plane, and let
+//       the knob setter call requestWarpRebuildVoiceLane itself (Monsoon.hpp documents that
+//       pairing). The planes then keep meaning "the CV" and the knobs "how much", and this
+//       producer needs no new input at all.
+// (b) is the established pattern in this family and the safer default.
 bool SandsDistributionExpander::publishCompare_() {
     namespace ID = SandsDistributionIds;
     const bool macro = resolveMacroRole();                     // memoized by the topology epoch
