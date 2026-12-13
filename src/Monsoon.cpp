@@ -891,7 +891,9 @@ void Monsoon::process(const ProcessArgs& args) {
 
     // The distribution send-bus watchdog (see the state comment in Monsoon.hpp): the
     // SandsDistributionExpander republishes its deltas + bumps its role's heartbeat
-    // every block; a frozen heartbeat with deltas live means that publisher is gone
+    // every CONTROL TICK (/32-ish — 1.5 kHz, see its controlDiv_); the 0.5 s idle bound
+    // below leaves ~750x margin over that tick, so dividing the publish cannot trip this
+    // watchdog. A frozen heartbeat with deltas live means that publisher is gone
     // (deleted / bypassed) — drop its plane so nothing latches. Audio thread, same
     // writer discipline as the rebuild switch above.
     for (int pi = 0; pi < 2; ++pi) {

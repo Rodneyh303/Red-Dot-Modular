@@ -58,6 +58,12 @@ bool SandsDistributionExpander::resolveMacroRole() {
 }
 
 void SandsDistributionExpander::process(const ProcessArgs&) {
+    // CONTROL RATE, not audio rate (see the long note at controlDiv_ in the header). Everything
+    // below is publish work whose consumers run at step rate (the engine) or frame rate (the
+    // display), so running it per sample bought nothing and cost up to ~3,584 warp-cell
+    // evaluations per sample in mirror rebuilds.
+    if (!controlDiv_.process()) return;
+
     // The role is a TOPOLOGY answer — event-driven via the epoch memo above.
     const bool macro    = resolveMacroRole();
     const bool wasMacro = macroRole.load(std::memory_order_relaxed);
@@ -87,7 +93,7 @@ void SandsDistributionExpander::process(const ProcessArgs&) {
     if (macro) publishMacroSends(m);
     else       publishOwnMods(m);
 
-    // The heartbeat (Monsoon::process's watchdog stamp — bumped every block we
+    // The heartbeat (Monsoon::process's watchdog stamp — bumped every control tick we
     // live, on OUR role's slot: 0 = the cross-voice publisher, 1 = per-voice).
     ++m->editor.warp.distPublishSeq[macro ? 0 : 1];
 }

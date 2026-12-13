@@ -26,7 +26,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // SpreadInterp — the SINGLE definition of spread interpolation, shared by the
 // sequencer path (MonsoonSandsManager mono/macro + MonsoonExpanderManager East
-// per-voice) and the visual display (SpreadManager). Previously these were three
+// per-voice) and the visual display. Previously these were three
 // independent implementations that disagreed (different target buffers, mono
 // in/out of the average, and the mode toggle was ignored by the sequencer). This
 // is now the one place the behaviour is defined.
@@ -114,9 +114,10 @@ struct SpreadInterp {
     // ANCHOR-V1-ONLY twin (caller supplies original; target = V1's pub draw).
     // CONTRACT (east-spread follow-CA C2 audit): this entry HARDCODES the anchor
     // composition — it ignores pe.spreadTargetMode, so on a FOLLOW-CA lane it
-    // diverges from the audio path. The ONE remaining caller is
-    // SpreadManager::getInterpolatedValue, a TEST-ONLY oracle (the uniformity +
-    // voice-convention addressing pins); production display reads
+    // diverges from the audio path. Its callers are TEST-ONLY oracles (the uniformity,
+    // voice-convention, ui-to-resolver and macro-own-output pins); SpreadManager::
+    // getInterpolatedValue, once the only one, was deleted 2026-12-09 with that struct.
+    // Production display reads
     // effectiveProbability, which resolves through redDot::resolveFollowCaSpread
     // (mode-aware) exactly like the audio path. (The old "macroOwnProbability"
     // caller was deleted — CC_PROMPT_UI_TO_RESOLVER_SPEC step 2.) Do NOT wire

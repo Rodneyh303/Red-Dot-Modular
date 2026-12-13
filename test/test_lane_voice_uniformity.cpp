@@ -22,7 +22,7 @@
 //   DIR-SLOT0-ROW-INERT closed (resolver step 4) it has reached its terminus: EMPTY.
 //
 // Headless reach (honest scope): the harness drives the ENGINE + headless-constructible
-// MANAGER layers (PatternEngine/SequencerEngine/WarpBank/SpreadManager/SpreadResolver/
+// MANAGER layers (PatternEngine/SequencerEngine/WarpBank/SpreadResolver/
 // SandsTopology). The Monsoon-module-layer sites (MonsoonSandsManager's warpDelegated_ mirror
 // from topo.owner, MonsoonExpanderManager's direction push + combineLOR, the editor store
 // accessors) need live expander modules and are listed in the RESIDUALS block below — they
@@ -34,7 +34,6 @@
 #include "PatternEngine.hpp"
 #include "SequencerEngine.hpp"
 #include "WarpF.hpp"
-#include "managers/SpreadManager.hpp"
 #include "SpreadInterp.hpp"
 #include "SpreadResolver.hpp"
 #include "SandsTopology.hpp"
@@ -47,7 +46,6 @@
 
 using dotModular::WarpBank;
 using dotModular::VoiceResolver;
-using redDot::SpreadManager;
 
 // ── failure ledger + KNOWN_SEAMS manifest ──────────────────────────────────────
 
@@ -433,46 +431,61 @@ static void U4_warp_dirty_scopes() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// U5 — SPREAD store + interp isolation (SpreadManager — the real Sands write
-// surface): a distinct amount on ONE (v,l) moves THAT cell's interpolated value
-// (vs its SpreadInterp oracle) and no other cell. V1 (slot 0) is the mono
-// self-target for POSITIVE spread (documented no-op) — exercised via NEGATIVE
-// spread, which must INVERT for V1 exactly like any voice.
+// U5 — SPREAD store + interp isolation, on the LIVE store. 16x7 cells.
+// RE-POINTED 2026-12-09. This pinned SpreadManager's spread[16][7], which src/ only ever
+// WROTE -- nothing read it, so the sweep proved the addressing of a store with no consumer.
+// SpreadManager is deleted; the live engine-side store is PatternEngine::cachedPolySpread,
+// published through setPolySpread ("the ONE way to publish a poly spread amount") and read
+// by refreshPolyRandomCell via SpreadInterp::applyPoly on the AUDIO path.
+//
+// Same property, now where it counts: a distinct amount on ONE (v,l) moves THAT cell's
+// interpolated value and NO other. V1 (slot 0) is its own anchor, so positive spread there
+// is a documented no-op (spreadMixEndpoints returns own when target==own and amount>0) --
+// exercised via NEGATIVE spread, which takes the copula route toward the complement and
+// must move V1 like any other voice.
+//
+// Plus what the old sweep could not check: setPolySpread's COVERAGE MASK. Its own comment
+// records why it exists -- the publishers were hand-unrolled in six places, two covering
+// only 4 and 5 lanes, so in MACRO_SOLE the poly voices' VARIATION and LEGATO spread was
+// read from a cell nothing ever wrote and applied as amount 0. V1 got VAR/LEG spread;
+// V2..V16 did not. The mask makes that answerable at the read, so this pins it.
 // ══════════════════════════════════════════════════════════════════════════════
 static void U5_spread_isolation() {
     const std::string F = "U5-spread-isolation";
     PatternEngine pe; fillSlewFamilies(pe);
-    SpreadManager sm(&pe, 16, 0);
+    // Anchor-V1 mode on every lane (the default). follow-CA endpoint selection is U6's and
+    // test_ui_to_resolver's; this sweep is about which CELL the amount reaches.
+    for (int l = 0; l < 7; ++l) pe.spreadTargetMode[l] = 0;
 
     for (int v0 = 0; v0 < 16; ++v0)
         for (int l0 = 0; l0 < 7; ++l0) {
             for (int v = 0; v < 16; ++v)
-                for (int l = 0; l < 7; ++l) sm.setSpread(v, l, 0.f);
+                for (int l = 0; l < 7; ++l) pe.setPolySpread(v, l, 0.f);
             const float amount = (v0 == 0) ? -0.75f : 0.75f;
-            sm.setSpread(v0, l0, amount);
-            if (sm.getSpread(v0, l0) != amount) {
-                expectCell(false, F, v0, l0, "SpreadManager store round-trip failed");
+            pe.setPolySpread(v0, l0, amount);
+
+            if (pe.cachedPolySpread[v0][l0] != amount) {
+                expectCell(false, F, v0, l0, "cachedPolySpread round-trip failed");
                 continue;
             }
 
-            bool ok = true; char buf[160]; buf[0] = 0;
-            // (a) the target cell matches the SpreadInterp oracle for its amount...
-            for (int s = 0; s < 16 && ok; ++s) {
-                const float original = redDot::SpreadInterp::polySlewedPub(pe, l0, v0, s);
-                const float want = redDot::SpreadInterp::applyAnchorV1Only(pe, l0, s, original, amount);
-                const float got = sm.getInterpolatedValue(v0, l0, s);
-                if (got != want) {
-                    std::snprintf(buf, sizeof buf, "cell (%d,%d) step %d: got %.9g want %.9g",
-                                  v0, l0, s, (double)got, (double)want);
-                    ok = false;
-                }
-            }
-            // ...and actually MOVED (no drop) — for at least one step.
+            bool ok = true; char buf[200]; buf[0] = 0;
+            // (a) COVERAGE: the zero-fill wrote every lane of every voice, so the mask is
+            //     full -- the VAR/LEG hole the setter's comment describes cannot be open.
+            for (int v = 0; v < 16 && ok; ++v)
+                for (int l = 0; l < 7 && ok; ++l)
+                    if (!pe.polySpreadWritten(v, l)) {
+                        std::snprintf(buf, sizeof buf,
+                                      "spread coverage mask missing (%d,%s) -- a reader would "
+                                      "take amount 0 from a cell nothing wrote", v, LANE_NAME[l]);
+                        ok = false;
+                    }
+            // (b) the target cell actually MOVED off its own raw draw.
             if (ok) {
                 bool moved = false;
                 for (int s = 0; s < 16 && !moved; ++s)
-                    if (sm.getInterpolatedValue(v0, l0, s)
-                        != redDot::SpreadInterp::polySlewedPub(pe, l0, v0, s)) moved = true;
+                    if (redDot::SpreadInterp::applyPoly(pe, l0, v0, s, pe.cachedPolySpread[v0][l0])
+                        != redDot::SpreadInterp::polySlewed(pe, l0, v0, s)) moved = true;
                 if (!moved) {
                     std::snprintf(buf, sizeof buf,
                                   "spread %.2f on (%d,%s) moved nothing (self-target or drop)",
@@ -480,13 +493,14 @@ static void U5_spread_isolation() {
                     ok = false;
                 }
             }
-            // (b) every OTHER cell still reads its own raw draw (no leak).
+            // (c) every OTHER cell still reads its own raw draw -- no leak. This is the
+            //     addressing test: a setter that wrote the wrong cell shows up here.
             for (int v = 0; v < 16 && ok; ++v)
                 for (int l = 0; l < 7 && ok; ++l) {
                     if (v == v0 && l == l0) continue;
                     for (int s = 0; s < 16; ++s) {
-                        const float orig = redDot::SpreadInterp::polySlewedPub(pe, l, v, s);
-                        if (sm.getInterpolatedValue(v, l, s) != orig) {
+                        const float orig = redDot::SpreadInterp::polySlewed(pe, l, v, s);
+                        if (redDot::SpreadInterp::applyPoly(pe, l, v, s, pe.cachedPolySpread[v][l]) != orig) {
                             std::snprintf(buf, sizeof buf,
                                           "(%d,%s) spread leaked into (%d,%s) step %d",
                                           v0, LANE_NAME[l0], v, LANE_NAME[l], s);

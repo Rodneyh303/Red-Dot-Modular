@@ -4,7 +4,6 @@
 #include "../engines/PatternEngine.hpp"
 #include "../engines/SequencerEngine.hpp"
 #include "../VoiceResolver.hpp"   // kVoiceSlots (voiceSlot convention)
-#include "SpreadManager.hpp"
 
 namespace redDot {
 
@@ -20,20 +19,13 @@ namespace redDot {
  *   - the global syncEditorToPatternEngine(VoiceState) (Macro's editor is
  *     store-backed; the write path goes through the store, never this)
  *   - getDisplayProbability (both arities)
- *   - the per-voice setSpread/getSpread wrappers (callers use spreadMgr directly)
  *   - monsoonModule (write-only field)
- *   - MacroSpreadManager (its 2-arg fan-out lives on as setSpreadAll below —
- *     clamp and loop copied verbatim; SpreadManager::setMacroSpread was deleted
- *     as dead code — it clamped to [0,1] while spread values are bipolar)
  *
  * Live surface:
  *   - East  (per-voice): ctor + syncEditorToPatternEngine(voiceSlot, state)
- *                        + spreadMgr per-voice setSpread push (each frame).
- *   - Macro (global):    ctor (monoContext=true) + setSpreadAll
+ *   - Macro (global):    ctor
  *                        + syncPatternEngineToEditor(state, viewVoiceSlot).
  *
- * monoContext=true (Macro) makes spreadMgr's V1 interpolation read the MONO
- * draw (true self-target), regardless of numVoices. East passes false.
  */
 
 struct SandsParameterManager {
@@ -41,35 +33,20 @@ struct SandsParameterManager {
   SequencerEngine* sequencerEngine = nullptr;  // For active voice count
   int numVoices = 7;  // voice-slot count this manager guards (East: 15 = V2..V16)
 
-  // Spread manager handles interpolation
-  // Uses SequencerEngine to determine average from active voices only
-  SpreadManager spreadMgr;
-
+  // spreadMgr (SpreadManager) and setSpreadAll DELETED 2026-12-09, with the struct
+  // itself. The 2026-12-08 pass removed SpreadManager's CALCULATING half and left its
+  // storage: a spread[16][7] array that src/ only ever WROTE. Nothing read it -- the
+  // audio path reads the store (Monsoon::getSpread, MonsoonExpanderManager), the bars
+  // read SandsProbView ("Bars and out cannot diverge because there is one producer",
+  // SandsEditorFeed), and getInterpolatedValue had become a hollow test-only oracle
+  // delegating to SpreadInterp. So the writes were work with no reader.
+  //
+  // The ctor's startVoice and monoContext parameters went with it: both existed only to
+  // configure spreadMgr, so they are gone from the signature rather than left as unused
+  // arguments at the two call sites.
   SandsParameterManager(PatternEngine* pe = nullptr, SequencerEngine* se = nullptr,
-                        int nVoices = 7, int startVoice = 0, bool monoContext = false)
-    : patternEngine(pe), sequencerEngine(se), numVoices(nVoices),
-      spreadMgr(pe, nVoices, startVoice) {
-    // monoContext: this manager IS the mono master (V1) display — mark its
-    // spreadMgr so V1 interpolates from the MONO draw (true self-target).
-    spreadMgr.monoContext = monoContext;
-    // Set SequencerEngine so SpreadManager can track active voices
-    // Voice-count bookkeeping uses only requested polyphony
-    if (se) {
-      spreadMgr.setSequencerEngine(se);
-    }
-  }
-
-  // Global spread (Macro): the same value on EVERY slot (0..15) — the global
-  // mode has no per-voice variation. (Was MacroSpreadManager::setSpread, which
-  // fanned only to its ctor's numVoices (7) — voices 8+ read 0 spread.)
-  void setSpreadAll(int lane, float value) {
-    if (lane >= 0 && lane < 7) {
-      float clamped = rack::math::clamp(value, -1.0f, 1.0f);
-      for (int v = 0; v < dotModular::VoiceResolver::kVoiceSlots; ++v) {
-        spreadMgr.setSpread(v, lane, clamped);
-      }
-    }
-  }
+                        int nVoices = 7)
+    : patternEngine(pe), sequencerEngine(se), numVoices(nVoices) {}
 
   // ── WRITE direction (East): editor grid → engine raw draws for ONE voice ────
   // voiceIdx is voiceSlot (1=V2, ..., 15=V16) — the caller (polyVoice())

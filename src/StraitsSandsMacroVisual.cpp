@@ -64,7 +64,8 @@ extern Plugin* pluginInstance;
 
  // Spread mod-arcs (bipolar -1..1). Queued during construction, attached after
     // all controls (z-order). Effective spread = mod->spreadEffective[lane] (the
-    // CV-modulated value); set = the SPREAD_* param. Both normalised (v+1)/2.
+    // CV-modulated value); set = the stored value (getGlobalSpread). Both normalised
+    // (v+1)/2. (Was "the SPREAD_* param" -- those ids were deleted 2026-12-09.)
    
 
 struct StraitsSandsMacroVisualWidget : ModuleWidget,
@@ -157,7 +158,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             []() { return true; },
             storeResolver());
 
-        paramMgr = new SandsParameterManager(nullptr, nullptr, 7, 0, true);   // monoContext: V1 interpolates from the MONO draw
+        paramMgr = new SandsParameterManager(nullptr, nullptr, 7);
         flushSpreadArcs();   // attach spread mod-arcs on top of the trimpots
 
         // dot.modular connect mark (brand mark; greyed when no Monsoon attached).
@@ -299,7 +300,8 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
     }
 
     // LOR is STORE-BACKED (MVC step 1: LOR de-param). Macro's GLOBAL LOR lives in the store's
-    // dedicated globalLor[12] array (lane*3 + c), NOT East's per-slot lorBase[336] -- Macro's
+    // dedicated globalLor[21] array (7 lanes x 3, lane*3 + c; [12] in the 4-lane era), NOT
+    // East's per-slot lorBase[336] -- Macro's
     // LOR is global, not per-voice. globalLor is the array the ENGINE already reads
     // (MonsoonSandsManager getGlobalLor) and that already persists (PersistenceManager
     // editorGlobalLor). The 12 globalDnaId params were a redundant mirror of it; removing them
@@ -428,11 +430,11 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         if (paramMgr->patternEngine != pe) {
             paramMgr->patternEngine             = pe;
             paramMgr->sequencerEngine           = se;
-            paramMgr->spreadMgr.patternEngine   = pe;
-            paramMgr->spreadMgr.sequencerEngine = se;
         }
 
-        auto* mod = static_cast<StraitsSandsMacroVisual*>(module);
+        // No `mod` local here any more: deleting the four setSpreadAll pushes (see the note
+        // further down) removed step()'s last use of it, and the declaration stayed behind as a
+        // -Wunused-variable warning. Anything below that needs the module casts at its own site.
 
         if (!initialized) {
             loadLOR();
@@ -466,13 +468,13 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         //    (Macro only owns lanes 0..3 when Mono delegates them — the manager handles
         //    ownership by reading from the correct expander.)
 
-        // Spread: processDNA has already applied CV offset to SPREAD_REST/MEL/OCT params.
-        // Read effective values here for SpreadManager display.
-        paramMgr->setSpreadAll(0, mod->spreadEffective[0]);
-        paramMgr->setSpreadAll(1, mod->spreadEffective[1]);
-        paramMgr->setSpreadAll(2, mod->spreadEffective[2]);
-        paramMgr->setSpreadAll(3, mod->spreadEffective[3]);
-        // (Spread target mode pulled from the engine by SpreadManager — no push needed.)
+        // The four setSpreadAll pushes DELETED 2026-12-09, with SpreadManager. They were a
+        // FOUR-LINE UNROLL over seven lanes writing into an array nothing read, so lanes 4..6
+        // were never pushed and it made no difference. The 2026-12-09 lane renumber changed
+        // WHICH four it covered (MEL/OCT/QMIX/REST became MEL/OCT/QMIX/VAR) and no test
+        // noticed, because the destination had no reader -- which is the argument for
+        // deleting it rather than widening it to seven. spreadEffective itself is still
+        // filled lane-generically by MonsoonSandsManager and read for display.
 
         // CV applied at control rate in Monsoon::process() — base + cv*atten*scale.
 
@@ -511,7 +513,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         pullLOR();   // store -> this editor's edit values (was saveLOR, which pushed the other way)
         // (syncPatternEngineToEditor DELETED — CC_PROMPT_UI_TO_RESOLVER_SPEC step 2: its
         //  probability writes were dead the same frame — the loop below overwrote all 7
-        //  lanes from the ONE accessor — and its SpreadManager::getInterpolatedValue path
+        //  lanes from the ONE accessor — and its getInterpolatedValue path
         //  was the last SpreadInterp-in-UI bar composition outside the accessor.)
         // ── The bars read the ONE accessor (CC_PROMPT_UI_TO_RESOLVER_SPEC step 2) ──
         // Every lane, every step, the DISPLAYED voice's slot — ONE expression for
@@ -675,22 +677,17 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
 
     // (the mix-in SEND grid labels MOVED with the strip — the send column headers
     // now draw on the SandsMacroSendSubpanel. The CRV header stays here.)
-    void draw(const DrawArgs& args) override {
-        ModuleWidget::draw(args);
-        NVGcontext* vg = args.vg;
-
-        // (P1/G1 no-hide: the old V1 atten-masking rectangle was removed — Macro's left
-        // attenuverters are always visible, including on the V1 tab.)
-
-        // Nothing extra is painted here now: the send column headers moved to the
-        // SandsMacroSendSubpanel (see the note above). The font is still faced in case a
-        // header returns. The leftover `head`/`anchorMM` scaffolding was removed — it was
-        // set but never drawn, and the GCC build warned -Wunused-but-set-variable on both.
-        auto font = APP->window->loadFont(rack::asset::system("res/fonts/DejaVuSans-Bold.ttf"));
-        if (!font) font = APP->window->uiFont;
-        if (!font) return;
-        nvgFontFaceId(vg, font->handle);
-    }
+    // No draw() override. Removing the V1 atten-masking rectangle (P1/G1 no-hide: Macro's left
+    // attenuverters are always visible, including on the V1 tab) took away the only thing this
+    // override drew. What was left behind was `ModuleWidget::draw(args)` followed by a theme
+    // flag, a font load, an unused heading colour and an anchor lambda nobody called -- no
+    // nvgFill, nvgStroke, nvgText or nvgBeginPath anywhere in the body. So the override already
+    // meant exactly ModuleWidget::draw(args), and the colour and the lambda were the
+    // -Wunused-but-set-variable pair in this file.
+    //
+    // Deleting it also stops a stray nvgFontFaceId. It ran AFTER ModuleWidget::draw had drawn
+    // the children, so it changed nothing here and only left the font bound for whatever drew
+    // next.
 };
 
 // (pubSlewedLane_ DELETED with the old change-fingerprint gate — CC_PROMPT_UI_TO_RESOLVER_SPEC

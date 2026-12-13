@@ -274,7 +274,8 @@ int main() {
             { "src/dsp/engines/SequencerEngine.hpp", "polyRandomSrc" },
             { "src/dsp/engines/SequencerEngine.cpp", "polyRandomSrc" },
             { "src/dsp/engines/PatternEngine.hpp",   "polyRandomSrc" },
-            { "src/dsp/managers/SpreadManager.hpp",  "polyRandomSrc" },
+            // SpreadManager.hpp probe DROPPED 2026-12-09 -- the file is deleted, so an
+            // absence probe over it would pass for the wrong reason.
             { "src/StraitsEastSandsVisual.cpp",      "polyRandomSrc" },
             { "src/StraitsSandsMacroVisual.cpp",     "polyRandomSrc" },
             // The mono-feeder raw reads (executeModeA/B/Subdivided + checkpoint + ghost).
