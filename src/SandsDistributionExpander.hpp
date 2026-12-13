@@ -50,6 +50,7 @@
 #include "dsp/LaneMapping.hpp"   // SandsLaneNames (the canonical lane-name table)
 #include "ui/ModuleLookupCore.hpp"  // the topology epoch + lookupMemoizedT
 #include "dsp/SandsDistributionRole.hpp"  // the dual-role walk (rack-free, unit-tested)
+#include "dsp/DistributionTierSurface.hpp"  // the surface the ONE publisher (MonsoonSandsManager) reads through
 #include "ui/SandsSnap.hpp"      // the guest mixin (the host's snap harvest reads it)
 #include "ui/RateManager.hpp"  // redDot::RateManager -- the cadence authority
 
@@ -129,10 +130,38 @@ namespace SandsDistributionIds {
 
 // (the role walk lives in dsp/SandsDistributionRole.hpp — rack-free and
 // unit-tested there; the module feeds it the production predicates below.)
-struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
+struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest,
+                                   redDot::DistributionTierSurface {
 
     // ── THE ROLE (host detection, memoized by the topology epoch) ────────────
     std::atomic<bool> macroRole{false};   // CROSS-VOICE (Macro host) vs PER-VOICE
+
+    // ── DistributionTierSurface: this module hosts the tier directly, so the ports ARE its
+    // own inputs[] at base 0 (the standalone's modInputId numbering), the role is the live
+    // topology walk, and the module is itself. The fold's implementation (SandsFold) maps the
+    // same (lane, param) through the frozen union instead. The ONE publisher
+    // (MonsoonSandsManager) reads the jacks through these and no longer touches inputs[] here.
+    rack::engine::Input* distModPort(int lane, int param) override {
+        const int id = SandsDistributionIds::modInputId(lane, param);
+        if (id < 0 || id >= (int) inputs.size()) return nullptr;
+        return &inputs[id];
+    }
+    bool distMacroRole() override { return resolveMacroRole(); }
+    rack::engine::Module* asModule() override { return this; }
+
+    // ── THE PHASE-DISTORTION STORE MOVED (CC_FIX_PHASE_STORE_ON_SUBPANEL): the
+    // eight-set PhaseDistStore lived HERE (§14's adopted model made this expander
+    // its owner) and now lives on SandsPhaseDistSubpanel — the phase AUTHORING
+    // surface, self-contained like the standalone PhaseDistortion module. This
+    // expander only ever shared the distribution MATHS with the phase tier, not a
+    // reason to share a MODULE: Distribution modifies probabilities; phase
+    // distortion modifies transport — the surprise dependency (the subpanel inert
+    // until a Distribution expander existed) is GONE. The persistence block moved
+    // with the store (the same additive key "phaseDistSets" on the subpanel's JSON;
+    // a stale key left by pre-move patches is simply unread here). This expander
+    // keeps its distribution role unchanged (probabilities — the deltas, the role
+    // walk, the seating below).
+
 
     // ── THE PHASE-DISTORTION STORE MOVED (CC_FIX_PHASE_STORE_ON_SUBPANEL): the
     // eight-set PhaseDistStore lived HERE (§14's adopted model made this expander
