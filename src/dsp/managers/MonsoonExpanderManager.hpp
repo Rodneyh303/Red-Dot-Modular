@@ -2,6 +2,7 @@
 #include <rack.hpp>
 #include <array>   // D17's PopulationSig joins the P-B std::array plane (ARRAY_CONTAINER_AUDIT)
 #include "../MacroTierSurface.hpp"   // the Macro tier's host, whichever module hosts it
+#include "../DistributionTierSurface.hpp"   // the distribution tier's host (standalone expander OR fold)
 #include "../SandsTopology.hpp"   // for SandsTopology::Inputs (the presence authority target)
 #include "../../ui/RateManager.hpp"   // THE compute-rate authority (rack-free core — CC_PROMPT_RATE_MANAGER_START)
 
@@ -144,6 +145,12 @@ struct MonsoonExpanderManager {
     // same cache and the manager runs ONE publish path. Was StraitsSandsMacroVisual*, which
     // is why a fold-hosted Macro published nothing at all.
     redDot::MacroTierSurface*    cachedMacroSandsVisual           = nullptr;
+    // THE DISTRIBUTION TIER'S HOST, not necessarily the standalone expander. Typed as the
+    // shared surface (dsp/DistributionTierSurface.hpp) so a fold hosting the same tier sets the
+    // same cache and the manager runs ONE distribution publish path. Before this the publish
+    // lived in SandsDistributionExpander::process(), so a fold-hosted distribution published
+    // nothing at all (Rodney: "folds macro - no sign of distribution modulation").
+    redDot::DistributionTierSurface* cachedDistTier               = nullptr;
 
     int scaleExpanderCount              = 0;
     int dnaExpanderCount                = 0;
@@ -173,6 +180,7 @@ struct MonsoonExpanderManager {
         //cachedDeepStraitsSandsWestExpander = nullptr;
         cachedEastSandsVisual            = nullptr;
         cachedMacroSandsVisual           = nullptr;
+        cachedDistTier                   = nullptr;
 
         scaleExpanderCount              = 0;
         //dnaExpanderCount                = 0;
@@ -312,6 +320,17 @@ struct MonsoonExpanderManager {
                             cachedMacroSandsVisual = s;
                             macroSandsVisualCount++;
                         }
+                    }
+
+                    // THE SAME CLAIM FOR THE DISTRIBUTION TIER. Both the standalone
+                    // SandsDistributionExpander and a fold hosting the Distribution band answer
+                    // DistributionTierSurface; both hop through here (neither has a cache slot of
+                    // its own). Claiming it is what makes the ONE publisher (MonsoonSandsManager)
+                    // read a fold's distribution jacks at all -- without it the fold hops through,
+                    // nothing sets the cache, and no distribution mod reaches the engine.
+                    if (!cachedDistTier) {
+                        if (auto* s = dynamic_cast<redDot::DistributionTierSurface*>(curr))
+                            cachedDistTier = s;
                     }
 
                     // Hop-through modules (no cache slot): observer/follower suite modules (Lantern;
