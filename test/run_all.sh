@@ -804,6 +804,16 @@ if [ -z "$filter" ] || [[ "lockstep" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+if [ -z "$filter" ] || [[ "rangestrip" == *"$filter"* ]]; then
+  echo "macro range strip one home:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  macro range strip SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_macro_range_strip_one_home.py"; then
+    note_fail "macro range strip one home"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "portcfg" == *"$filter"* ]]; then
   echo "container port config:"
   if [ -z "$PYBIN" ]; then
