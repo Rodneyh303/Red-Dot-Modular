@@ -74,8 +74,12 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                         dotModular::ShapeQuery, dotModular::Bind, dotModular::Reload> {
     SandsVisualEditorV4*       visualEditor = nullptr;
     SandsParameterManager*     paramMgr     = nullptr;
-    // rangeLabel_ lived here until 2026-12-13. It was initialised to "GLOBAL" and never
-    // written, so the shared strip body passes that literal directly.
+    // Two members died here on 2026-12-13, one on each side of this merge, and BOTH
+    // removals are wanted -- the conflict was only that each branch kept the other's.
+    // maskStroke_ (the paint-stroke before-state) went when the shared Macro builder took
+    // over onMaskToggle/onMaskStrokeEnd and brought its own shared_ptr<MaskStroke> (#518).
+    // East keeps its own. rangeLabel_ was a caption buffer initialised to "GLOBAL" and
+    // never written anywhere, so the shared strip body passes that literal direct (#521).
     TabButtonGroup*            tabGroup     = nullptr;
 
     // The shared Macro builder (buildSandsMacroEditor) constructs the lane editor + voice
