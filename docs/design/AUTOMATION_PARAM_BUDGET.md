@@ -154,6 +154,9 @@ display and for the right-click/menu path, not as an automation mechanism.
   but expect it rather than discover it.
 - **The mapping UI and its persistence are undesigned.** A slot must address which control in
   which group; `EditorState` indices give the addressing, the picker is the work.
+  `MOD_ASSIGNMENT_DIRECTION.md` reaches the same picker from the CV side — assignable mod slots
+  in place of fixed per-param jacks. If both get built they should share one table and one
+  picker, since a pool slot and a CV slot differ only in where the value arrives from.
 - **Moving the Micro's cents off params changes how they persist** — through JSON rather than
   free with `params[]`. Fine under the no-backward-compatibility rule, but it is a real change,
   not a reclassification.
