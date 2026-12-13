@@ -56,13 +56,29 @@ SELF = "ui/SandsVisualEditorV4.hpp"
 # builder. A temporary, NAMED exception, not a silent one.
 ALLOW_EAST = "StraitsEastSandsVisual.cpp"
 
-NEW_RE = re.compile(r"\bnew\s+SandsVisualEditorV4\b")
+# Qualifier-tolerant on purpose. `new dotModular::WarpCurveEditor()` is how the shared builder
+# actually spells it, and an unqualified-only pattern missed it -- so check (3) was passing on two
+# COMMENTS in that file that contain the bare words, while a real qualified construction anywhere
+# went unseen. Hence both: the optional `ns::` prefix here, and _code() below.
+NEW_RE = re.compile(r"\bnew\s+(?:\w+\s*::\s*)*SandsVisualEditorV4\b")
+
+
+def _code(line: str) -> str:
+    """The line with a trailing // comment removed.
+
+    Checks (1)-(3) scan for construction and callback wiring, which are code events. A comment
+    naming `new WarpCurveEditor` is documentation, not a second construction site, and counting
+    it let the builder's own check pass without the builder constructing anything. Check (4)
+    already stripped comments for exactly this reason; these now do too.
+    """
+    i = line.find("//")
+    return line if i < 0 else line[:i]
 
 # The curve editor (WarpCurveEditor) is constructed in exactly these two files: the shared
 # builder every module/subpanel/band routes through, and the popup, which IS the editor's home.
 WARP_BUILDER = "ui/WarpCurveEditorBuild.hpp"
 WARP_HOME = "ui/WarpCurvePopup.hpp"
-WARP_NEW_RE = re.compile(r"\bnew\s+WarpCurveEditor\b")
+WARP_NEW_RE = re.compile(r"\bnew\s+(?:\w+\s*::\s*)*WarpCurveEditor\b")
 
 # ── The SHARED CONTROL GRIDS (added on review, 2026-12-09) ───────────────────────────────
 # A band and its standalone subpanel are two fronts over ONE store, so their control grid must
@@ -131,7 +147,8 @@ def main() -> int:
         if rel.startswith("deprecated/"):
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        for i, line in enumerate(text.splitlines(), 1):
+        for i, raw in enumerate(text.splitlines(), 1):
+            line = _code(raw)
             if NEW_RE.search(line):
                 new_hits.append((rel, i))
             if WARP_NEW_RE.search(line):
