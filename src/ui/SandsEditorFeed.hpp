@@ -37,6 +37,54 @@ namespace redDot {
 // A NULL MONSOON CLEARS THE PLAYHEADS rather than leaving them where they were. The editor
 // keeps lanePlayStep across frames, so without this the chevrons freeze on whatever step was
 // live when the cable came out, and the panel reads as running while the engine is gone.
+// ── the Macro voice-range strip: ONE body, both fronts ───────────────────────────────────────
+// The strip is four pushes that have to travel together: the committed row, the PENDING
+// wireframe, the modViz gate that draws it, and the output mask under it. They were written
+// twice -- here for the fold band, and inline in StraitsSandsMacroVisual::step() for the panel
+// -- and the copies were NOT the same. The panel had all four; feedMacroEditor had only
+// setRangeState. So a folded Macro showed the committed window and nothing else: no LOR mod
+// arcs, no painted mask. Rodney, 2026-12-13, feel-testing the fold: "LOR modulation but no mod
+// arcs", and the same panel standalone was fine.
+//
+// What made it survive is that SandsMacroHostBand.hpp said "The feed and the standalone share
+// feedMacroEditor, so the fold and the panel cannot [drift]" -- an invariant asserted in a
+// comment that the code did not hold, because the standalone never called it. The comment
+// stopped anyone looking. lint_macro_range_strip_one_home.py now holds it instead.
+//
+// The label is the literal "GLOBAL": the panel passed a rangeLabel_ member that was initialised
+// to "GLOBAL" and never written anywhere, so the two were already identical.
+inline void feedMacroRangeStrip(SandsVisualEditorV4* ed, Monsoon* m) {
+    if (!ed || !m) return;
+    SequencerEngine& eng = m->engine;
+
+    // The committed row. The read cell is the shared Macro FRAME's cell, not the displayed
+    // voice's own: reading the voice's cell made the row track whichever tab was selected, and
+    // "global" means voice-independent. The display reads the EFFECTIVE accessor (C1b: base
+    // live + CV committed at the phrase), so what the strip shows is what the engine plays.
+    int ml = 16, mo = 0, mr = 0;
+    SequencerEngine::LaneDir md;
+    eng.effectiveMacroRowLor(ml, mo, mr, md);
+    const int rp = eng.started() ? eng.macroFrameRead() : -1;
+    const int sg = eng.macroFrameSign();
+    ed->setRangeState(std::max(1, ml), mo, mr, rp, sg, false, "GLOBAL");
+
+    // The WIREFRAME row -- base + PENDING, the live-modulated window. This is the LOR mod arc:
+    // the editor draws it only where it diverges from what plays, in "the mod-arc red family"
+    // (SandsVisualEditorV4.hpp). Without it there is modulation with nothing to see.
+    int pl = 16, po = 0, pr = 0;
+    SequencerEngine::LaneDir pd;
+    eng.effectiveMacroRowPreview(pl, po, pr, pd);
+    ed->setRangePreview(pl, po, pr);
+
+    // The gate the wireframe draws under -- the same flag that gates the spread arcs
+    // (SandsMacroVisualBuild.hpp), so the two mod displays turn on and off together.
+    ed->previewViz = m->modVizMacro;
+
+    // The mask surface reads the ENGINE's effective pattern (display-reads-engine): cycle =
+    // all-lit, range = the window, painted = the ANCHORED working copy.
+    ed->setRangeMask(true, eng.effectiveOutputMaskMacro());
+}
+
 inline void feedMacroEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) {
     if (!ed) return;
     if (!m) { ed->clearPlaySteps(); return; }
@@ -94,20 +142,7 @@ inline void feedMacroEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) 
                    : calcPlayhead(ph, ownLen, ownOff, ownRot));
     }
 
-    // ── the voice-range strip: the GLOBAL row, one value for every tab ──
-    // The read cell is the shared Macro FRAME's cell, not the displayed voice's own: reading
-    // the voice's cell made the row track whichever tab was selected, and "global" means
-    // voice-independent.
-    {
-        int mL = 16, mO = 0, mR = 0;
-        int ml = 16, mo = 0, mr = 0;
-        SequencerEngine::LaneDir md;
-        eng.effectiveMacroRowLor(ml, mo, mr, md);
-        mL = std::max(1, ml); mO = mo; mR = mr;
-        const int rp = eng.started() ? eng.macroFrameRead() : -1;
-        const int sg = eng.macroFrameSign();
-        ed->setRangeState(mL, mO, mR, rp, sg, false, "GLOBAL");
-    }
+    feedMacroRangeStrip(ed, m);
 }
 
 // The EAST tier's feed, as StraitsEastSandsVisual::step() does it.
