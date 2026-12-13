@@ -722,11 +722,10 @@ struct WarpBank {
     //     own (non-delegated) cells — delegated cells mirror Macro entirely, the
     //     resolver's standing law. Param index order = the expander's
     //     P1/P2/TILT/LEVEL/MASS/WARP (0..5).
-    //   distPublishSeq[2] — the publishers' per-block heartbeats (index 0 = the
-    //     macro-role publisher, 1 = the per-voice publisher): Monsoon::process
-    //     watches them and DROPS a publisher's plane when its heartbeat freezes
-    //     (module deleted / bypassed — a vanished expander must not leave deltas
-    //     latched; the publish overwrites, nothing latches, including death).
+    //   (distPublishSeq is GONE — CC_PROMPT_FOLD_DIST_MOD_NO_READER. It was the two publishers'
+    //     per-block heartbeats, watched by Monsoon::process to drop a plane when a FOREIGN
+    //     publisher's process() froze. The publisher is now Monsoon's own manager producer,
+    //     which clears a detached surface's plane directly, so the heartbeat has no reader.)
     //   distDeltasActive — the fold's single gate, maintained by Monsoon's set/clear
     //     accessors (true on any nonzero write; recomputed on every clear).
     //   distSend[v][lane][p] — the MACRO SEND SUBPANEL's per-voice send amounts (the
@@ -755,7 +754,6 @@ struct WarpBank {
     float    distGlobalDelta[LANES][DPARS]          = {};
     float    distOwnDelta[VOICES][LANES][DPARS]     = {};
     float    distSend[VOICES][LANES][DPARS];
-    uint32_t distPublishSeq[2]                      = {};
     bool     distDeltasActive                       = false;
 
     // The neutral-default constructor: everything zero/identity except the atom LEVEL,
