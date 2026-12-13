@@ -864,6 +864,11 @@ fi
 # clock included, because the engine falls behind real time. Its consumers run at STEP rate
 # (engine) and FRAME rate (display). CC_PROMPT_EAST_DIST_PER_VOICE_MOD.md found this and left
 # the divider as an open question long enough for it to be hit in Rack; hence a gate.
+# BROADENED 2026-12-12: it now also enforces the spec's own ENFORCEMENT line -- "there is NO
+# public 'compute now' and NO raw divider" -- across all of src/. A divider may FEED a tier
+# (rateManager.advance(Rate::X, div.process())); it may not GATE work with an `if`, because
+# then the module owns the cadence instead of the manager. Remaining holdouts live in
+# test/lint_rate_manager_allowlist.txt with reasons, so the debt is visible and shrinks.
 # Skipped by the name filter unless it matches "distcadence".
 if [ -z "$filter" ] || [[ "distcadence" == *"$filter"* ]]; then
   echo "dist mod publish cadence:"

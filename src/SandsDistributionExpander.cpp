@@ -56,12 +56,64 @@ bool SandsDistributionExpander::resolveMacroRole() {
 }
 
 void SandsDistributionExpander::process(const ProcessArgs&) {
-    // CONTROL RATE, not audio rate (see the long note at controlDiv_ in the header). Everything
-    // below is publish work whose consumers run at step rate (the engine) or frame rate (the
-    // display), so running it per sample bought nothing and cost up to ~3,584 warp-cell
-    // evaluations per sample in mirror rebuilds.
-    if (!controlDiv_.process()) return;
+    // NO GATE HERE, deliberately. The divider only FEEDS the Control tier; the manager decides
+    // when the publish runs (see the note at controlDiv_ in the header, and
+    // CC_PROMPT_RATE_MANAGER_SPEC.md: "there is NO public 'compute now' and NO raw divider").
+    rateManager.advance(redDot::Rate::Control, controlDiv_.process());
+    rateManager.dispatch(redDot::Rate::Control);
 
+    // The heartbeat is NOT part of the producer, and that is load-bearing: a producer only runs
+    // when its fingerprint MOVED, so a steady CV would never run it -- and a frozen heartbeat is
+    // exactly what Monsoon's watchdog reads as "this publisher died", which would then clear a
+    // perfectly live plane after 0.5 s. Liveness is a property of the TICK, not of the inputs, so
+    // it rides ticked() instead.
+    if (rateManager.ticked(redDot::Rate::Control)) {
+        if (Monsoon* m = redDot::lookupMonsoon(this))
+            ++m->editor.warp.distPublishSeq[macroRole.load(std::memory_order_relaxed) ? 0 : 1];
+    }
+}
+
+// compare(): did any input the produce reads move? EARLY-OUT on the first one that did.
+// The test is kPubEps against the SAME shadow the produce publishes from (lastGlob_/lastOwn_),
+// so this returns false for exactly the changes the produce would have discarded -- sub-eps
+// jitter never reaches the produce at all. The manager gates this on everRan, so the first run
+// always happens and the shadow is always valid here.
+bool SandsDistributionExpander::publishCompare_() {
+    namespace ID = SandsDistributionIds;
+    const bool macro = resolveMacroRole();                     // memoized by the topology epoch
+    if (macro != macroRole.load(std::memory_order_relaxed)) return true;   // role flip
+
+    Monsoon* m = redDot::lookupMonsoon(this);
+    if (!m) return false;                                      // isolated: nothing to publish into
+
+    // The per-voice publish targets the SHARED-SELECTED voice, so a voice switch is an input
+    // change even when every jack is still -- without this its zero-and-rebuild would not fire.
+    if (!macro && m->engine.pe.displayedVoice().v != lastOwnSlot_) return true;
+
+    // Explicit pointer, not `const auto&`: the ternary decays both arrays to
+    // float(*)[PARAMS_PER_LANE], so a reference would bind to a temporary pointer. Correct
+    // either way, but the pointer says what it is.
+    const float (*shadow)[ID::PARAMS_PER_LANE] = macro ? lastGlob_ : lastOwn_;
+    for (int l = 0; l < ID::LANES; ++l)
+        for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
+            const int   id = ID::modInputId(l, p);
+            const float d  = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
+            if (std::fabs(d - shadow[l][p]) > kPubEps) return true;
+        }
+    return false;
+}
+
+// capture(): nothing to store. The produce IS the capture here -- publishMacroSends/
+// publishOwnMods write lastGlob_/lastOwn_ for exactly the params they published, macroRole for
+// the role and lastOwnSlot_ for the slot, which is every field compare() reads. Re-storing them
+// would mean a second scan of the 56 jacks per change for no gain, and writing the shadow for
+// params the produce did NOT publish would be WRONG: a CV drifting slower than kPubEps per tick
+// would have its drift absorbed each tick and would never accumulate past the threshold, so it
+// would never publish at all.
+void SandsDistributionExpander::publishCapture_() {}
+
+// The work. Identical to what process() used to do inline, moved behind the declaration.
+void SandsDistributionExpander::publishProduce_() {
     // The role is a TOPOLOGY answer — event-driven via the epoch memo above.
     const bool macro    = resolveMacroRole();
     const bool wasMacro = macroRole.load(std::memory_order_relaxed);
@@ -90,10 +142,6 @@ void SandsDistributionExpander::process(const ProcessArgs&) {
 
     if (macro) publishMacroSends(m);
     else       publishOwnMods(m);
-
-    // The heartbeat (Monsoon::process's watchdog stamp — bumped every control tick we
-    // live, on OUR role's slot: 0 = the cross-voice publisher, 1 = per-voice).
-    ++m->editor.warp.distPublishSeq[macro ? 0 : 1];
 }
 
 // ── the CROSS-VOICE publish (Macro host): the jacks' unit deltas land in
