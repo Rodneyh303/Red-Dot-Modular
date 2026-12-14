@@ -441,7 +441,10 @@ void PersistenceManager::fromJson(Monsoon* m, json_t* root) {
     // trusting the file — the Macro visual's tab re-selection guards again anyway.
     if (auto j = json_object_get(root, "macroViewVoice")) {
         const int v = (int)json_integer_value(j);
-        m->macroViewVoice = (v >= 1 && v <= 16) ? v : 1;
+        // Through the setter: it publishes sendVoice_ as well, so a patch loads with the
+        // sends knobs already on the stored voice. A fold band only PULLS the tab from this
+        // field, so nothing downstream would publish it.
+        m->setMacroViewVoice((v >= 1 && v <= 16) ? v : 1);
     }
     if (auto j = json_object_get(root, "eastViewVoice")) {
         const int v = (int)json_integer_value(j);
