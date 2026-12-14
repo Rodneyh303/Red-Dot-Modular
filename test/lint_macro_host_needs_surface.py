@@ -36,6 +36,25 @@ import pathlib
 import re
 import sys
 
+
+_LINE_COMMENT_RE  = re.compile(r"//[^\n]*")
+_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+def _code(src):
+    """`src` with comments removed. Match against this, never the raw text.
+
+    This gate looks for a container that builds a band from kSandsMacroHostDescriptor and
+    checks it declares MacroTierSurface. Both halves were matched against raw source, so
+    commenting out the real `, redDot::MacroTierSurface` base and leaving any comment that
+    named it still PASSED -- the container would host the band with no surface, which is the
+    dead-spread-knob bug this gate exists for. Proven by mutation 2026-12-14. It has no
+    comment-borne opt-out, so stripping both comment forms wholesale is safe here.
+
+    Fourth gate in this tree found trusting documentation: see #519 and the note in
+    lint_sends_band_geometry.
+    """
+    return _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", src))
+
 # Descriptors whose band hosts the Macro tier. Add the East fold's when that model returns.
 MACRO_HOST_DESCRIPTORS = ("kSandsMacroHostDescriptor",)
 
@@ -61,7 +80,7 @@ def main() -> int:
 
     for path in files:
         rel = path.relative_to(root).as_posix()
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = _code(path.read_text(encoding="utf-8", errors="replace"))
         # strip // comments so a descriptor named in prose is not mistaken for a construction
         code = "\n".join(ln.split("//", 1)[0] for ln in text.splitlines())
 
