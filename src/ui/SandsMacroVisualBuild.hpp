@@ -37,6 +37,7 @@
 #include "Controls.hpp"             // Tag_Grey_Trim_Bar (the trimpot face)
 #include "GoldPolyPort.hpp"         // redDot::GoldPolyPort (the themed poly port)
 #include "FlatPort.hpp"             // redDot::FlatPJ301MPort — the framebuffer-free jack
+#include "SandsLaneGridBuild.hpp"   // buildSandsLaneGrid — the lane x col grid, shared with East
 #include "OwnerCell.hpp"            // DirCell
 #include "ModuleLookup.hpp"         // redDot::lookupMonsoon (Monsoon resolution at the call site)
 #include "../StraitsSandsMacroVisual.hpp"  // StraitsMacroVisualIds (cvId/dirModId/vlCvId/
@@ -90,27 +91,27 @@ void buildSandsMacroControls(W* w, const ControlSite& site,
     // param_spr (7), param_dir (7) and input_dir_mod (7). The loop below already ran
     // POLY_LANES; only this comment said otherwise.
     // Anchor row = editor lane el; store/id = the same lane (identity).
-    for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
-        // FlatPJ301MPort, not PJ301MPort: 28 jacks here (7 lanes x L/O/R/Spread), each of
-        // which would otherwise own a FramebufferWidget. #508 put the Distribution band's 56
-        // mod jacks on the flat port and deliberately left every other jack on the stock one,
-        // so a patch holding both bands would be its own A/B. Rodney ran that comparison on
-        // the fold, 2026-12-13: "distribution jacks are drawn fast, folds macro jacks (lor,
-        // spread) are slow to draw like before." These are those jacks.
-        for (int c = 0; c < 4; ++c)
-            w->template bindInput<redDot::FlatPJ301MPort>(
-                "input_cv_" + std::to_string(el) + "_" + std::to_string(c), cvId(el,c));
-        // STORE-BACKED (MVC step 1d): global attenuverters (engine-indexed store).
-        for (int c = 0; c < 4; ++c) {
-            static const char* CN[4] = {"Length","Offset","Rotation","Spread"};
-            const std::string albl = std::string(EDN[el]) + " " + CN[c] + " CV depth";
-            auto* k = redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(w,
-                "param_atten_" + std::to_string(el) + "_" + std::to_string(c), resolveMon,
-                -1.f, 1.f, 0.f, albl,
-                [el, c](Monsoon& m)          { return m.getGlobalAtten(el, c); },
-                [el, c](Monsoon& m, float v) { m.setGlobalAtten(el, c, v); });
-            if (k) w->leftAttenuverters.push_back(k);
-        }
+    // The lane x column grid -- 28 CV jacks and 28 attenuverters -- is ONE body, shared with
+    // East, in ui/SandsLaneGridBuild.hpp. The anchors, loop bounds and id arithmetic live there
+    // so the two fronts cannot drift; what stays here is what is genuinely Macro's: the GLOBAL
+    // store plane, the flat port, the full-word column labels, and the leftAttenuverters list.
+    //
+    // FlatPJ301MPort, not PJ301MPort: 28 jacks, each of which would otherwise own a
+    // FramebufferWidget. #508 put the Distribution band's 56 mod jacks on the flat port and
+    // deliberately left every other jack on the stock one, so a patch holding both bands would
+    // be its own A/B. Rodney ran that comparison on the fold, 2026-12-13: "distribution jacks
+    // are drawn fast, folds macro jacks (lor, spread) are slow to draw like before." These are
+    // those jacks. East is still on GoldPolyPort, which is why the port is a policy.
+    {
+        static const char* CN[4] = {"Length", "Offset", "Rotation", "Spread"};
+        redDot::buildSandsLaneGrid<redDot::FlatPJ301MPort>(
+            w, resolveMon, redDot::GlobalPlane{},
+            [](int lane, int col) { return StraitsMacroVisualIds::cvId(lane, col); },
+            EDN, CN, "CV depth",
+            [](redDot::FlatPJ301MPort*) {},   // the flat port has no theme hook
+            [](W* ww, redDot::StoreKnob<Monsoon>* k, int, int) {
+                if (k) ww->leftAttenuverters.push_back(k);
+            });
     }
 
     // Per-lane global SPREAD trimpots — anchor param_spr_<el>, store the same lane.
