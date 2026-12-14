@@ -29,10 +29,13 @@ namespace SandsGrid {
     static constexpr float LANE_TOP   = 14.f;   // top of lane 0 — identical on all three
     static constexpr float LANE_H     = 13.f;   // one lane height everywhere (Option B: 14→13)
     // q-mix is a full lane at index 2. Engine supports 7 strands (Phase 1 complete).
-    static constexpr int   MONO_LANES = 7;      // MEL, OCT, QMIX, REST, ACCENT, VARIATION, LEGATO
+    // All three of these are dsp/LaneMapping.hpp's POLY_LANE_COUNT, the tree's one lane-count
+    // literal, and are DEFINED from it so none can be forgotten in a lane-count change. The
+    // include is one-way (SandsGrid -> LaneMapping), so this is the direction that works.
+    static constexpr int   MONO_LANES = POLY_LANE_COUNT;  // MEL, OCT, QMIX, REST, ACCENT, VARIATION, LEGATO
     // SANDS CONSOLIDATION Step 1: VARIATION + LEGATO are now FULL poly lanes (no longer mono-only).
     // All three families (Mono/East/Macro) carry the full uniform 7-lane set.
-    static constexpr int   POLY_LANES = 7;      // MEL, OCT, QMIX, REST, ACCENT, VARIATION, LEGATO
+    static constexpr int   POLY_LANES = POLY_LANE_COUNT;
     // EAST_LANES is POLY_LANES, and is DEFINED as it so the two cannot drift apart. It was a
     // second 7 written out longhand, left from when VARIATION and LEGATO were mono-only; the
     // Sands consolidation gave every family the same seven and nothing has distinguished them
