@@ -104,13 +104,11 @@ void buildSandsMacroControls(W* w, const ControlSite& site,
     // those jacks. East is still on GoldPolyPort, which is why the port is a policy.
     {
         static const char* CN[4] = {"Length", "Offset", "Rotation", "Spread"};
-        redDot::buildSandsLaneGrid(
+        redDot::buildSandsLaneGrid<redDot::FlatPJ301MPort>(
             w, resolveMon, redDot::GlobalPlane{},
             [](int lane, int col) { return StraitsMacroVisualIds::cvId(lane, col); },
             EDN, CN, "CV depth",
-            [](W* ww, const std::string& anchor, int id) {
-                ww->template bindInput<redDot::FlatPJ301MPort>(anchor, id);
-            },
+            [](redDot::FlatPJ301MPort*) {},   // the flat port has no theme hook
             [](W* ww, redDot::StoreKnob<Monsoon>* k, int, int) {
                 if (k) ww->leftAttenuverters.push_back(k);
             });

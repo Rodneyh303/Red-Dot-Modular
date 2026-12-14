@@ -70,7 +70,7 @@ struct VoicePlane {
 //              is nothing to pass as a type argument. Both spell it cvId and both build it from
 //              redDot::sandsTierIds::laneColId, so the two callables are the same arithmetic
 //              over each tier's own CV_START.
-template <class W, class Plane, class CvId, class BindJack, class AfterAtten>
+template <class CvPort, class W, class Plane, class CvId, class ThemePort, class AfterAtten>
 inline void buildSandsLaneGrid(W* w,
                                const std::function<Monsoon*()>& resolveMon,
                                const Plane& plane,
@@ -78,14 +78,26 @@ inline void buildSandsLaneGrid(W* w,
                                const char* const* laneNames,
                                const char* const (&colNames)[4],
                                const char* depthSuffix,
-                               BindJack bindJack,
+                               ThemePort themePort,
                                AfterAtten afterAtten) {
     if (!w) return;
     for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
+        // bindInput<CvPort> is called HERE, beside the anchor literal, and NOT handed to a
+        // caller-supplied lambda. That is deliberate and it is the whole reason this signature
+        // looks the way it does. audit_anchor_bind.py reads a bind as one textual call site:
+        // anchor, bind method, template args, id expression, store fields, all adjacent. Behind
+        // a `bindJack(w, anchor, id)` callable the anchor literal and the bindInput call end up
+        // in different files, the audit sees 28 anchors with no bind on EACH panel, and
+        // re-recording the golden would pin "this panel wires nothing for input_cv_" -- quietly
+        // dropping the protection the gate exists for. The port stays a policy (Macro is on
+        // FlatPJ301MPort after #522, East on GoldPolyPort), it is just a TEMPLATE argument
+        // rather than a lambda, so the call site keeps its shape.
+        // The themer rides as bindInput's own third argument -- East themes its ports, Macro
+        // passes an empty one. bindInput returns void, so there is nothing to decorate after.
         for (int col = 0; col < 4; ++col)
-            bindJack(w,
-                     "input_cv_" + std::to_string(lane) + "_" + std::to_string(col),
-                     cvId(lane, col));
+            w->template bindInput<CvPort>(
+                "input_cv_" + std::to_string(lane) + "_" + std::to_string(col),
+                cvId(lane, col), std::function<void(CvPort*)>(themePort));
 
         for (int col = 0; col < 4; ++col) {
             const std::string label =

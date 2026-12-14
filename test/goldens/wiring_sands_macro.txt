@@ -10,13 +10,14 @@
 #   not mapping, and PAIRS compares control sets between two panels. Moving such
 #   a switch is safe only as a verbatim relocation; MERGING two of them (step 5)
 #   needs a unit test over every (index, param) pair.
-# store-field coverage at record time: 6 bound family lines with a field, 5 without.
-input_cv_	bindInput	redDot::FlatPJ301MPort	cvId(el,c)	-
+# store-field coverage at record time: 5 bound family lines with a field, 6 without.
+@buildSandsLaneGrid	call	redDot::FlatPJ301MPort	GlobalPlane	-
+input_cv_	bindInput	CvPort	cvId(lane, col)	-
 input_dir_mod_	bindInput	redDot::GoldPolyPort	dirModId(lane)	-
 input_vlor_cv_	bindInput	redDot::FlatPJ301MPort	vlCvId(item)	-
 input_vlor_dir_mod	bindInput	redDot::GoldPolyPort	vlorDirModId()	-
 output_prob_	bindOutput	redDot::GoldPolyPort	StraitsMacroVisualIds::PROB_OUT_START + el	-
-param_atten_	bindStoreKnob	Monsoon, redDot::Tag_Grey_Trim_Bar	-	getGlobalAtten,setGlobalAtten
+param_atten_	bindStoreKnob	Monsoon, redDot::Tag_Grey_Trim_Bar	-	-
 param_dir_	bindWidget	DirCell	-	getGlobalDir,getMonsoon,setGlobalDir
 param_spr_	bindStoreKnob	Monsoon, redDot::Tag_Grey_Trim_Bar	-	getGlobalSpread,setGlobalSpread
 param_vlor_atten_	bindStoreKnob	Monsoon, redDot::Tag_Grey_Trim_Bar	-	getVoiceLorAttenMacro,setVoiceLorAttenMacro

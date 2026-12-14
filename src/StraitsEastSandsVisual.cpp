@@ -557,15 +557,11 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 p->lightTheme = [mod]() { Monsoon* m = mod ? redDot::lookupMonsoon(mod) : nullptr;
                                            return m && m->lightTheme; };
             };
-            redDot::buildSandsLaneGrid(
+            redDot::buildSandsLaneGrid<redDot::GoldPolyPort>(
                 this, [this]() { return getMonsoon(); },
                 redDot::VoicePlane{[this]() { return currentSlot(); }},
                 [](int lane, int col) { return StraitsEastVisualIds::cvId(lane, col); },
-                EDN, CN, "depth",
-                [themeCfg](StraitsEastSandsVisualWidget* ww, const std::string& anchor, int id) {
-                    ww->bindInput<redDot::GoldPolyPort>(
-                        anchor, id, std::function<void(redDot::GoldPolyPort*)>(themeCfg));
-                },
+                EDN, CN, "depth", themeCfg,
                 [](StraitsEastSandsVisualWidget*, redDot::StoreKnob<Monsoon>*, int, int) {});
         }
 

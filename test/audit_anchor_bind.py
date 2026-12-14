@@ -744,6 +744,40 @@ def _strip_comments(text):
     return text
 
 
+# ── shared builders ──────────────────────────────────────────────────────────────────────────
+# A panel that hands part of its wiring to a shared builder still has to be pinned, and the
+# per-call-site record above cannot do it: once the port is a template argument and the store is
+# a policy object, the bind inside the shared body reads `bindInput<CvPort>` and `plane.get`,
+# which name no concrete type at all. Both panels then record the IDENTICAL row, so pointing
+# East at the global plane -- a per-voice panel silently editing Macro's store -- would not move
+# the golden. That is the one axis the sharing parameterises, so it is the one the golden most
+# needs.
+#
+# The concrete arguments DO exist, at the TIER's call site. This records them as their own row.
+# Add a builder here when a new one is extracted; the definition is skipped, only calls count.
+_SHARED_BUILDERS = ("buildSandsLaneGrid",)
+_SHARED_BUILDER_RE = re.compile(
+    r'\b(' + "|".join(_SHARED_BUILDERS) + r')\s*'
+    r'(<[^<>]*(?:<[^<>]*>[^<>]*)*>)?\s*\(')
+# A policy object passed by value: redDot::GlobalPlane{}, VoicePlane{...}. Named by convention
+# so a new plane is picked up without touching this file.
+_POLICY_RE = re.compile(r'\b(?:[A-Za-z_]\w*::)*([A-Z]\w*Plane)\b')
+
+
+def _shared_builder_rows(text):
+    """(builder, template-args, policies) for each CALL to a shared builder in `text`."""
+    out = []
+    for m in _SHARED_BUILDER_RE.finditer(text):
+        before = text[max(0, m.start() - 60):m.start()]
+        if re.search(r'(?:inline\s+)?void\s+$', before):
+            continue        # the definition, not a call
+        targs = _WS_RE.sub(" ", m.group(2)[1:-1]).strip() if m.group(2) else "{}"
+        args = _args_after(text, m.end() - 1)
+        policies = sorted(set(_POLICY_RE.findall(args)))
+        out.append((m.group(1), targs, ",".join(policies) if policies else "-"))
+    return out
+
+
 def read_wiring(widget_paths):
     """Return a sorted list of wiring lines (one per bound control family)."""
     rows = {}   # anchor-name -> (kind, widget, id_expr, store_fields)
@@ -784,6 +818,8 @@ def read_wiring(widget_paths):
                 field_misses += 1
             store = ",".join(fields) if fields else "-"
             rows[anchor] = (method, widget, id_expr, store)
+        for builder, targs, policies in _shared_builder_rows(text):
+            rows["@" + builder] = ("call", targs, policies, "-")
     lines = []
     for anchor in sorted(rows):
         method, widget, id_expr, store = rows[anchor]
