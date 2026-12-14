@@ -1392,13 +1392,10 @@ struct Monsoon : Module {
         engine.pe.rebuildWarpMirrorAll();
         recomputeDistDeltasActive();
     }
-    // The watchdog state (consumed in Monsoon::process): per-publisher heartbeat
-    // shadows + idle accumulators. The expander bumps editor.warp.distPublishSeq[role]
-    // every block; a 0.5 s freeze with deltas live ⟹ the publisher is gone (deleted /
-    // bypassed) ⟹ drop its plane — a vanished expander must not leave deltas latched
-    // (the publish-overwrites law, extended to cover death).
-    uint32_t distWatchSeq_[2]  = {0, 0};
-    float    distWatchIdle_[2] = {0.f, 0.f};
+    // (The distribution watchdog state is GONE — CC_PROMPT_FOLD_DIST_MOD_NO_READER. The
+    // distribution publisher moved into this module's own manager producer, which clears a
+    // detached surface's plane directly by pointer change, so there is no foreign heartbeat to
+    // watch. distPublishSeq / distWatchSeq_ / distWatchIdle_ are removed.)
     // The SUBGATE watchdog: identical law for the Straits subgate base's global
     // delta plane (slot 0) and the subpanels' per-voice planes (slot 1 — shared
     // by both subpanels; either living keeps it fresh, both gone drops them).

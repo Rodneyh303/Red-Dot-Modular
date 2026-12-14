@@ -929,6 +929,21 @@ if [ -z "$filter" ] || [[ "distcadence" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# single distribution publisher: CC_PROMPT_FOLD_DIST_MOD_NO_READER. The distribution mod planes
+# (distGlobalDelta/distOwnDelta) must be PUBLISHED from exactly one place -- the manager's Control
+# producer (publishDistProduce_). A second publisher (e.g. a fold given its own process()) is the
+# exact drift this closed. Skipped unless the name filter matches "distpublisher".
+if [ -z "$filter" ] || [[ "distpublisher" == *"$filter"* ]]; then
+  echo "single distribution publisher:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  single distribution publisher SKIPPED (no python found)
+"
+  elif ! "$PYBIN" "$here/lint_single_distribution_publisher.py"; then
+    note_fail "single distribution publisher"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "globallorwriter" == *"$filter"* ]]; then
   echo "globalLor single writer:"
   if [ -z "$PYBIN" ]; then

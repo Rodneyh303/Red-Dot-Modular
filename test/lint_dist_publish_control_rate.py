@@ -30,9 +30,12 @@ TWO CHECKS:
    Today both entries are the second kind -- Keppel and Woodlands are MIDI MPE in/out, and
    there is no Midi tier.
 
-2. THE MODULE PIN. SandsDistributionExpander must declare its publish at Rate::Control, feed
-   the tier, and hold NO gate of its own -- the specific regression that cost a person a
-   Rack session.
+2. THE PRODUCER PIN. The distribution publish must be a producer declared at Rate::Control.
+   CC_PROMPT_FOLD_DIST_MOD_NO_READER moved it OFF SandsDistributionExpander (which had no
+   process() a fold could call) and onto MonsoonSandsManager as a declared Control producer
+   (publishDistProduce_). This pins the publish at Control in its new home, and fails if it is
+   ever declared at another tier -- the specific regression (per-sample distribution work) that
+   cost a person a Rack session, now guarded at the manager.
 
 WHAT THIS DELIBERATELY DOES NOT CHECK: that a producer is declared at the RIGHT tier. Nothing
 textual can know that probability belongs at Control rather than Sample; that lives in the
@@ -49,8 +52,38 @@ GATE = re.compile(r"if\s*\(\s*!?\s*([A-Za-z_]\w*[Dd]iv\w*)\s*\.process\s*\(\s*\)
 # `advance(<tier>, fooDiv.process())` -- the divider as a FEED. Always fine.
 FEED = re.compile(r"advance\s*\([^,]+,\s*[A-Za-z_]\w*\s*\.process\s*\(\s*\)\s*\)")
 
-DIST_CPP = "src/SandsDistributionExpander.cpp"
-DIST_HPP = "src/SandsDistributionExpander.hpp"
+# The distribution publish's new home (CC_PROMPT_FOLD_DIST_MOD_NO_READER): the manager's
+# declared Control producer, not the expander's process().
+PUB_CPP = "src/dsp/managers/MonsoonSandsManager.cpp"
+# The dist producer's own produce fn -- the thing that marks WHICH declareProducer call is the
+# distribution one (the same file also declares the Macro producer). The tier is read off the
+# ENCLOSING declareProducer's first argument (see dist_producer_tier_is_control below), so a
+# change of tier (Control -> Sample/etc.) is caught even though the Macro producer stays Control.
+DIST_PRODUCE_FN = "publishDistProduce_"
+
+
+def dist_producer_tier_is_control(cpp: str) -> bool:
+    """True iff the declareProducer call that contains publishDistProduce_ opens at Rate::Control.
+
+    Comment-stripped text is passed in. The lambda bodies contain `;`, so a single
+    `declareProducer(Rate::Control[^;]*publishDistProduce_` regex cannot span the call. Instead
+    find publishDistProduce_, walk back to the nearest `declareProducer(`, and read its first
+    argument -- so the check targets THIS producer (not the Macro one) and fails if its tier
+    moves off Control.
+    """
+    # Split into declareProducer CALL segments (one declareProducer to the next). The function
+    # DEFINITION `void ...::publishDistProduce_(` sits BEFORE the first declareProducer, so it is
+    # outside every segment and cannot be mistaken for the call. The segment that mentions
+    # publishDistProduce_ is the distribution producer's; read its opening Rate.
+    starts = [m.start() for m in re.finditer(r"\bdeclareProducer\b", cpp)]
+    if not starts:
+        return False
+    bounds = starts + [len(cpp)]
+    for a, b in zip(bounds, bounds[1:]):
+        seg = cpp[a:b]
+        if DIST_PRODUCE_FN in seg:
+            return re.match(r"declareProducer\s*\(\s*redDot::Rate::Control\b", seg) is not None
+    return False
 
 
 def strip_comments(text: str) -> list[str]:
@@ -99,24 +132,15 @@ def main() -> int:
                 continue
             gates_found.append(f"{rel}:{i}: `{code.strip()[:70]}`")
 
-    # ── 2. the module pin ─────────────────────────────────────────────────────────────
-    for rel in (DIST_CPP, DIST_HPP):
-        if not (root / rel).is_file():
-            problems.append(f"{rel} is missing -- retarget this gate, do not delete it")
-    if not problems:
-        cpp = "\n".join(strip_comments((root / DIST_CPP).read_text(encoding="utf-8", errors="replace")))
-        hpp = "\n".join(strip_comments((root / DIST_HPP).read_text(encoding="utf-8", errors="replace")))
-        if not re.search(r"declareProducer\s*\(\s*redDot::Rate::Control", hpp + cpp):
-            problems.append("SandsDistributionExpander declares no producer at Rate::Control -- "
-                            "its publish is not under the manager's cadence")
-        if not re.search(r"advance\s*\(\s*redDot::Rate::Control", cpp):
-            problems.append("SandsDistributionExpander never feeds the Control tier "
-                            "(rateManager.advance(Rate::Control, ...))")
-        if not re.search(r"dispatch\s*\(\s*redDot::Rate::Control", cpp):
-            problems.append("SandsDistributionExpander never dispatches the Control tier, "
-                            "so its declared producer would never run")
-        if "RateManager" not in hpp:
-            problems.append("SandsDistributionExpander owns no RateManager")
+    # ── 2. the producer pin ───────────────────────────────────────────────────────────
+    if not (root / PUB_CPP).is_file():
+        problems.append(f"{PUB_CPP} is missing -- retarget this gate, do not delete it")
+    else:
+        cpp = "\n".join(strip_comments((root / PUB_CPP).read_text(encoding="utf-8", errors="replace")))
+        if not dist_producer_tier_is_control(cpp):
+            problems.append("the distribution publish (publishDistProduce_) is not declared at "
+                            f"Rate::Control in {PUB_CPP} -- its publish is not at the control "
+                            "tier (moved off Rate::Control, or the producer is gone)")
 
     if gates_found or problems:
         print("lint_dist_publish_control_rate: FAIL")

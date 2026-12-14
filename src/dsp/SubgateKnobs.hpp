@@ -142,7 +142,10 @@ namespace SubgateKnobs {
     // either — publish-overwrites).
     //
     // publishSeq — the per-publisher heartbeat Monsoon's watchdog shadows
-    // (Mirrors WarpBank::distPublishSeq): [0] = the global publisher (the
+    // (the same per-publisher-heartbeat law the dist planes once used; the dist
+    // heartbeat itself was retired when that publish moved into Monsoon's own
+    // manager — CC_PROMPT_FOLD_DIST_MOD_NO_READER — but the SUBGATE publishers are
+    // still foreign modules, so theirs stays): [0] = the global publisher (the
     // subgate BASE, bumped every block it lives), [1] = the per-voice publisher
     // (the SUBPANELS — shared slot; either subpanel living keeps the plane
     // fresh). Session-lived like the deltas they vouch for; never persisted.

@@ -8,6 +8,7 @@
 //#include "../../MonsoonSandsExpander.hpp"
 #include "../../StraitsSandsMacroVisual.hpp"
 #include "MonsoonExpanderManager.hpp"
+#include "../DistributionTierSurface.hpp"          // the distribution publish reads its jacks through this (standalone OR fold)
 #include "../../MonsoonCantonment.hpp"             // the publish block below dereferences core.graph — complete type required (ExpanderManager.hpp only forward-declares)
 #include "../../MonsoonChangeAlleyV2.hpp"           // V2 shares the pin contract
 #include "../SandsTopology.hpp"   // step 3b: readStrand owner migration
@@ -868,12 +869,182 @@ void MonsoonSandsManager::publishGlobalCapture_(Monsoon& ownerMon) {
     publishSig_ = img;
 }
 
+// ── RATE MANAGER (CC_PROMPT_FOLD_DIST_MOD_NO_READER): the DISTRIBUTION mod publish ──────────
+// Moved out of SandsDistributionExpander::process() so a FOLD -- which has no process() -- gets
+// the SAME publish as the standalone. Each surface (the standalone expander, a fold band) reaches
+// its own mod jacks through DistributionTierSurface; this ONE place reads them and writes the
+// WarpBank planes. The Macro publish's shape (above), applied to distribution.
+//
+// compare_: did any jack the produce reads move past kDistPubEps, or did the surface/role/slot/
+// delegation change? Early-outs on the first. The shadow it tests against is the SAME one the
+// produce writes (distSig_.lastGlob/lastOwn), so sub-eps jitter never reaches the produce.
+bool MonsoonSandsManager::publishDistCompare_(Monsoon& ownerMon) {
+    constexpr int LANES = dotModular::WarpBank::LANES, DPARS = dotModular::WarpBank::DPARS;
+    auto* surf = ownerMon.expanderManager.cachedDistTier;
+    if ((uintptr_t) surf != distSig_.tier) return true;   // attach / detach / swap
+    if (!surf) return false;                               // settled: no distribution tier attached
+    const bool macro = surf->distMacroRole();
+    if (macro != distSig_.macroRole) return true;          // role flip
+    // The per-voice publish targets the SHARED-selected voice, so a voice switch is an input
+    // change (its zero-and-rebuild must fire); a delegation flip is one too (a delegated lane is
+    // skipped and its row zeroed). The Macro publish consults neither.
+    if (!macro) {
+        const int slot = engine.pe.displayedVoice().v;
+        if (slot != distSig_.lastOwnSlot) return true;
+        for (int l = 0; l < LANES; ++l)
+            if (engine.pe.warpDelegated(slot, l) != distSig_.lastDelegated[l]) return true;
+    }
+    const auto& shadow = macro ? distSig_.lastGlob : distSig_.lastOwn;
+    for (int l = 0; l < LANES; ++l)
+        for (int p = 0; p < DPARS; ++p) {
+            const float d = surf->distModVoltage(l, p) * 0.1f;
+            if (std::fabs(d - shadow[l][p]) > kDistPubEps) return true;
+        }
+    return false;
+}
+
+// capture_: nothing to store. The produce IS the capture -- publishDistMacroSends_/
+// publishDistOwnMods_ write the shadow for exactly the params they published. Re-storing a param
+// the produce did NOT publish would let a CV drifting slower than kDistPubEps per tick absorb its
+// drift each tick and never cross the threshold, so it would never publish at all.
+void MonsoonSandsManager::publishDistCapture_() {}
+
+void MonsoonSandsManager::resetDistShadow_() {
+    distSig_.lastOwnSlot = -1;
+    distSig_.lastDelegated = {};
+    distSig_.lastGlob = {};
+    distSig_.lastOwn  = {};
+}
+
+void MonsoonSandsManager::publishDistProduce_(Monsoon& ownerMon) {
+    auto* surf = ownerMon.expanderManager.cachedDistTier;
+
+    // ATTACH / DETACH / SWAP. The surface pointer changed: drop the plane the PREVIOUS surface
+    // drove and re-publish from scratch. The deltas live in the bank and OUTLIVE the surface
+    // (unlike the Macro scratchpad, which vanishes with its host), so a detach must actively
+    // clear -- this is the whole reason the shadow lives here and not on the surface.
+    if ((uintptr_t) surf != distSig_.tier) {
+        if (distSig_.tier) {
+            if (distSig_.macroRole) ownerMon.clearDistGlobalDeltas();
+            else                    ownerMon.clearDistOwnDeltas();
+        }
+        resetDistShadow_();
+        distSig_.tier      = (uintptr_t) surf;
+        distSig_.macroRole = surf ? surf->distMacroRole() : false;
+    }
+    if (!surf) return;   // no distribution tier attached
+
+    // ROLE FLIP (drag between a Macro host and an East one): drop the plane this surface stops
+    // owning and reset the publish bookkeeping so nothing stale crosses the flip.
+    const bool macro    = surf->distMacroRole();
+    const bool wasMacro = distSig_.macroRole;
+    distSig_.macroRole  = macro;
+    if (macro != wasMacro) {
+        if (wasMacro) ownerMon.clearDistGlobalDeltas();
+        else          ownerMon.clearDistOwnDeltas();
+        distSig_.lastOwnSlot = -1;
+        distSig_.lastGlob = {};
+        distSig_.lastOwn  = {};
+    }
+
+    distZeroedAny_ = false;
+    if (macro) publishDistMacroSends_(ownerMon, surf);
+    else       publishDistOwnMods_(ownerMon, surf);
+    // The fold gate can now go false again: set* only ever RAISES distDeltasActive; only a
+    // publish that wrote a zero over a nonzero delta (cable pull, delegation change, voice
+    // switch) re-evaluates it. Steady modulation never reaches this.
+    if (distZeroedAny_) ownerMon.recomputeDistDeltasActive();
+}
+
+// ── the CROSS-VOICE publish (Macro host): the jacks' unit deltas land in distGlobalDelta -- the
+// Macro-sent component every voice receives. A changed lane rebuilds the FULL lane inline. ──
+void MonsoonSandsManager::publishDistMacroSends_(Monsoon& m, redDot::DistributionTierSurface* surf) {
+    constexpr int LANES = dotModular::WarpBank::LANES, DPARS = dotModular::WarpBank::DPARS;
+    for (int l = 0; l < LANES; ++l) {
+        bool laneDirty = false;
+        for (int p = 0; p < DPARS; ++p) {
+            const float d = surf->distModVoltage(l, p) * 0.1f;
+            if (std::fabs(d - distSig_.lastGlob[l][p]) > kDistPubEps) {
+                if (d == 0.f && distSig_.lastGlob[l][p] != 0.f) distZeroedAny_ = true;
+                m.setDistGlobalDelta(l, p, d);
+                distSig_.lastGlob[l][p] = d;
+                laneDirty = true;
+            }
+        }
+        if (laneDirty) engine.pe.rebuildWarpMirrorLane(l);
+    }
+}
+
+// ── the PER-VOICE publish (East host): the jacks modulate the SHARED-selected voice's own rows
+// (distOwnDelta[slot]). On a voice switch the previously written row is zeroed; a delegated lane
+// takes nothing (and any row it left behind is zeroed). ──
+void MonsoonSandsManager::publishDistOwnMods_(Monsoon& m, redDot::DistributionTierSurface* surf) {
+    constexpr int LANES = dotModular::WarpBank::LANES, DPARS = dotModular::WarpBank::DPARS;
+    const int slot = engine.pe.displayedVoice().v;
+    if (slot != distSig_.lastOwnSlot) {
+        if (distSig_.lastOwnSlot >= 0) {
+            for (int l = 0; l < LANES; ++l) {
+                bool rowHad = false;
+                for (int p = 0; p < DPARS; ++p) {
+                    if (m.editor.warp.distOwnDelta[distSig_.lastOwnSlot][l][p] != 0.f) {
+                        m.setDistOwnDelta(distSig_.lastOwnSlot, l, p, 0.f);
+                        rowHad = true;
+                        distZeroedAny_ = true;
+                    }
+                    distSig_.lastOwn[l][p] = 0.f;
+                }
+                if (rowHad) engine.pe.rebuildWarpMirrorVoiceLane(distSig_.lastOwnSlot, l);
+            }
+        }
+        distSig_.lastOwnSlot = slot;
+    }
+    for (int l = 0; l < LANES; ++l) {
+        bool laneDirty = false;
+        // Delegated lanes take nothing from here (resolveWarpCell passes the own-delta row as
+        // nullptr for a delegated cell), so publishing them would write a value nobody reads and
+        // keep the global distDeltasActive flag true for nothing. Skip, and zero any row left
+        // behind by the lane having been owned a moment ago.
+        distSig_.lastDelegated[l] = engine.pe.warpDelegated(slot, l);
+        if (distSig_.lastDelegated[l]) {
+            bool had = false;
+            for (int p = 0; p < DPARS; ++p) {
+                if (m.editor.warp.distOwnDelta[slot][l][p] != 0.f) {
+                    m.setDistOwnDelta(slot, l, p, 0.f);
+                    had = true;
+                }
+                distSig_.lastOwn[l][p] = 0.f;
+            }
+            if (had) { distZeroedAny_ = true; engine.pe.rebuildWarpMirrorVoiceLane(slot, l); }
+            continue;
+        }
+        for (int p = 0; p < DPARS; ++p) {
+            const float d = surf->distModVoltage(l, p) * 0.1f;
+            if (std::fabs(d - distSig_.lastOwn[l][p]) > kDistPubEps) {
+                if (d == 0.f && distSig_.lastOwn[l][p] != 0.f) distZeroedAny_ = true;
+                m.setDistOwnDelta(slot, l, p, d);
+                distSig_.lastOwn[l][p] = d;
+                laneDirty = true;
+            }
+        }
+        if (laneDirty) engine.pe.rebuildWarpMirrorVoiceLane(slot, l);
+    }
+}
+
 void MonsoonSandsManager::declareRateProducers(redDot::RateManager& rm, Monsoon& ownerMon) {
     rm.declareProducer(
         redDot::Rate::Control,
         [this, &ownerMon]() -> bool { return publishGlobalCompare_(ownerMon); },
         [this, &ownerMon]()           { publishGlobalCapture_(ownerMon); },
         [this, &ownerMon]()           { publishGlobalProduce_(ownerMon); });
+    // The distribution mod publish -- the SECOND Control producer, declared right after the Macro
+    // one ("a Control-rate producer beside publishGlobalProduce_"). Its planes are independent of
+    // the Macro publish's cells, so order between the two does not matter. This is the ONLY
+    // declaration of the distribution publish now; the expander's producer is retired.
+    rm.declareProducer(
+        redDot::Rate::Control,
+        [this, &ownerMon]() -> bool { return publishDistCompare_(ownerMon); },
+        [this]()                      { publishDistCapture_(); },
+        [this, &ownerMon]()           { publishDistProduce_(ownerMon); });
 }
 
 // ──── Scramble Operations ────────────────────────────────────────────────

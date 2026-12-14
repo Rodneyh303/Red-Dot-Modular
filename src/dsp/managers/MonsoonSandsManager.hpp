@@ -5,9 +5,11 @@
 #include <cstdint>
 #include "../engines/SequencerEngine.hpp"
 #include "../SandsTopology.hpp"   // cachedTopo_ — the topology-rebuild fingerprint gate
+#include "../WarpF.hpp"   // dotModular::WarpBank::LANES/DPARS — the distribution shadow's dims
 
 struct MonsoonExpanderManager;
 struct Monsoon;
+namespace redDot { struct DistributionTierSurface; }   // the distribution publish reads through it (full type in the .cpp)
 
 /**
  * MonsoonSandsManager
@@ -38,6 +40,49 @@ public:
 private:
     SequencerEngine& engine;
     PatternEngine& patternEngine;
+
+    // ── RATE MANAGER: the DISTRIBUTION mod publish, the SECOND Control producer this manager
+    // declares (CC_PROMPT_FOLD_DIST_MOD_NO_READER). It was SandsDistributionExpander::process();
+    // it moved here so a fold -- which has no process() -- publishes through the SAME path as the
+    // standalone, each reaching its own mod jacks through DistributionTierSurface. The expander's
+    // producer and controlDiv_ are retired; this one replaces them.
+    //
+    // Compare-in-place form, like the Macro producer and the expander before it: the shadow IS
+    // the change threshold (distSig_.lastGlob/lastOwn + kDistPubEps), so compare_ walks the live
+    // jacks against it and early-outs; capture_ is empty (the produce writes the shadow for
+    // exactly the params it published -- re-storing a param it did NOT publish would let a
+    // slow-drifting CV absorb its drift each tick and never cross the threshold).
+    static constexpr float kDistPubEps = 1e-4f;   // was SandsDistributionExpander::kPubEps
+    bool publishDistCompare_(Monsoon& ownerMon);
+    void publishDistCapture_();
+    void publishDistProduce_(Monsoon& ownerMon);
+    // The two role halves, moved verbatim from the expander (same writes, same order), now
+    // reading the jacks through the surface and writing distSig_ instead of the expander members.
+    void publishDistMacroSends_(Monsoon& ownerMon, redDot::DistributionTierSurface* surf);
+    void publishDistOwnMods_(Monsoon& ownerMon, redDot::DistributionTierSurface* surf);
+    void resetDistShadow_();   // zero the shadow on a surface attach/detach/swap
+
+    // THE DISTRIBUTION PUBLISH SHADOW. These moved OFF the expander (lastGlob_/lastOwn_/
+    // lastDelegated_/lastOwnSlot_) and onto the manager, and the lifetime is the point of the
+    // move: the deltas they shadow live in ownerMon's WarpBank (ONE per Monsoon), the publisher
+    // is ownerMon's manager (ONE per Monsoon), so the bookkeeping is one per Monsoon too. On the
+    // expander they could not be, because two surfaces (a standalone AND a fold) can be cached by
+    // different Monsoons, and because a surface can detach while the bank's deltas persist -- the
+    // shadow must OUTLIVE the surface to clear the plane the detached surface drove. `tier` is
+    // that surface pointer, compared first so an attach/detach/swap re-publishes from scratch
+    // (the Macro publish's macroVis-pointer check, applied to a plane that -- unlike the Macro
+    // scratchpad -- does not vanish with its surface).
+    struct DistPublishSig {
+        uintptr_t tier = 0;          // the surface last published through (attach/detach/swap)
+        bool      macroRole = false; // the role last published (flip detect + which plane to clear)
+        int       lastOwnSlot = -1;  // the per-voice slot whose own row this last wrote
+        // std::array (the P-B form the ARRAY_CONTAINER_AUDIT mandates in src/dsp; the expander's
+        // versions were bare C-arrays but lived in src/, outside that gate's scope).
+        std::array<bool, dotModular::WarpBank::LANES> lastDelegated = {};
+        std::array<std::array<float, dotModular::WarpBank::DPARS>, dotModular::WarpBank::LANES> lastGlob = {};
+        std::array<std::array<float, dotModular::WarpBank::DPARS>, dotModular::WarpBank::LANES> lastOwn  = {};
+    } distSig_{};
+    bool distZeroedAny_ = false;   // per-publish scratch: a publish wrote a zero over a nonzero delta
 
     // RATE MANAGER (S4): publishGlobal's producer halves — D17 compare-in-place form.
     // compare_ walks the LIVE inputs field-by-field against publishSig_ (the typed

@@ -889,26 +889,12 @@ void Monsoon::process(const ProcessArgs& args) {
     // boundary, the same contract as the CA/Sands pending machinery (G4 lock-gating,
     // audit #377). See the gated drain after expanderManager.sync().
 
-    // The distribution send-bus watchdog (see the state comment in Monsoon.hpp): the
-    // SandsDistributionExpander republishes its deltas + bumps its role's heartbeat
-    // every CONTROL TICK (/32-ish — 1.5 kHz, see its controlDiv_); the 0.5 s idle bound
-    // below leaves ~750x margin over that tick, so dividing the publish cannot trip this
-    // watchdog. A frozen heartbeat with deltas live means that publisher is gone
-    // (deleted / bypassed) — drop its plane so nothing latches. Audio thread, same
-    // writer discipline as the rebuild switch above.
-    for (int pi = 0; pi < 2; ++pi) {
-        if (editor.warp.distPublishSeq[pi] != distWatchSeq_[pi]) {
-            distWatchSeq_[pi]  = editor.warp.distPublishSeq[pi];
-            distWatchIdle_[pi] = 0.f;
-        } else if (editor.warp.distDeltasActive) {
-            distWatchIdle_[pi] += args.sampleTime;
-            if (distWatchIdle_[pi] >= 0.5f) {
-                distWatchIdle_[pi] = 0.f;
-                if (pi == 0) clearDistGlobalDeltas();   // the cross-voice publisher died
-                else         clearDistOwnDeltas();      // the per-voice publisher died
-            }
-        }
-    }
+    // (The distribution send-bus watchdog was RETIRED with CC_PROMPT_FOLD_DIST_MOD_NO_READER.
+    // It existed to drop a plane when a FOREIGN publisher — SandsDistributionExpander::process()
+    // — stopped ticking (deleted / bypassed). The publisher is now THIS module's own manager
+    // producer, which cannot "die" relative to Monsoon's process, and which clears the plane the
+    // instant its cached surface pointer changes — detach is detected directly, not inferred from
+    // a frozen heartbeat. So the heartbeat (distPublishSeq) and this block are gone.)
 
     // The SUBGATE watchdog (the same law, the Straits subgate publishers): the
     // subgate BASE bumps editor.subgate.publishSeq[0] every block it lives

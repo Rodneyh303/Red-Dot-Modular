@@ -50,8 +50,8 @@
 #include "dsp/LaneMapping.hpp"   // SandsLaneNames (the canonical lane-name table)
 #include "ui/ModuleLookupCore.hpp"  // the topology epoch + lookupMemoizedT
 #include "dsp/SandsDistributionRole.hpp"  // the dual-role walk (rack-free, unit-tested)
+#include "dsp/DistributionTierSurface.hpp"  // the surface the ONE publisher (MonsoonSandsManager) reads through
 #include "ui/SandsSnap.hpp"      // the guest mixin (the host's snap harvest reads it)
-#include "ui/RateManager.hpp"  // redDot::RateManager -- the cadence authority
 
 using namespace rack;
 
@@ -129,10 +129,24 @@ namespace SandsDistributionIds {
 
 // (the role walk lives in dsp/SandsDistributionRole.hpp — rack-free and
 // unit-tested there; the module feeds it the production predicates below.)
-struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
+struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest,
+                                   redDot::DistributionTierSurface {
 
     // ── THE ROLE (host detection, memoized by the topology epoch) ────────────
     std::atomic<bool> macroRole{false};   // CROSS-VOICE (Macro host) vs PER-VOICE
+
+    // ── DistributionTierSurface: this module hosts the tier directly, so the ports ARE its
+    // own inputs[] at base 0 (the standalone's modInputId numbering), the role is the live
+    // topology walk, and the module is itself. The fold's implementation (SandsFold) maps the
+    // same (lane, param) through the frozen union instead. The ONE publisher
+    // (MonsoonSandsManager) reads the jacks through these and no longer touches inputs[] here.
+    rack::engine::Input* distModPort(int lane, int param) override {
+        const int id = SandsDistributionIds::modInputId(lane, param);
+        if (id < 0 || id >= (int) inputs.size()) return nullptr;
+        return &inputs[id];
+    }
+    bool distMacroRole() override { return resolveMacroRole(); }
+    rack::engine::Module* asModule() override { return this; }
 
     // ── THE PHASE-DISTORTION STORE MOVED (CC_FIX_PHASE_STORE_ON_SUBPANEL): the
     // eight-set PhaseDistStore lived HERE (§14's adopted model made this expander
@@ -153,119 +167,19 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
     // drag-end") and by onExpanderChange when the left link is not family.
     // Consumed by the HOST's step() poll/consumer (ui/SandsSnap.hpp).
 
-    // ── CROSS-VOICE publisher state: the deltas themselves live in MONSOON's bank
-    // (WarpBank::distGlobalDelta / distOwnDelta — see the send-bus plumbing block
-    // below for why the bank owns them, not this module); here only the
-    // change-gate shadows (what THIS expander last published) + the bookkeeping.
-    // POST-form only: the distribution expander's jacks are raw unit CV (no
-    // Macro-side attenuverter), so there is no pre/post pair to carry — the
-    // per-voice scaling lives in the receiving side's send amounts (the Macro
-    // send subpanel, when it lands).
-
-    // ── PER-VOICE bookkeeping: the last selected slot whose own-mod row this
-    // expander wrote. On a voice-switch the previously written row is CLEARED
-    // (a CV modulating voice 3 must not keep modulating it after the user
-    // selects voice 4 — the mod addresses the shared selection, so it follows
-    // it; nothing stale stays behind).
-    int lastOwnSlot_ = -1;
-
-    // ── THE MOD-JACK PLUMBING (the send-bus commit — spec §"MACRO: distribution
-    // param mods BECOME per-voice sends"): process() publishes the 42 live jack
-    // deltas into Monsoon's bank planes (WarpBank::distGlobalDelta for the
-    // CROSS-VOICE role — every voice receives them, delegated or not;
-    // distOwnDelta[slot] rows for the PER-VOICE role — the shared-selected
-    // voice's own cells) and performs the matching scoped mirror rebuilds inline
-    // (audio thread — the same thread Monsoon::process rebuilds on, so warped_
-    // keeps its single writer). Publish is change-gated (kPubEps on param units —
-    // a steady CV costs nothing; the publish overwrites, nothing latches), the
-    // heartbeat bumps every CONTROL TICK, and a frozen heartbeat is Monsoon's watchdog
-    // signal to drop the plane (module deleted/bypassed). CV scale: volts/10 —
-    // the CvTerm unit convention (±10 V = a full unit of the param).
-    static constexpr float kPubEps = 1e-4f;
-    // Set by a publish that wrote a ZERO over a nonzero delta, so publishProduce_ knows to
-    // re-evaluate distDeltasActive. Not persisted: it is per-publish scratch.
-    bool zeroedAny_ = false;
-    // compare()'s shadow for DELEGATION. Delegation is an input to the per-voice publish now
-    // (a delegated lane is skipped and its row zeroed), so a delegation flip has to wake the
-    // producer even when every jack is perfectly still -- otherwise the skip-and-zero would
-    // never run. Per-voice only: the Macro publish does not consult delegation.
-    bool lastDelegated_[SandsDistributionIds::LANES] = {};
-    float lastGlob_[SandsDistributionIds::LANES][SandsDistributionIds::PARAMS_PER_LANE] = {};
-    float lastOwn_[SandsDistributionIds::LANES][SandsDistributionIds::PARAMS_PER_LANE]  = {};
-    void publishMacroSends(Monsoon* m);
-    void publishOwnMods(Monsoon* m);
-
-    // The declared Control producer, in the D17 compare-in-place shape rather than with a
-    // fingerprint image, because this producer ALREADY owns its shadow and its own change
-    // threshold: lastGlob_/lastOwn_ are the shadow and kPubEps is the test. A fingerprint would
-    // duplicate both and be strictly worse on three counts --
-    //   · it compares RAW voltage, so sub-kPubEps jitter on any of the 56 jacks would run the
-    //     produce 1500x/second to discover there is nothing to publish;
-    //   · RateManager::dispatch calls fingerprint() TWICE on a run (once to compare, once to
-    //     re-snapshot after), so a change cost three jack scans instead of two;
-    //   · it builds and memcmps a 229-byte image per tick that the eps test does not need.
-    // compare() early-outs on the FIRST field that moved, so the common cases are cheap: a
-    // steady patch scans and finds nothing, and a moving CV stops at its first jack.
-    bool publishCompare_();
-    void publishCapture_();
-    void publishProduce_();
-
-    // ── the CONTROL-RATE cadence (2026-12-12) ────────────────────────────────────────────
-    // This publish is NOT per-sample work, and until now it was. Rack calls process() once
-    // per SAMPLE; a module only gets a coarser rate by dividing, and this one never did.
-    // Every comment here said "per block", which is not a thing a Rack module has.
-    //
-    // What that cost: a CV moving more than kPubEps (1 mV, after the volts/10 scale) marks
-    // its lane dirty, and a dirty lane calls rebuildWarpMirrorLane -- 16 voices x 32 steps
-    // = 512 cells, each a full warpMixCell -> resolveWarpCell -> foldDistDeltas -> invCDF
-    // chain. With all 7 lanes moving that is ~3,584 cell evaluations EVERY SAMPLE, on the
-    // audio thread. CC_PROMPT_EAST_DIST_PER_VOICE_MOD.md had already found it ("that is the
-    // cost that matters") and left the divider as its open Q3.
-    //
-    // Nobody needed that freshness. The cadence arc (CC_PROMPT_CADENCE_C1/C1b/C4) is explicit
-    // that modulation commits on a cadence and not per sample, and for PROBABILITY the engine
-    // consumes at STEP rate while the display reads at FRAME rate -- both orders of magnitude
-    // slower. Both Sands visuals already run their probability CV OUTPUTS at /32, commented
-    // "CONTROL rate (~1.5 kHz @48k)". This input was the one probability path left at audio
-    // rate, so it now joins the same tier.
-    //
-    // 1.5 kHz is the plugin's control rate, matching Keppel and Woodlands verbatim rather
-    // than inventing a number, and sample-rate aware so 96 kHz does not double the cost.
-    // Still ~25x the display's frame rate and far above any step rate. The watchdog above
-    // tolerates 0.5 s of silence, so a ~0.67 ms tick has roughly 750x of margin.
-    //
-    // WHO OWNS THE CADENCE (2026-12-12, second pass). The first version of this gated the
-    // body with `if (!controlDiv_.process()) return;`, which fixed the cost but used the exact
-    // mechanism CC_PROMPT_RATE_MANAGER_SPEC.md exists to retire: "ENFORCEMENT: there is NO
-    // public 'compute now' and NO raw divider. A producer only DECLARES (Rate, fn); the manager
-    // owns WHEN it runs." So the publish is now a DECLARED Control producer and process() holds
-    // no gate at all -- the divider only FEEDS the tier, which is the spec's Stage 0 wrapper
-    // pattern and exactly what both Sands visuals already do with probOutDiv.
-    //
-    // The manager is this module's OWN, not the host's, even though spec step 4 wants expanders
-    // to share an injected one. RateManager has no undeclare -- producers_ is append-only
-    // push_back -- so a producer declared on the host would outlive this module and leave the
-    // host dispatching a lambda holding a dangling `this`. Both Sands visuals own theirs for the
-    // same reason. Sharing needs a removal API first.
-    redDot::RateManager rateManager;
-    rack::dsp::ClockDivider controlDiv_;
-    void setControlRate(float sr) {
-        int d = (int) std::round(sr / 1500.f);
-        controlDiv_.setDivision(d < 1 ? 1 : d);
-    }
-    void onSampleRateChange(const SampleRateChangeEvent& e) override { setControlRate(e.sampleRate); }
+    // ── THE MOD-JACK PUBLISH MOVED (CC_PROMPT_FOLD_DIST_MOD_NO_READER) ───────────────────────
+    // The deltas live in Monsoon's bank (WarpBank::distGlobalDelta / distOwnDelta). Reading the
+    // mod jacks and writing those planes was this module's process() + RateManager producer, with
+    // the change-gate shadows (lastGlob_/lastOwn_/lastDelegated_/lastOwnSlot_), the heartbeat and
+    // the controlDiv_ all HERE. It is all GONE. A fold has no process() to call, so a fold-hosted
+    // distribution published nothing; the publish is now ONE declared Control producer on
+    // MonsoonSandsManager (publishDistProduce_), reading each surface's jacks through
+    // DistributionTierSurface. The shadows moved with it (onto the manager, where the lifetime is
+    // right -- see MonsoonSandsManager::DistPublishSig). This module keeps the ROLE and the
+    // surface accessors (above) and nothing of the publish.
 
     SandsDistributionExpander() {
         config(0, SandsDistributionIds::NUM_MOD_INPUTS, 0, 0);
-        setControlRate(APP->engine->getSampleRate());
-        // Declare the publish ONCE, at Control. The manager runs it only on that tier's tick,
-        // at most once per tick, and only when the fingerprint moved -- so a steady CV costs a
-        // fingerprint compare and nothing else.
-        rateManager.declareProducer(
-            redDot::Rate::Control,
-            [this]() { return publishCompare_(); },
-            [this]() { publishCapture_(); },
-            [this]() { publishProduce_(); });
         // configInput with the canonical lane names + the param captions — the
         // tooltips the DAW/host sees for the 56 mod jacks (the 42 pre-gap ids
         // FROZEN; the gap jacks appended at 42..55).
@@ -282,7 +196,10 @@ struct SandsDistributionExpander : rack::Module, redDot::SandsSnapGuest {
     // onExpanderChange events, so adjacency changes re-resolve immediately and
     // steady state costs one compare.
     bool resolveMacroRole();
-    void process(const ProcessArgs& args) override;
+    // No process(): this module no longer publishes (the manager does). resolveMacroRole stays
+    // live through the topology-epoch memo, bumped by the events below; the role atomic is
+    // refreshed by the widget's step() for its own display, and the manager reads the role
+    // straight off the surface.
 
     // ── topology events: bump the epoch (the ONLY legal bump site) + the
     // left-link hardening check (StraitsLaneExpander's hook, family swapped).

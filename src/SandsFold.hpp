@@ -26,6 +26,7 @@
 #include "SandsSendsBand.hpp"
 #include "SandsDistributionBand.hpp"
 #include "SandsMacroIds.hpp"   // the frozen union: band ids + per-band port bases
+#include "dsp/DistributionTierSurface.hpp"   // the distribution tier surface (this container hosts it)
 
 // THE NAME — ONE constant (Singapore-geography naming is brand identity; the slug lives here).
 constexpr const char* kSandsFoldSlug = "SandsFold";
@@ -42,7 +43,8 @@ constexpr const char* kSandsFoldSlug = "SandsFold";
 // builder's bindStoreKnob, and nothing ever read it, because the fold declared a band with
 // macroRole true while answering no surface. The claim arm was already correct; the cast had
 // nothing to land on.
-struct SandsFold : redDot::fold::ContainerModule, redDot::MacroTierSurface {
+struct SandsFold : redDot::fold::ContainerModule, redDot::MacroTierSurface,
+                   redDot::DistributionTierSurface {
     // The group's bands, held by value and exposed as a pointer list so their lifetime is the
     // module's. Order and bases are the frozen union's (SandsMacroIds), NOT literals: the Macro
     // host is FIRST (inBase 0 / outBase 0), Sends is next but takes NO id (0 jacks, so its base ==
@@ -112,6 +114,25 @@ struct SandsFold : redDot::fold::ContainerModule, redDot::MacroTierSurface {
     rack::engine::Input* macroVoiceLorCvPort(int item) override {
         return hostInput(StraitsMacroVisualIds::vlCvId(item));
     }
+
+    // ── DistributionTierSurface ─────────────────────────────────────────────────────────────
+    // The twin of the Macro slice above, for the distribution mod jacks. A band's LOCAL mod-jack
+    // ids run lane*npar + param == SandsDistributionIds::modInputId (FoldBand's regular grid), so
+    // the mapping is that local id through the SAME union mapper, range-checked to -1 outside the
+    // band's run. Before this the fold declared these 56 jacks and nothing read them.
+    // asModule() is shared with MacroTierSurface above (one final override serves both bases).
+    rack::engine::Input* distInput(int localId) {
+        const int id = redDot::sandsMacro::globalInput(redDot::sandsMacro::kDistribution, localId);
+        if (id < 0 || id >= (int) inputs.size()) return nullptr;
+        return &inputs[id];
+    }
+    rack::engine::Input* distModPort(int lane, int param) override {
+        return distInput(SandsDistributionIds::modInputId(lane, param));
+    }
+    // SandsFold is the MACRO group (its Distribution band carries macroRole true), so the
+    // distribution tier here is CROSS-VOICE. The East-group fold, when it returns, answers false
+    // -- the same split the MacroTierSurface comment records as NOT DONE.
+    bool distMacroRole() override { return true; }
 
     SandsFold() {
         // The Macro group's global warp/direction rows are declared by each descriptor's

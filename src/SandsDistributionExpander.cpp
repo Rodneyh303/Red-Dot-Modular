@@ -57,216 +57,14 @@ bool SandsDistributionExpander::resolveMacroRole() {
     });
 }
 
-void SandsDistributionExpander::process(const ProcessArgs&) {
-    // NO GATE HERE, deliberately. The divider only FEEDS the Control tier; the manager decides
-    // when the publish runs (see the note at controlDiv_ in the header, and
-    // CC_PROMPT_RATE_MANAGER_SPEC.md: "there is NO public 'compute now' and NO raw divider").
-    rateManager.advance(redDot::Rate::Control, controlDiv_.process());
-    rateManager.dispatch(redDot::Rate::Control);
-
-    // The heartbeat is NOT part of the producer, and that is load-bearing: a producer only runs
-    // when its fingerprint MOVED, so a steady CV would never run it -- and a frozen heartbeat is
-    // exactly what Monsoon's watchdog reads as "this publisher died", which would then clear a
-    // perfectly live plane after 0.5 s. Liveness is a property of the TICK, not of the inputs, so
-    // it rides ticked() instead.
-    if (rateManager.ticked(redDot::Rate::Control)) {
-        if (Monsoon* m = redDot::lookupMonsoon(this))
-            ++m->editor.warp.distPublishSeq[macroRole.load(std::memory_order_relaxed) ? 0 : 1];
-    }
-}
-
-// compare(): did any input the produce reads move? EARLY-OUT on the first one that did.
-// The test is kPubEps against the SAME shadow the produce publishes from (lastGlob_/lastOwn_),
-// so this returns false for exactly the changes the produce would have discarded -- sub-eps
-// jitter never reaches the produce at all. The manager gates this on everRan, so the first run
-// always happens and the shadow is always valid here.
-// NOTE (Rodney, 2026-12-12): none of the distribution mod jacks have attenuverters yet. When
-// they land, mind which side of this compare they sit on, because the last two bugs in this
-// producer were both a missing input -- the selected voice, then delegation. An input the
-// produce reads and the compare does not means the producer never wakes: turn the knob with a
-// static CV and nothing happens until the CV next moves.
-//
-// Two shapes, and the second avoids this file entirely:
-//   (a) attenuate HERE, before the kPubEps test. Then the attenuverter is an input and needs a
-//       shadow in this function, exactly like lastDelegated_ below.
-//   (b) follow distSend, which is already a per-voice scaler of the Macro-sent deltas read by
-//       foldDistDeltas at FOLD time: store the raw CV, keep the depth in its own plane, and let
-//       the knob setter call requestWarpRebuildVoiceLane itself (Monsoon.hpp documents that
-//       pairing). The planes then keep meaning "the CV" and the knobs "how much", and this
-//       producer needs no new input at all.
-// (b) is the established pattern in this family and the safer default.
-bool SandsDistributionExpander::publishCompare_() {
-    namespace ID = SandsDistributionIds;
-    const bool macro = resolveMacroRole();                     // memoized by the topology epoch
-    if (macro != macroRole.load(std::memory_order_relaxed)) return true;   // role flip
-
-    Monsoon* m = redDot::lookupMonsoon(this);
-    if (!m) return false;                                      // isolated: nothing to publish into
-
-    // The per-voice publish targets the SHARED-SELECTED voice, so a voice switch is an input
-    // change even when every jack is still -- without this its zero-and-rebuild would not fire.
-    if (!macro && m->engine.pe.displayedVoice().v != lastOwnSlot_) return true;
-
-    // A delegation flip is an input change on its own (see lastDelegated_ in the header).
-    if (!macro) {
-        const int slot = m->engine.pe.displayedVoice().v;
-        for (int l = 0; l < ID::LANES; ++l)
-            if (m->engine.pe.warpDelegated(slot, l) != lastDelegated_[l]) return true;
-    }
-
-    // Explicit pointer, not `const auto&`: the ternary decays both arrays to
-    // float(*)[PARAMS_PER_LANE], so a reference would bind to a temporary pointer. Correct
-    // either way, but the pointer says what it is.
-    const float (*shadow)[ID::PARAMS_PER_LANE] = macro ? lastGlob_ : lastOwn_;
-    for (int l = 0; l < ID::LANES; ++l)
-        for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
-            const int   id = ID::modInputId(l, p);
-            const float d  = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
-            if (std::fabs(d - shadow[l][p]) > kPubEps) return true;
-        }
-    return false;
-}
-
-// capture(): nothing to store. The produce IS the capture here -- publishMacroSends/
-// publishOwnMods write lastGlob_/lastOwn_ for exactly the params they published, macroRole for
-// the role and lastOwnSlot_ for the slot, which is every field compare() reads. Re-storing them
-// would mean a second scan of the 56 jacks per change for no gain, and writing the shadow for
-// params the produce did NOT publish would be WRONG: a CV drifting slower than kPubEps per tick
-// would have its drift absorbed each tick and would never accumulate past the threshold, so it
-// would never publish at all.
-void SandsDistributionExpander::publishCapture_() {}
-
-// The work. Identical to what process() used to do inline, moved behind the declaration.
-void SandsDistributionExpander::publishProduce_() {
-    // The role is a TOPOLOGY answer — event-driven via the epoch memo above.
-    const bool macro    = resolveMacroRole();
-    const bool wasMacro = macroRole.load(std::memory_order_relaxed);
-    macroRole.store(macro, std::memory_order_relaxed);
-    Monsoon* m = redDot::lookupMonsoon(this);
-    if (!m) {
-        // Isolated from the suite (dragged away / host gone): nothing to publish
-        // into — the heartbeat freezes and Monsoon's watchdog drops whatever this
-        // expander last published. Nothing latches, including isolation.
-        return;
-    }
-
-    // Role flip (drag between hosts / host vanished): drop the plane this expander
-    // stops owning and reset the publish bookkeeping — nothing stale crosses the
-    // flip (rare event; the wide mirror rebuild inside the clear is fine).
-    if (macro != wasMacro) {
-        if (wasMacro) m->clearDistGlobalDeltas();
-        else          m->clearDistOwnDeltas();
-        lastOwnSlot_ = -1;
-        for (int l = 0; l < SandsDistributionIds::LANES; ++l)
-            for (int p = 0; p < SandsDistributionIds::PARAMS_PER_LANE; ++p) {
-                lastGlob_[l][p] = 0.f;
-                lastOwn_[l][p]  = 0.f;
-            }
-    }
-
-    zeroedAny_ = false;
-    if (macro) publishMacroSends(m);
-    else       publishOwnMods(m);
-
-    // THE FLAG CAN NOW GO FALSE AGAIN. setDistGlobalDelta/setDistOwnDelta only ever set
-    // distDeltasActive TRUE ("if (x != 0.f) ... = true"), and the only thing that cleared it
-    // was a full clearDist*Deltas() on a role flip or watchdog death. So once any delta had
-    // ever been nonzero the flag latched, and every resolveWarpCell in the bank went on
-    // calling foldDistDeltas forever -- after the cables were unpatched, after every delta was
-    // back to zero. Correct output (the fold early-outs on d == 0), permanently wasted work.
-    //
-    // Re-evaluating costs one early-out scan of 7*8 + 16*7*8 cells, and only on a publish that
-    // actually wrote a zero over something -- cable removal, a delegation change, a voice
-    // switch. Steady modulation never reaches it.
-    if (zeroedAny_) m->recomputeDistDeltasActive();
-}
-
-// ── the CROSS-VOICE publish (Macro host): the jacks' unit deltas land in
-// distGlobalDelta — the Macro-sent component every voice receives (delegated
-// cells fold it into Macro's default, own cells take it as the send). A changed
-// lane rebuilds the FULL lane (the Macro-edit scope can't express "delegated
-// AND own") — rebuildWarpMirrorLane, inline on this audio thread.
-void SandsDistributionExpander::publishMacroSends(Monsoon* m) {
-    namespace ID = SandsDistributionIds;   // a NAMESPACE alias — `using ID = <ns>` is ill-formed
-    for (int l = 0; l < ID::LANES; ++l) {
-        bool laneDirty = false;
-        for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
-            const int   id = ID::modInputId(l, p);   // one stride: lane * PARAMS_PER_LANE + p
-            const float d  = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
-            if (std::fabs(d - lastGlob_[l][p]) > kPubEps) {
-                if (d == 0.f && lastGlob_[l][p] != 0.f) zeroedAny_ = true;   // see publishProduce_
-                m->setDistGlobalDelta(l, p, d);
-                lastGlob_[l][p] = d;
-                laneDirty = true;
-            }
-        }
-        if (laneDirty) m->engine.pe.rebuildWarpMirrorLane(l);
-    }
-}
-
-// ── the PER-VOICE publish (East host): the jacks modulate the SHARED-SELECTED
-// voice's own rows (distOwnDelta[slot]) — the spec's "read the selected voice
-// from the shared state, don't have their own independent voice-select". On a
-// voice switch the previously written row is zeroed (and its lanes rebuilt) so
-// the mod follows the selection without leaving anything stale behind.
-void SandsDistributionExpander::publishOwnMods(Monsoon* m) {
-    namespace ID = SandsDistributionIds;   // a NAMESPACE alias — `using ID = <ns>` is ill-formed
-    const int slot = m->engine.pe.displayedVoice().v;
-    if (slot != lastOwnSlot_) {
-        if (lastOwnSlot_ >= 0) {
-            for (int l = 0; l < ID::LANES; ++l) {
-                bool rowHad = false;
-                for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
-                    if (m->editor.warp.distOwnDelta[lastOwnSlot_][l][p] != 0.f) {
-                        m->setDistOwnDelta(lastOwnSlot_, l, p, 0.f);
-                        rowHad = true;
-                        zeroedAny_ = true;
-                    }
-                    lastOwn_[l][p] = 0.f;
-                }
-                if (rowHad) m->engine.pe.rebuildWarpMirrorVoiceLane(lastOwnSlot_, l);
-            }
-        }
-        lastOwnSlot_ = slot;
-    }
-    for (int l = 0; l < ID::LANES; ++l) {
-        bool laneDirty = false;
-        // DELEGATED LANES TAKE NOTHING FROM HERE. resolveWarpCell passes the own-delta row as
-        // `nullptr` for a delegated cell -- "the own component reaches only the voice's own
-        // cells" -- so publishing this lane's jacks would write a value nobody can read and
-        // rebuild 32 cells that cannot change. Worse, a nonzero own delta keeps the GLOBAL
-        // distDeltasActive flag true, which makes every resolveWarpCell in the bank pay
-        // foldDistDeltas for nothing. So skip it, and zero any row left behind by the lane
-        // having been owned a moment ago.
-        lastDelegated_[l] = m->engine.pe.warpDelegated(slot, l);
-        if (lastDelegated_[l]) {
-            bool had = false;
-            for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
-                if (m->editor.warp.distOwnDelta[slot][l][p] != 0.f) {
-                    m->setDistOwnDelta(slot, l, p, 0.f);
-                    had = true;
-                }
-                lastOwn_[l][p] = 0.f;
-            }
-            if (had) {
-                zeroedAny_ = true;
-                m->engine.pe.rebuildWarpMirrorVoiceLane(slot, l);
-            }
-            continue;
-        }
-        for (int p = 0; p < ID::PARAMS_PER_LANE; ++p) {
-            const int   id = ID::modInputId(l, p);   // one stride: lane * PARAMS_PER_LANE + p
-            const float d  = inputs[id].isConnected() ? inputs[id].getVoltage() * 0.1f : 0.f;
-            if (std::fabs(d - lastOwn_[l][p]) > kPubEps) {
-                if (d == 0.f && lastOwn_[l][p] != 0.f) zeroedAny_ = true;
-                m->setDistOwnDelta(slot, l, p, d);
-                lastOwn_[l][p] = d;
-                laneDirty = true;
-            }
-        }
-        if (laneDirty) m->engine.pe.rebuildWarpMirrorVoiceLane(slot, l);
-    }
-}
+// THE PUBLISH MOVED (CC_PROMPT_FOLD_DIST_MOD_NO_READER). publishCompare_/publishProduce_ and
+// their publishMacroSends/publishOwnMods halves, the per-tick heartbeat, and this module's
+// process() + RateManager producer are GONE. They now live on MonsoonSandsManager as a declared
+// Control producer (publishDistProduce_), reading the mod jacks through DistributionTierSurface
+// so a fold -- which has no process() -- publishes through the SAME path as this standalone.
+// This module keeps only the ROLE walk and the surface accessors (header); it no longer reads
+// its own inputs[] to publish. There is exactly ONE place that writes distGlobalDelta/
+// distOwnDelta now (lint_single_distribution_publisher.py pins it).
 
 // ── widget ────────────────────────────────────────────────────────────────────
 
@@ -432,6 +230,12 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
         ModuleWidget::step();
         kitStep();
         if (!module) return;
+        // Keep the role atomic live for THIS widget's own readers (the role badge, the control
+        // builder's store addressing via macroRoleNow). The publish used to store it every
+        // control tick; it moved to the manager, so the widget refreshes it here from the
+        // memoized walk (cheap -- one compare between topology events). The manager reads the
+        // role straight off the surface (distMacroRole), so it never depends on this.
+        if (auto* s = mod()) s->macroRole.store(s->resolveMacroRole(), std::memory_order_relaxed);
         Monsoon* mm = redDot::lookupMonsoon(module);
         themeLight_ = (mm && mm->lightTheme);
 

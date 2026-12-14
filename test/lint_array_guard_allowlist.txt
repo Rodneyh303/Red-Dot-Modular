@@ -57,7 +57,6 @@ src/dsp/TuningList.hpp:enabled
 src/dsp/VoiceResolver.hpp:seen
 src/dsp/WarpF.hpp:distGlobalDelta
 src/dsp/WarpF.hpp:distOwnDelta
-src/dsp/WarpF.hpp:distPublishSeq
 src/dsp/WarpF.hpp:distSend
 src/dsp/WarpF.hpp:globalWarpAtomLevel
 src/dsp/WarpF.hpp:globalWarpAtomMass
