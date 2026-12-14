@@ -39,6 +39,7 @@
 #include "StoreEditAction.hpp"      // applyAndPushStoreEdit (the DirCell's undo + the editor gestures')
 #include "Controls.hpp"             // Tag_Grey_Trim_Bar (the trimpot face)
 #include "GoldPolyPort.hpp"         // redDot::GoldPolyPort (the themed poly port)
+#include "FlatPort.hpp"             // redDot::FlatPJ301MPort — the framebuffer-free jack
 #include "ModArcOverlay.hpp"        // redDot::ModArcOverlay (the spread mod-arcs below)
 #include "../dsp/MacroTierSurface.hpp"  // redDot::MacroTierSurface (spreadEffective + CV jacks)
 #include "OwnerCell.hpp"            // DirCell
@@ -382,8 +383,14 @@ void buildSandsMacroControls(W* w, const ControlSite& site,
     // POLY_LANES; only this comment said otherwise.
     // Anchor row = editor lane el; store/id = the same lane (identity).
     for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
+        // FlatPJ301MPort, not PJ301MPort: 28 jacks here (7 lanes x L/O/R/Spread), each of
+        // which would otherwise own a FramebufferWidget. #508 put the Distribution band's 56
+        // mod jacks on the flat port and deliberately left every other jack on the stock one,
+        // so a patch holding both bands would be its own A/B. Rodney ran that comparison on
+        // the fold, 2026-12-13: "distribution jacks are drawn fast, folds macro jacks (lor,
+        // spread) are slow to draw like before." These are those jacks.
         for (int c = 0; c < 4; ++c)
-            w->template bindInput<PJ301MPort>(
+            w->template bindInput<redDot::FlatPJ301MPort>(
                 "input_cv_" + std::to_string(el) + "_" + std::to_string(c), cvId(el,c));
         // STORE-BACKED (MVC step 1d): global attenuverters (engine-indexed store).
         for (int c = 0; c < 4; ++c) {
@@ -496,7 +503,7 @@ void buildSandsMacroControls(W* w, const ControlSite& site,
         static const char* vlorCN[3] = {"Length", "Offset", "Rotation"};
         const NVGcolor vlorCol = nvgRGB(0xd8, 0xd8, 0xdc);
         for (int item = 0; item < 3; ++item) {
-            w->template bindInput<PJ301MPort>(
+            w->template bindInput<redDot::FlatPJ301MPort>(   // see the note at input_cv_ above
                 "input_vlor_cv_" + std::to_string(item), vlCvId(item));
             redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(w,
                 "param_vlor_atten_" + std::to_string(item), resolveMon,
