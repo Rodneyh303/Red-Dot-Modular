@@ -198,7 +198,10 @@ void buildSandsMacroEditor(W* w, const ControlSite& site,
         if (!t) continue;
         t->onPressed = [tabs, resolveMon](int voiceIdx) {
             tabs->selectTab(voiceIdx);
-            if (Monsoon* m = resolveMon()) m->macroViewVoice = voiceIdx + 1;
+            // Monsoon::setMacroViewVoice, not the bare field: it publishes the engine's
+            // sendVoice_ too, which is what every sends knob resolves its slot from. A fold
+            // has no standalone step() to publish it afterwards.
+            if (Monsoon* m = resolveMon()) m->setMacroViewVoice(voiceIdx + 1);
         };
     }
     w->addChild(tabs);

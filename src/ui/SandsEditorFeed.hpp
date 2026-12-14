@@ -294,6 +294,22 @@ inline const float* distOwnRow(Monsoon* m, bool role, int lane, int slot) {
     return m->editor.warp.distOwnDelta[slot][lane];
 }
 
+// The send amounts this cell's global term is scaled by, under the SAME gate as distOwnRow --
+// and that sameness is the point. nullptr = identity (no scaling).
+//
+// The engine's gate is resolveWarpCell's `delegated ? nullptr : b.distSend[v][lane]` (#532). The
+// display must use the same one or the editor draws a modulation the cells do not play. This
+// used to key on ROLE alone, which agreed with the engine only while the engine scaled delegated
+// cells too; when that changed -- Macro was sending its own modulation to itself -- this had to
+// follow, or an East panel viewing a DELEGATED lane would scale a term the engine leaves whole.
+//   role      -> Macro's own view reads the global plane; its own modulation is never a send.
+//   delegated -> the cell mirrors Macro entirely, so no send reaches it.
+inline const float* distSendRow(Monsoon* m, bool role, int lane, int slot) {
+    if (role) return nullptr;
+    if (m->engine.pe.warpDelegated_[slot][lane]) return nullptr;
+    return m->editor.warp.distSend[slot][lane];
+}
+
 // The role-aware WarpF the lane controls address, live: the store + the send-bus deltas, the same
 // fold the engine runs at rebuild time, so the editor breathes with the mods as the cells do.
 // Moved verbatim from the standalone's curF (role/slot are now parameters, not live reads).
@@ -304,7 +320,7 @@ inline dotModular::WarpF distCurF(Monsoon* m, int lane, bool role, int slot) {
     if (m->editor.warp.distDeltasActive) {
         const float* glob = m->editor.warp.distGlobalDelta[lane];
         const float* own  = distOwnRow(m, role, lane, slot);
-        const float* sendRow = role ? nullptr : m->editor.warp.distSend[slot][lane];
+        const float* sendRow = distSendRow(m, role, lane, slot);
         const int kind = dotModular::warpEffKind(f);   // a dual's params are the MEMBER's
         for (int p = 0; p <= 1; ++p) {
             const float d = glob[p] * (sendRow ? sendRow[p] : 1.f) + (own ? own[p] : 0.f);
@@ -337,7 +353,7 @@ inline void distCurStages(Monsoon* m, int lane, bool role, int slot,
     if (m && m->editor.warp.distDeltasActive) {
         const float* glob = m->editor.warp.distGlobalDelta[lane];
         const float* own  = distOwnRow(m, role, lane, slot);
-        const float* sendRow = role ? nullptr : m->editor.warp.distSend[slot][lane];
+        const float* sendRow = distSendRow(m, role, lane, slot);
         const float g2 = glob[2] * (sendRow ? sendRow[2] : 1.f);
         const float g3 = glob[3] * (sendRow ? sendRow[3] : 1.f);
         const float g4 = glob[4] * (sendRow ? sendRow[4] : 1.f);
@@ -359,7 +375,7 @@ inline float distCurW(Monsoon* m, int lane, bool role, int slot) {
     if (m->editor.warp.distDeltasActive) {
         const float* glob = m->editor.warp.distGlobalDelta[lane];
         const float* own  = distOwnRow(m, role, lane, slot);
-        const float* sendRow = role ? nullptr : m->editor.warp.distSend[slot][lane];
+        const float* sendRow = distSendRow(m, role, lane, slot);
         const float d = glob[5] * (sendRow ? sendRow[5] : 1.f) + (own ? own[5] : 0.f);
         w = redDot::WarpPolicy::clampW(w + d);   // the fold's own clamp, verbatim
     }

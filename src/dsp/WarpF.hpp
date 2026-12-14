@@ -713,10 +713,10 @@ struct WarpBank {
     //   distGlobalDelta[lane][p] — the CROSS-VOICE publisher's deltas (the Macro-side
     //     expander): reaches EVERY voice, delegated or not (it is Macro-side
     //     machinery — on delegated cells it modulates Macro's default; on own cells
-    //     it arrives as the Macro-sent send). The future Macro send subpanel's
-    //     per-voice amounts scale this term at the fold (identity until that
-    //     subpanel lands — the spec's "per-voice scaling lives in the receiving
-    //     side's send amounts").
+    //     it arrives as the Macro-sent send). The send subpanel's per-voice amounts
+    //     scale this term at the fold ONLY on cells the voice OWNS — a delegated cell
+    //     takes it whole (the spec's "per-voice scaling lives in the receiving side's
+    //     send amounts": a delegated cell is not a receiving side, it IS Macro's).
     //   distOwnDelta[v][lane][p] — the PER-VOICE publisher's rows (the East-side
     //     expander addressing the shared-selected voice): reaches only that voice's
     //     own (non-delegated) cells — delegated cells mirror Macro entirely, the
@@ -736,8 +736,12 @@ struct WarpBank {
     //     IDENTITY: the fold's pre-subpanel behaviour is preserved bit-exactly for
     //     every patch that never touches the subpanel (x·1.0f is exact IEEE, and a
     //     patch without the subpanel never writes the store). 0 = the voice receives
-    //     none of the global distribution mod. The OWN component is NOT scaled — it
-    //     is already per-voice by construction (the receiving side's own expander).
+    //     none of the global distribution mod — but only where that voice OWNS the
+    //     cell. On a DELEGATED cell the send is bypassed (resolveWarpCell passes
+    //     nullptr): the target there is Macro's own default, and scaling Macro's own
+    //     modulation by a receiving voice's amount made Macro send to itself, which
+    //     is what killed V1's distribution display at send 0 (fixed 2026-12-14). The
+    //     OWN component is NOT scaled either — already per-voice by construction.
     // PHASE_DISTRIBUTION_SPEC §9 (Rodney: "zero density gaps with controls and
     // modulation similar to atoms"): the two gap params APPENDED to the fold axis —
     // 0 P1, 1 P2, 2 TILT, 3 LEVEL, 4 MASS, 5 WARP, 6 GAPLOC, 7 GAPSIZE.
