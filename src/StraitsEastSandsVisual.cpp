@@ -12,7 +12,8 @@
 #include "ui/OwnerCell.hpp"
 #include "ui/DimmableTrimpot.hpp"
 #include "ui/ModArcOverlay.hpp"
-#include "ui/StoreBound.hpp"      // bindStoreKnob (de-param)
+#include "ui/StoreBound.hpp"       // bindStoreKnob (de-param)
+#include "ui/SandsLaneGridBuild.hpp"   // buildSandsLaneGrid — the lane x col grid, shared with Macro
 #include "ui/Controls.hpp"        // Tag_Grey_Trim_Bar
 #include "dsp/SandsTopology.hpp"   // step 3c: East V1 write ownership via the resolver
 #include <algorithm>
@@ -541,27 +542,31 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         // passes through directly for the store, the CV jack id, and the label. (Historically
         // the two orders differed and passing el straight through was the "MELODY row is
         // REST's spread" bug.)
-        for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
+        // The lane x column grid -- 28 CV jacks and 28 attenuverters -- is ONE body, shared with
+        // Macro, in ui/SandsLaneGridBuild.hpp. What stays here is what is genuinely East's: the
+        // per-VOICE store plane, the themed GoldPolyPort, and the short column labels.
+        //
+        // The slot is a PROVIDER, not a captured int. East evaluates currentSlot() inside each
+        // store callback because the displayed voice changes under a live panel; capturing it
+        // here would freeze every knob to whichever voice was selected when the panel was built.
+        {
+            static const char* const* EDN = dotModular::SandsLaneNames::EDITOR;
+            static const char* CN[4] = {"Len", "Off", "Rot", "Spr"};
             Module* mod = module;
             auto themeCfg = [mod](redDot::GoldPolyPort* p) {
                 p->lightTheme = [mod]() { Monsoon* m = mod ? redDot::lookupMonsoon(mod) : nullptr;
                                            return m && m->lightTheme; };
             };
-            for (int c = 0; c < 4; ++c)
-                bindInput<redDot::GoldPolyPort>(
-                    "input_cv_" + std::to_string(el) + "_" + std::to_string(c), cvId(el,c),
-                    std::function<void(redDot::GoldPolyPort*)>(themeCfg));
-            // CV-depth attenuverters: STORE-BACKED, engine-indexed store, editor-ordered label.
-            static const char* const* EDN = dotModular::SandsLaneNames::EDITOR;
-            static const char* CN[4] = {"Len","Off","Rot","Spr"};
-            for (int c = 0; c < 4; ++c) {
-                redDot::bindStoreKnob<Monsoon, redDot::Tag_Grey_Trim_Bar>(this,
-                    "param_atten_" + std::to_string(el) + "_" + std::to_string(c),
-                    [this](){ return getMonsoon(); },
-                    -1.f, 1.f, 0.f, std::string(EDN[el])+" "+CN[c]+" depth",
-                    [this, el, c](Monsoon& m)          { return m.getMacroAtten(currentSlot(), el*4 + c); },
-                    [this, el, c](Monsoon& m, float v) { m.setMacroAtten(currentSlot(), el*4 + c, v); });
-            }
+            redDot::buildSandsLaneGrid(
+                this, [this]() { return getMonsoon(); },
+                redDot::VoicePlane{[this]() { return currentSlot(); }},
+                [](int lane, int col) { return StraitsEastVisualIds::cvId(lane, col); },
+                EDN, CN, "depth",
+                [themeCfg](StraitsEastSandsVisualWidget* ww, const std::string& anchor, int id) {
+                    ww->bindInput<redDot::GoldPolyPort>(
+                        anchor, id, std::function<void(redDot::GoldPolyPort*)>(themeCfg));
+                },
+                [](StraitsEastSandsVisualWidget*, redDot::StoreKnob<Monsoon>*, int, int) {});
         }
 
         // VARIATION / LEGATO poly CV + depth atten + spread base are now bound by the MAIN

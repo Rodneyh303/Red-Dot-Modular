@@ -52,7 +52,12 @@ MODULES = {
     # sands-consolidation Step 6: sands_mono retired (subsumed by Macro). Widget source
     # moved to src/deprecated/; panel no longer generated. Audit entry removed.
     "sands_east": {
-        "widget": ["src/StraitsEastSandsVisual.cpp"],
+        # The lane x column grid (input_cv_ + param_atten_) moved to the SHARED builder
+        # ui/SandsLaneGridBuild.hpp, which Macro calls too — the same split sands_macro
+        # already uses below. The shared file is scanned as part of BOTH panels so the
+        # wiring golden still sees every control; without it a re-record would quietly
+        # pin "this panel wires nothing for input_cv_" and drop the coverage.
+        "widget": ["src/StraitsEastSandsVisual.cpp", "src/ui/SandsLaneGridBuild.hpp"],
         "panel": "res/panels/StraitsEastSandsVisual_48HP.svg",
         # Migrated to DESCRIPTIVE anchors (matches Mono) — the old numeric param_/input_
         # convention collided (param_4 = SPREAD_Q AND an atten slot via a base-4-vs-5
@@ -85,7 +90,8 @@ MODULES = {
         # 2b), the same split SandsDistributionExpander uses below. Both files are scanned so the
         # anchor/bind + wiring + port checks see every control; the .cpp keeps the connect-mark
         # findNamed and the step()/draw reads.
-        "widget": ["src/StraitsSandsMacroVisual.cpp", "src/ui/SandsMacroVisualBuild.hpp"],
+        "widget": ["src/StraitsSandsMacroVisual.cpp", "src/ui/SandsMacroVisualBuild.hpp",
+                   "src/ui/SandsLaneGridBuild.hpp"],
         "panel": "res/panels/StraitsSandsMacroVisual_48HP.svg",
         # Descriptive families after Stage 3 migration.
         # SANDS CONSOLIDATION Step 3: 7 poly lanes (was 5). Send knobs moved from below-editor
