@@ -906,6 +906,26 @@ if [ -z "$filter" ] || [[ "macrosurface" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# ── fold/standalone parity ──────────────
+# SandsFold is a REFACTOR of the Sands panels into shared builders and feeds that two placements
+# call -- the standalone widget and the fold band -- not a container that holds the panels. While
+# that extraction is incomplete, anything still inline in a standalone's step()/process()/draw()
+# silently does nothing in the fold. It fails OPEN, one feature at a time, found only by a Rack
+# feel-test: that is what produced every fold bug between 2026-12-05 and 2026-12-14. This gate
+# makes it fail CLOSED -- every effect must be shared, marked // STANDALONE-ONLY(<why>), or in
+# test/goldens/fold_parity_baseline.txt, which is the remaining extraction and shrinks only.
+# Empty baseline = the refactor is done, and then this gate and most of the fold/standalone
+# agreement gates have nothing left to guard. Skipped by the name filter unless "foldparity".
+if [ -z "$filter" ] || [[ "foldparity" == *"$filter"* ]]; then
+  echo "fold/standalone parity:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  fold/standalone parity SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_fold_parity.py"; then
+    note_fail "fold/standalone parity"
+  fi
+  echo "-----"
+fi
+
 # ── dist mod publish cadence ──────────────────────
 # Rack calls process() PER SAMPLE. The distribution mod publish rebuilds the warp mirror
 # (16 voices x 32 steps per dirty lane), so undivided it costs thousands of warp-cell

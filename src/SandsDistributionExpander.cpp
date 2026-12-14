@@ -235,6 +235,8 @@ struct SandsDistributionExpanderWidget : ModuleWidget,
         // control tick; it moved to the manager, so the widget refreshes it here from the
         // memoized walk (cheap -- one compare between topology events). The manager reads the
         // role straight off the surface (distMacroRole), so it never depends on this.
+        // STANDALONE-ONLY(the standalone can hang off Macro OR East, so it walks the topology
+        // for its role; a band's role is its descriptor's compile-time macroRole constant)
         if (auto* s = mod()) s->macroRole.store(s->resolveMacroRole(), std::memory_order_relaxed);
         Monsoon* mm = redDot::lookupMonsoon(module);
         themeLight_ = (mm && mm->lightTheme);

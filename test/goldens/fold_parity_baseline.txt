@@ -1,0 +1,31 @@
+# fold/standalone parity baseline -- the remaining extraction, enumerated.
+# Each line is an effect that runs in a standalone panel and NOT in its fold band.
+# Shrinks only: extract it (add the entry point to SHARED_ENTRY) or mark it
+# // STANDALONE-ONLY(<why>) at its site. Empty file = the refactor is finished.
+src/SandsDistributionExpander.cpp:step:sp->setBackground()
+src/SandsDistributionExpander.cpp:step:write
+src/SandsMacroSendSubpanel.cpp:step:sp->setBackground()
+src/SandsMacroSendSubpanel.cpp:step:write
+src/StraitsSandsMacroVisual.cpp:process:mm->setGlobalDir()
+src/StraitsSandsMacroVisual.cpp:process:mm->setVoiceLorMacroDir()
+src/StraitsSandsMacroVisual.cpp:process:out->setChannels()
+src/StraitsSandsMacroVisual.cpp:process:out->setVoltage()
+src/StraitsSandsMacroVisual.cpp:process:probOutDiv->process()
+src/StraitsSandsMacroVisual.cpp:process:rateManager->advance()
+src/StraitsSandsMacroVisual.cpp:process:rateManager->dispatch()
+src/StraitsSandsMacroVisual.cpp:process:write
+src/StraitsSandsMacroVisual.cpp:step:eng->macroLaneDisplay()
+src/StraitsSandsMacroVisual.cpp:step:eng->macroLaneDisplayLor()
+src/StraitsSandsMacroVisual.cpp:step:eng->macroLaneDisplayPreview()
+src/StraitsSandsMacroVisual.cpp:step:eng->started()
+src/StraitsSandsMacroVisual.cpp:step:pe->setSendVoice()
+src/StraitsSandsMacroVisual.cpp:step:sp->setBackground()
+src/StraitsSandsMacroVisual.cpp:step:tabGroup->selectTab()
+src/StraitsSandsMacroVisual.cpp:step:tabGroup->setActiveCount()
+src/StraitsSandsMacroVisual.cpp:step:visualEditor->clearPlaySteps()
+src/StraitsSandsMacroVisual.cpp:step:visualEditor->setLaneDisplayLOR()
+src/StraitsSandsMacroVisual.cpp:step:visualEditor->setLanePlayDir()
+src/StraitsSandsMacroVisual.cpp:step:visualEditor->setLanePlayStep()
+src/StraitsSandsMacroVisual.cpp:step:visualEditor->setLanePreviewLOR()
+src/StraitsSandsMacroVisual.cpp:step:visualEditor->setTheme()
+src/StraitsSandsMacroVisual.cpp:step:write

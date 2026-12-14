@@ -174,6 +174,8 @@ struct SandsMacroSendSubpanelWidget : ModuleWidget,
         themeLight_ = (mm && mm->lightTheme);
 
         // the host badge (memoized walk — one compare in steady state)
+        // STANDALONE-ONLY(the standalone walks the chain to find which host it hangs off;
+        // a band's host IS the container it was placed into)
         if (auto* s = mod()) s->macroHost = s->resolveMacroHost();
 
         // theme swap (the lane-widget idiom)

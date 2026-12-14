@@ -395,6 +395,8 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             };
             auto take = [](rack::Module* x) -> bool {
                 auto* g = dynamic_cast<redDot::SandsSnapGuest*>(x);
+                // STANDALONE-ONLY(resnaps guest MODULES -- a fold band is a widget in the container,
+                // so there is no guest module to re-seat)
                 return g && g->needsResnap.exchange(false, std::memory_order_relaxed);
             };
             redDot::sandsSnapStep(this, m->snap, fam, take);
