@@ -40,13 +40,32 @@ PANEL_LADDER_DRIFT_MM = 0.0
 TOL = 1e-2
 
 fails = []
+
+_LINE_COMMENT_RE  = re.compile(r"//[^\n]*")
+_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+def _code(src):
+    """`src` with comments removed.
+
+    SandsGrid.hpp:13 carries the prose line "A common LANE_H = 13 mm (Option B)", which sits
+    ABOVE the real `static constexpr float LANE_H = 13.f;` on line 30. re.search returns the
+    FIRST match, so every reader below was pinning the Sends ladder against a number in a
+    COMMENT: changing the real constant moved nothing and the y-check could not fail. Proven by
+    mutation on 2026-12-14 -- LANE_H set to 20 passed, while editing only the comment produced a
+    45.5 mm drift failure.
+
+    Same blindness as lint_single_editor_construction's, fixed in #519: a regex gate that scans
+    raw text is satisfied by documentation. Strip first, then match.
+    """
+    return _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", src))
+
 def check(ok, msg):
     if not ok:
         fails.append(msg)
 
 def floats(path, names):
     """Pull `constexpr float NAME = <literal>;` and `NAME = <literal>` assignments."""
-    src = open(path).read()
+    src = _code(open(path).read())
     out = {}
     for n in names:
         m = re.search(r"\b%s\s*=\s*([0-9]+(?:\.[0-9]*)?)\b" % re.escape(n), src)
@@ -55,12 +74,24 @@ def floats(path, names):
     return out
 
 def grid_ladder():
-    src = open(GRID).read()
-    def c(name):
-        m = re.search(r"\b%s\s*=\s*([0-9]+(?:\.[0-9]*)?)" % name, src)
-        if not m:
-            sys.exit("lint_sends_band_geometry: could not read %s from SandsGrid.hpp" % name)
-        return float(m.group(1))
+    src = _code(open(GRID).read())
+    # Lane-count names are ALIASES now, not literals. There is one lane-count literal in the
+    # tree -- dsp/LaneMapping.hpp's POLY_LANE_COUNT -- and SandsGrid's POLY_LANES, EAST_LANES
+    # and MONO_LANES are all defined from it, so no change can move one and forget another.
+    # This reader used to demand a literal and died on `POLY_LANES = POLY_LANE_COUNT` with
+    # "could not read POLY_LANES from SandsGrid.hpp". It now follows one hop into LaneMapping,
+    # which is the only direction the include allows (SandsGrid -> LaneMapping, never back).
+    lane_src = _code(open(os.path.join(ROOT, "src", "dsp", "LaneMapping.hpp")).read())
+    def c(name, _seen=()):
+        for text in (src, lane_src):
+            m = re.search(r"\b%s\s*=\s*([0-9]+(?:\.[0-9]*)?)" % name, text)
+            if m:
+                return float(m.group(1))
+            a = re.search(r"\b%s\s*=\s*([A-Za-z_]\w*)\s*;" % name, text)
+            if a and a.group(1) not in _seen:
+                return c(a.group(1), _seen + (name,))
+        sys.exit("lint_sends_band_geometry: could not read %s from SandsGrid.hpp "
+                 "or dsp/LaneMapping.hpp (followed aliases: %s)" % (name, ", ".join(_seen) or "none"))
     lane_top, range_h, lane_h = c("LANE_TOP"), c("RANGE_LANE_H"), c("LANE_H")
     lanes = int(c("POLY_LANES"))
     return [lane_top + range_h + (l + 0.5) * lane_h for l in range(lanes)], lanes

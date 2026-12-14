@@ -29,11 +29,26 @@ namespace SandsGrid {
     static constexpr float LANE_TOP   = 14.f;   // top of lane 0 — identical on all three
     static constexpr float LANE_H     = 13.f;   // one lane height everywhere (Option B: 14→13)
     // q-mix is a full lane at index 2. Engine supports 7 strands (Phase 1 complete).
-    static constexpr int   MONO_LANES = 7;      // MEL, OCT, QMIX, REST, ACCENT, VARIATION, LEGATO
+    // All three of these are dsp/LaneMapping.hpp's POLY_LANE_COUNT, the tree's one lane-count
+    // literal, and are DEFINED from it so none can be forgotten in a lane-count change. The
+    // include is one-way (SandsGrid -> LaneMapping), so this is the direction that works.
+    static constexpr int   MONO_LANES = POLY_LANE_COUNT;  // MEL, OCT, QMIX, REST, ACCENT, VARIATION, LEGATO
     // SANDS CONSOLIDATION Step 1: VARIATION + LEGATO are now FULL poly lanes (no longer mono-only).
     // All three families (Mono/East/Macro) carry the full uniform 7-lane set.
-    static constexpr int   POLY_LANES = 7;      // MEL, OCT, QMIX, REST, ACCENT, VARIATION, LEGATO
-    static constexpr int   EAST_LANES = 7;
+    static constexpr int   POLY_LANES = POLY_LANE_COUNT;
+    // EAST_LANES is POLY_LANES, and is DEFINED as it so the two cannot drift apart. It was a
+    // second 7 written out longhand, left from when VARIATION and LEGATO were mono-only; the
+    // Sands consolidation gave every family the same seven and nothing has distinguished them
+    // since. The tree already carries the scars of them being separately spelled: a loop over
+    // [POLY_LANES, EAST_LANES) that could never run an iteration, and a lane guard that was
+    // always true (StraitsEastSandsVisual.cpp:1029 and :1421 record both).
+    //
+    // Nothing used to hold them equal. POLY_LANES was asserted against POLY_LANE_COUNT and
+    // EAST_LANES against EDITOR_LANE_COUNT, two separate routes that both happened to reach 7 --
+    // so adding a poly lane would have moved one and not the other, and East's direction
+    // families would have quietly covered a different set from Macro's. Rodney, 2026-12-14:
+    // "I dont think we need separate poly and east lane representation they should be the same."
+    static constexpr int   EAST_LANES = POLY_LANES;
 
     // Voice-tab band, above the grid (East/Macro only). Two rows of 5mm: 3..13.
     static constexpr float TAB_TOP   = 3.f;
@@ -161,5 +176,13 @@ static_assert(SandsGrid::MONO_LANES == EDITOR_LANE_COUNT,
               "SandsGrid::MONO_LANES must match dsp/LaneMapping.hpp EDITOR_LANE_COUNT");
 static_assert(SandsGrid::EAST_LANES == EDITOR_LANE_COUNT,
               "SandsGrid::EAST_LANES must match dsp/LaneMapping.hpp EDITOR_LANE_COUNT");
+// EAST_LANES is now DEFINED as POLY_LANES, so this one is a tautology today. It is kept
+// deliberately: it is the line that fails if someone un-aliases EAST_LANES to give East its own
+// count, which is the change that would silently make a shared Macro/East builder wrong for one
+// of them. Three spellings of 7 remain in SandsGrid (POLY_LANES, EAST_LANES, MONO_LANES) and two
+// in LaneMapping (POLY_LANE_COUNT, EDITOR_LANE_COUNT); MONO was left alone here because only the
+// poly/east pair was asked for, and because "mono" may yet mean something other than "all seven".
+static_assert(SandsGrid::EAST_LANES == SandsGrid::POLY_LANES,
+              "East and poly lanes are ONE count — see the note at EAST_LANES");
 
 } // namespace dotModular
