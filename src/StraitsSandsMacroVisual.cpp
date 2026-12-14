@@ -467,8 +467,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             viewVoice     = storedVoice - 1;
             sentVoiceTab_ = viewVoice;
             publishedMon_ = monsoon;
-            monsoon->macroViewVoice = storedVoice;
-            monsoon->engine.pe.setSendVoice(dotModular::VoiceResolver::slot(storedVoice));
+            monsoon->setMacroViewVoice(storedVoice);
             initialized = true;
         }
 
@@ -504,8 +503,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         if (monsoon && (viewVoice != sentVoiceTab_ || monsoon != publishedMon_)) {
             sentVoiceTab_ = viewVoice;
             publishedMon_ = monsoon;
-            monsoon->macroViewVoice = viewVoice + 1;
-            monsoon->engine.pe.setSendVoice(dotModular::VoiceResolver::slot(viewVoice + 1));
+            monsoon->setMacroViewVoice(viewVoice + 1);
         }
         // Voice NUMBER (1..16) for the displayed tab: tab 0 = V1 (mono), tab v = V(v+1).
         // CC_FIX_MACRO_NO_VOICE1_SPECIAL: the tab-kind flag and the poly-slot remap that

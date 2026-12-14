@@ -906,6 +906,24 @@ if [ -z "$filter" ] || [[ "macrosurface" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# ── send voice one home ─────────────────
+# Monsoon::macroViewVoice persists the Macro voice tab; PatternEngine::sendVoice_ is what every
+# sends knob resolves its slot from, live. Two homes, one selection, and nothing in the type
+# system ties them. The publish used to sit in StraitsSandsMacroVisualWidget::step() alone, so
+# any panel that selects a voice without running that step() left sendVoice_ behind -- which is
+# what a fold did, pinning every LOR/spread and distribution send knob to VOICE 1's row whatever
+# tab was up (reported 2026-12-14). Monsoon::setMacroViewVoice is the one writer of both now.
+# Skipped by the name filter unless it matches "sendvoice".
+if [ -z "$filter" ] || [[ "sendvoice" == *"$filter"* ]]; then
+  echo "send voice one home:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  send voice one home SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_send_voice_one_home.py"; then
+    note_fail "send voice one home"
+  fi
+  echo "-----"
+fi
+
 # ── dist mod publish cadence ──────────────────────
 # Rack calls process() PER SAMPLE. The distribution mod publish rebuilds the warp mirror
 # (16 voices x 32 steps per dirty lane), so undivided it costs thousands of warp-cell
