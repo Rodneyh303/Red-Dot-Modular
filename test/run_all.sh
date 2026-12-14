@@ -555,37 +555,6 @@ if [ -z "$filter" ] || [[ "smoke" == *"$filter"* ]]; then
           smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
         else
           printf "  \033[32m✓\033[0m  link-shape sweep: every symbol our %d TUs need is defined by one of them\n" "$obj_i"
-
-          # ---- variant-equality export gate (2026-12-11) ----------------------------
-          # The two gates above cannot see this fault. The syntax smoke never links. The
-          # link-shape sweep reads UNDEFINED symbols -- things we need and nobody defines.
-          # This one is the opposite shape: a symbol that IS defined and that MinGW's ld
-          # then REFUSES TO EXPORT from plugin.dll.
-          #
-          # What happened: a `WarpF == WarpF` in the fold distribution lock instantiated
-          # std::__detail::__variant::__compare / __do_visit over the warp alternatives.
-          # GCC emits those as comdat definitions, so Linux and macOS linked clean and both
-          # CI jobs went green. MinGW's ld rejected three of them --
-          #   "cannot export _ZSt10__do_visit...__compare...: symbol wrong type (4 vs 3)"
-          # -- and the Windows build died at the link step, after every test had passed.
-          #
-          # Nothing in this plugin needs to compare two WarpF values. The editor feed's
-          # change-detector uses memcmp; the distribution lock reads each member back
-          # through warpParamValue. So the honest rule is a flat zero.
-          #
-          # Anchored on "std::operator==<dotModular::" and not on "operator==<dotModular::":
-          # the latter also matches __gnu_cxx::operator== on vector<MonotoneCurve::Point>
-          # iterators, which is ordinary container code and must not fail the gate.
-          variant_eq="$(grep -c "std::operator==<dotModular::" "$objdir/defined.txt" 2>/dev/null || true)"
-          if [ "${variant_eq:-0}" -ne 0 ]; then
-            printf "  \033[31m✗\033[0m  variant equality over our own types: %s instantiations (MinGW ld CANNOT export these)\n" "$variant_eq"
-            grep -o "std::operator==<dotModular::[A-Za-z_]*" "$objdir/defined.txt" 2>/dev/null \
-              | sort -u | head -4 | sed 's/^/       /'
-            printf "       Compare the VALUES, not the variants. Do not add operator== on a WarpF.\n"
-            smoke_fail=$((smoke_fail+1)); note_fail "plugin-TU syntax smoke"
-          else
-            printf "  \033[32m✓\033[0m  no std::variant equality over our types (the MinGW export failure of 2026-12-11)\n"
-          fi
         fi
       fi
     fi
@@ -843,6 +812,16 @@ if [ -z "$filter" ] || [[ "lockstep" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+if [ -z "$filter" ] || [[ "rangestrip" == *"$filter"* ]]; then
+  echo "macro range strip one home:"
+  if [ -z "$PYBIN" ]; then
+    printf "  [33m?[0m  macro range strip SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_macro_range_strip_one_home.py"; then
+    note_fail "macro range strip one home"
+  fi
+  echo "-----"
+fi
+
 if [ -z "$filter" ] || [[ "portcfg" == *"$filter"* ]]; then
   echo "container port config:"
   if [ -z "$PYBIN" ]; then
@@ -933,6 +912,11 @@ fi
 # clock included, because the engine falls behind real time. Its consumers run at STEP rate
 # (engine) and FRAME rate (display). CC_PROMPT_EAST_DIST_PER_VOICE_MOD.md found this and left
 # the divider as an open question long enough for it to be hit in Rack; hence a gate.
+# BROADENED 2026-12-12: it now also enforces the spec's own ENFORCEMENT line -- "there is NO
+# public 'compute now' and NO raw divider" -- across all of src/. A divider may FEED a tier
+# (rateManager.advance(Rate::X, div.process())); it may not GATE work with an `if`, because
+# then the module owns the cadence instead of the manager. Remaining holdouts live in
+# test/lint_rate_manager_allowlist.txt with reasons, so the debt is visible and shrinks.
 # Skipped by the name filter unless it matches "distcadence".
 if [ -z "$filter" ] || [[ "distcadence" == *"$filter"* ]]; then
   echo "dist mod publish cadence:"

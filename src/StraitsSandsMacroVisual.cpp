@@ -8,6 +8,7 @@
 //#include "MonsoonStraitsSands.hpp"
 #include "StraitsSandsMacroVisual.hpp"
 #include "ui/SandsMacroVisualBuild.hpp"    // buildSandsMacroControls — the shared control body
+#include "ui/SandsEditorFeed.hpp"          // feedMacroRangeStrip — the strip's one body
 #include "dsp/SandsTopology.hpp"           // step 4b: Macro lock predicate via the resolver
 #include <algorithm>
 #include <cassert>
@@ -73,18 +74,27 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
                         dotModular::ShapeQuery, dotModular::Bind, dotModular::Reload> {
     SandsVisualEditorV4*       visualEditor = nullptr;
     SandsParameterManager*     paramMgr     = nullptr;
-    // The shared Macro builder (buildSandsMacroEditor) constructs the editor + tabs and hands
-    // them back here — the ONE construction, shared with the fold band (CC_PROMPT_SANDS_STEP2_
-    // FIXUP §1). The paint-stroke buffer that used to live here moved into the builder (a
-    // per-editor shared_ptr), since the gestures now live there.
-    void attachMacroVisualEditor(SandsVisualEditorV4* editor, TabButtonGroup* tabs) {
-        visualEditor = editor;
-        tabGroup     = tabs;
-    }
-    // Stage 3: the voice-range strip's caption buffer (setRangeState stores the
-    // pointer — it must outlive the call, so it lives here, not on the stack).
-    char rangeLabel_[16] = "GLOBAL";
+    // Two members died here on 2026-12-13, one on each side of this merge, and BOTH
+    // removals are wanted -- the conflict was only that each branch kept the other's.
+    // maskStroke_ (the paint-stroke before-state) went when the shared Macro builder took
+    // over onMaskToggle/onMaskStrokeEnd and brought its own shared_ptr<MaskStroke> (#518).
+    // East keeps its own. rangeLabel_ was a caption buffer initialised to "GLOBAL" and
+    // never written anywhere, so the shared strip body passes that literal direct (#521).
     TabButtonGroup*            tabGroup     = nullptr;
+
+    // The shared Macro builder (buildSandsMacroEditor) constructs the lane editor + voice
+    // tabs and hands them back here, the same way it hands a fold band its pair through
+    // SandsBandHost::attachMacroVisualEditor. ONE construction for both fronts
+    // (CC_PROMPT_SANDS_STEP2_FIXUP §1) -- this widget used to build its own inline copy and
+    // the two had already drifted (the full-lane-complement LOR guard was fixed in one and
+    // not the other, and onRangeRightClick was wired per-widget AFTER the builder so a band
+    // never got it). step() reads visualEditor and tabGroup, so they are kept as the typed
+    // members they always were; the builder hands them over as base Widget* because
+    // SandsBandHost, which shares the contract, stays free of SandsVisualEditorV4.
+    void attachMacroVisualEditor(rack::widget::Widget* editor, rack::widget::Widget* tabs) {
+        visualEditor = dynamic_cast<SandsVisualEditorV4*>(editor);
+        tabGroup     = dynamic_cast<TabButtonGroup*>(tabs);
+    }
     int viewVoice = 0;   // which voice's resulting probabilities to DISPLAY (read-only)
     // SEND VOICE publish guard (CC_FIX_SEND_VOICE_FROM_MACRO): the tab index whose voice
     // was last published to the engine (setSendVoice) + Monsoon (macroViewVoice), and the
@@ -117,13 +127,10 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             return self->module ? redDot::lookupMonsoon(self->module) : nullptr; };
     }
  std::vector<rack::Widget*> leftAttenuverters;  // 12 CV-depth knobs; hidden on tab-1 when mono attached
-    // The arc attach is the shared builder's second pass (flushSandsMacroSpreadArcs, in
-    // ui/SandsMacroVisualBuild.hpp). It used to live here as this widget's own body, so the fold
-    // band -- which runs the same builder -- placed the trimpots and attached nothing. One body,
-    // both fronts; test/lint_single_editor_construction.py holds the name.
-    void flushSpreadArcs() {
-        redDot::flushSandsMacroSpreadArcs(this, dynamic_cast<StraitsSandsMacroVisual*>(module));
-    }
+    // flushSpreadArcs() lived here until 2026-12-13. It is now
+    // redDot::flushSandsMacroSpreadArcs in ui/SandsMacroVisualBuild.hpp, called by this
+    // widget and by SandsMacroHostBand from the one body. pendingSpreadArcs above stays:
+    // the control builder fills it, the shared flush drains it.
 
     explicit StraitsSandsMacroVisualWidget(StraitsSandsMacroVisual* mod) {
         setModule(mod);
@@ -139,12 +146,14 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
 
         redDot::addRedScrews(this);
 
-        // The lane editor + voice tabs are built by the shared builder below
-        // (buildSandsMacroControls -> buildSandsMacroEditor), the ONE construction the fold band
-        // runs too (CC_PROMPT_SANDS_STEP2_FIXUP §1). It stores them via attachMacroVisualEditor
-        // into visualEditor / tabGroup, wired with EVERY gesture callback -- the right-click
-        // voice-range menu included (openSandsMacroVoiceRangeMenu, in the builder), so the
-        // standalone and the fold band open the same strip menu from one place.
+        // The lane editor and its voice tabs are built by the SHARED builder, reached
+        // through buildSandsMacroControls below -- they are NOT constructed here. This
+        // widget carried its own inline copy until 2026-12-13 and the two had drifted:
+        // the full-lane-complement LOR guard was fixed here and not in the builder, and
+        // onRangeRightClick was wired per-widget after the builder so a fold band never
+        // got it. The builder hands the pair back through attachMacroVisualEditor above.
+        // Placement is unchanged: siteFromPanel's locateEditor is the identity in px, so
+        // the editor still lands at mm2px(ED_X, ED_Y) and the tabs 12 mm above it.
 
         // ── the eleven control families: prob-outs, CV jacks + attens, spreads,
         // w-levels, direction cells + gate-mods, and the voice-range row. ONE builder,
@@ -159,7 +168,9 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             storeResolver());
 
         paramMgr = new SandsParameterManager(nullptr, nullptr, 7);
-        flushSpreadArcs();   // attach spread mod-arcs on top of the trimpots
+        // Spread mod-arcs on top of the trimpots, through the SHARED flush — the same call a
+        // fold band makes in SandsMacroHostBand.hpp, so the two fronts cannot drift again.
+        redDot::flushSandsMacroSpreadArcs(this, dynamic_cast<redDot::MacroTierSurface*>(module));
 
         // dot.modular connect mark (brand mark; greyed when no Monsoon attached).
         {
@@ -253,11 +264,10 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         }
     }
 
-    // The voice-range strip's right-click menu MOVED to the shared builder
-    // (redDot::openSandsMacroVoiceRangeMenu, wired onto the editor in buildSandsMacroEditor)
-    // so the standalone and every host band open the SAME menu from one place
-    // (CC_PROMPT_SANDS_STEP2_FIXUP follow-up). It was here, wired after the builder, and the
-    // fold band never got it.
+    // openVoiceRangeMenu() lived here until 2026-12-13. It is now
+    // openSandsMacroVoiceRangeMenu in ui/SandsMacroVisualBuild.hpp, wired by the shared
+    // builder, so the standalone and every fold band open the SAME menu. East keeps its
+    // own member of that name -- a different menu over the per-voice rows, not this one.
 
     Monsoon* getMonsoon() {
         return module ? redDot::lookupMonsoon(module) : nullptr;
@@ -412,7 +422,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         }
 
         PatternEngine*   pe = &monsoon->engine.pe;
-        SequencerEngine* se = &monsoon->engine;
 
         // INERT until the Straits East CV expander is attached (defines poly voice
         // count; without it there are no poly lanes to show). Show the hint, skip
@@ -427,6 +436,7 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // LOR while spread (a separate control) stayed editable. inert stays false; editing is live.
         visualEditor->inert = false;
 
+        SequencerEngine* se = &monsoon->engine;
         if (paramMgr->patternEngine != pe) {
             paramMgr->patternEngine             = pe;
             paramMgr->sequencerEngine           = se;
@@ -615,64 +625,12 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             }
         }
 
-        // ── UNIFIED ADDRESSING Stage 3: the voice-range strip (the MACRO tier) ──
-        // The strip at the top of the grid shows + authors the GLOBAL voice range
-        // row (macroVoiceLor_ — the row every follow-Macro voice reads through).
-        // The animated read cell is the DISPLAYED VOICE's OWN read cell on EVERY
-        // tab (CC_FIX_MACRO_NO_VOICE1_SPECIAL — V1 included: its cell is the same
-        // slot-0 walk the engine runs for every follow-Macro voice, resolved
-        // through the same ONE LOR authority; no mono arm). The engine caches each
-        // read cell + walk sign per recompute. Never blocked: this is the tier's
-        // own panel.
-        {
-            // ONE RANGE (the corrected model): the GLOBAL voice-LOR row (the row every
-            // follower reads through — the same range the macro abs1 gates against).
-            // CC_FIX_MACRO_STRIP_VOICE_PLAYHEAD amendment: the Macro strip shows the
-            // macro range on EVERY tab — ONE range for all follow-Macro voices (L, O, R,
-            // direction = macroVoiceLor_, exactly like the other Macro controls); an
-            // East-local voice keeps its own range (voiceLorStore_) on EAST's strip.
-            // (CC_PROMPT_CADENCE_C4) the display reads the EFFECTIVE accessor — the
-            // C1b law (base live + CV committed at the phrase, suspended during a
-            // gesture): what the strip shows is what the engine PLAYS. Was the raw
-            // macroVoiceLor_ row (which smeared per-step under CV and ignored the
-            // cadence). The direction stays live (C3's slice).
-            int mL = 16, mO = 0, mR = 0;
-            {
-                int ml_, mo_, mr_; SequencerEngine::LaneDir md_;
-                se->effectiveMacroRowLor(ml_, mo_, mr_, md_);
-                mL = std::max(1, ml_); mO = mo_; mR = mr_;
-            }
-            // The read cell: the SHARED Macro frame's read cell + walk sign
-            // (eng.macroFrameRead/macroFrameSign — the strip IS the Macro tier's
-            // surface, one value for every tab). CC_FIX_MACRO_NO_VOICE1_SPECIAL removed
-            // the V1 arm (no mono branch anywhere in the strip); the
-            // CC_FIX_MACRO_STRIP_VOICE_PLAYHEAD amendment then moved the row playhead
-            // off the displayed voice's OWN cell — reading it made the row track
-            // whichever tab was selected (V1/V2/V3 diverged; global means
-            // voice-independent). CC_FIX_MACRO_LANE_SEED Part 2 completes the law: the
-            // frame is the MACRO ROW's walk (bounded by this mL/mO/mR), so the cell
-            // runs INSIDE the authored window (L=8 @ O=16 walks [16,24), the same
-            // frame value the Macro lanes' seed hangs under — one law, one walk).
-            int rp = eng.started() ? eng.macroFrameRead() : -1;
-            int sg = eng.macroFrameSign();
-            visualEditor->setRangeState(mL, mO, mR, rp, sg, false, rangeLabel_);
-            // (Stage B, the FINAL MODEL) the strip's WIREFRAME row — base + PENDING
-            // (the live-modulated window), the twin of the committed feed above;
-            // gated on the surface's existing modViz flag, drawn only when it
-            // diverges from what plays. The drag-time wireframe call (track vs
-            // freeze) stays the editor-side one-condition switch.
-            {
-                int pl_, po_, pr_; SequencerEngine::LaneDir pd_;
-                se->effectiveMacroRowPreview(pl_, po_, pr_, pd_);
-                visualEditor->setRangePreview(pl_, po_, pr_);
-            }
-            visualEditor->previewViz = monsoon->modVizMacro;
-            // The mask surface reads the ENGINE's effective pattern (the UI-completion
-            // unify — display-reads-engine, East's twin note): cycle = all-lit, range
-            // = the window, painted = the ANCHORED working copy (STATIC: fixed to
-            // absolute global steps, R does not move it).
-            visualEditor->setRangeMask(true, eng.effectiveOutputMaskMacro());
-        }
+        // The voice-range strip: the committed row, the PENDING wireframe (the LOR mod arc),
+        // the modViz gate and the output mask -- ONE body, shared with the fold band, in
+        // ui/SandsEditorFeed.hpp. This panel used to push all four inline while
+        // feedMacroEditor pushed only the first, so a folded Macro lost its LOR mod arcs and
+        // its painted mask. lint_macro_range_strip_one_home.py pins the one home.
+        redDot::feedMacroRangeStrip(visualEditor, monsoon);
     }
 
     // (the mix-in SEND grid labels MOVED with the strip — the send column headers

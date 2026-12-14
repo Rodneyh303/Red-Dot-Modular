@@ -358,11 +358,34 @@ int main() {
         // forbids every per-voice read-cell accessor in the strip (the V1-special class
         // this gate exists for — the original clause pinned the pre-amendment law and
         // failed the battery from a012ab54 on).
-        EXPECTF(contains(src, "macroFrameRead") && contains(src, "macroFrameSign")
-                && !contains(src, "voiceReadPosition") && !contains(src, "voiceReadSign"),
-                "StraitsSandsMacroVisual.cpp's row playhead must read the SHARED Macro frame "
+        // 2026-12-13: the strip's four pushes moved into ONE body, redDot::feedMacroRangeStrip
+        // in ui/SandsEditorFeed.hpp, because the panel pushed all four and feedMacroEditor
+        // pushed only setRangeState — so a folded Macro had no LOR mod arcs and no mask. The
+        // law is unchanged and so is this gate; it follows the body to its new home. The
+        // forbidden per-voice accessors are now checked in BOTH files, which is stricter than
+        // before: the strip cannot reintroduce the tab-tracking divergence from either side.
+        // Scoped to feedMacroRangeStrip's own body, NOT the whole file: feedEastEditor lives
+        // beside it and reads voiceReadPosition/voiceReadSign legitimately, because East's
+        // strip IS per-voice (an East-local voice keeps its own range). Checking the file
+        // wholesale forbids East's correct code.
+        const std::string feed = slurp(repoRoot() + "/src/ui/SandsEditorFeed.hpp");
+        // The full signature, not a prefix: "inline void feedMacroRangeStrip" alone also
+        // matches a RENAMED feedMacroRangeStripAnything, so the guard could not fail.
+        const std::size_t sb = feed.find("inline void feedMacroRangeStrip(SandsVisualEditorV4* ed, Monsoon* m)");
+        EXPECTF(sb != std::string::npos,
+                "redDot::feedMacroRangeStrip is gone from ui/SandsEditorFeed.hpp — the Macro "
+                "strip's one body, called by both the panel and the fold band");
+        const std::size_t se_ = sb == std::string::npos ? std::string::npos : feed.find("\n}\n", sb);
+        const std::string strip =
+            (sb == std::string::npos || se_ == std::string::npos) ? std::string() : feed.substr(sb, se_ - sb);
+        EXPECTF(contains(strip, "macroFrameRead") && contains(strip, "macroFrameSign"),
+                "the Macro strip's row playhead must read the SHARED Macro frame "
                 "(macroFrameRead/macroFrameSign — one value for every tab, the authored row's walk) "
-                "and no per-voice read-cell accessor (the tab-tracking divergence the amendment killed)");
+                "in feedMacroRangeStrip, the one body both the panel and the fold band call");
+        EXPECTF(!contains(strip, "voiceReadPosition") && !contains(strip, "voiceReadSign")
+                && !contains(src, "voiceReadPosition") && !contains(src, "voiceReadSign"),
+                "the Macro strip must use no per-voice read-cell accessor (the tab-tracking "
+                "divergence the amendment killed) — in the shared body or in the panel");
     });
 
     TEST("B3 East lock-topo off-by-one gone: no `eastPolyOwner[cv - 1]` in StraitsEastSandsVisual.cpp (cv is already the voiceSlot; -1 wrote the PREVIOUS voice's owner row)", {
