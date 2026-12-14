@@ -33,6 +33,7 @@
 #include "FoldBandLayoutCore.hpp"
 #include "FoldPlacementCore.hpp"   // placeBands: the composition, now a tested core
 #include "FoldPortPlanCore.hpp"    // planPorts: the union port arithmetic, now a tested core
+#include "FoldVisibilityCore.hpp"  // FoldVisibility, shouldPushLayoutAction — the undo predicate
 
 namespace redDot {
 namespace fold {
@@ -188,6 +189,41 @@ struct ContainerModule : rack::engine::Module {
     bool bandEnabled(int id) const {
         for (int e : enabledBands) if (e == id) return true;
         return false;
+    }
+
+    // ── what this fold SHOWS, as a value the undo action can carry ────────────────────────
+    // Mirrors foldStateToJson's two visible-state fields, and for the same reason: those are
+    // the things a user can change that outlive the gesture. alwaysOn groups are skipped --
+    // they cannot be hidden, so recording them would only add noise that never differs.
+    FoldVisibility captureVisibility() const {
+        FoldVisibility v;
+        v.enabledBands = enabledBands;
+        for (IFoldBand* b : allBands()) {
+            if (!b) continue;
+            for (int g = 0; g < b->columnGroupCount(); ++g)
+                if (!b->columnGroupVisible(g) && !b->columnGroupAlwaysOn(g))
+                    v.hiddenGroups.push_back(HiddenGroup{b->bandId(), g});
+        }
+        return normalisedVisibility(std::move(v));
+    }
+
+    // Puts the recorded state back. Writes enabledBands DIRECTLY rather than through
+    // setBandEnabled: the cap check there guards a user's pop-out, and a restore is replaying a
+    // state that was already legal when it was captured. Re-clamps the width afterwards the way
+    // setBandEnabled does, since the min-content floor moves with the set.
+    void restoreVisibility(const FoldVisibility& v) {
+        enabledBands = v.enabledBands;
+        for (IFoldBand* b : allBands()) {
+            if (!b) continue;
+            for (int g = 0; g < b->columnGroupCount(); ++g) {
+                if (b->columnGroupAlwaysOn(g)) continue;
+                bool hidden = false;
+                for (const HiddenGroup& h : v.hiddenGroups)
+                    if (h.bandId == b->bandId() && h.group == g) { hidden = true; break; }
+                b->setColumnGroupVisible(g, !hidden);
+            }
+        }
+        setPanelHp(panelHp);
     }
     // Returns false and changes nothing when the band is unknown, already in that state, or the
     // pop-out would exceed the HP cap (FoldBandSetCore::bandWouldExceedCap - the Straits group's
@@ -360,8 +396,12 @@ struct FoldWidthAction : rack::history::Action {
     int64_t moduleId = -1;
     int oldHp = 0, newHp = 0;
     std::vector<NeighbourRecord> moves;   // newX READ BACK after each setModulePosForce
+    // What the fold showed either side of the gesture. Hiding a band or a column group changes
+    // BOTH the visible set and the width, in one user gesture, so one entry has to carry both
+    // or Ctrl+Z leaves a state that was never on screen. See FoldVisibilityCore.hpp.
+    FoldVisibility oldVis, newVis;
 
-    FoldWidthAction() { name = "fold width"; }
+    FoldWidthAction() { name = "fold layout"; }
     void undo() override;
     void redo() override;
 
@@ -517,18 +557,32 @@ struct ContainerWidget : rack::app::ModuleWidget {
         return moves;
     }
 
-    // A width change the user can undo. Returns false when nothing moved.
-    bool resizeWithHistory(int hp) {
+    // A layout change the user can undo. Returns false when nothing changed.
+    //
+    // visBefore is the visible state captured BEFORE the caller's mutation, or null for a pure
+    // width gesture (the width handle, the HP menu) where nothing else moved. It must be
+    // captured before, not here: by the time toggleBand calls this, the band is already out of
+    // the set, so a capture taken now would record the AFTER state as both ends.
+    //
+    // The early return used to be `m->panelHp == before`, which asked only about width. That was
+    // right while this only ever resized, and wrong once a gesture could also change what is
+    // shown: hiding a band whose extent did not move the min-content floor pushed nothing at
+    // all. shouldPushLayoutAction asks about both.
+    bool resizeWithHistory(int hp, const FoldVisibility* visBefore = nullptr) {
         ContainerModule* m = containerModule();
         if (!m) return false;
         const int before = m->panelHp;
+        const FoldVisibility visOld = visBefore ? *visBefore : m->captureVisibility();
         std::vector<NeighbourRecord> moves = applyWidth(hp);
-        if (m->panelHp == before) return false;   // a no-op choice gets no history entry
+        const FoldVisibility visNew = m->captureVisibility();
+        if (!shouldPushLayoutAction(before, m->panelHp, visOld, visNew)) return false;
         FoldWidthAction* a = new FoldWidthAction;
         a->moduleId = m->id;
         a->oldHp = before;
         a->newHp = m->panelHp;
         a->moves = std::move(moves);
+        a->oldVis = visOld;
+        a->newVis = visNew;
         APP->history->push(a);
         return true;
     }
@@ -546,8 +600,12 @@ struct ContainerWidget : rack::app::ModuleWidget {
     // FALSE -- keyed on that flag, the guard would have let 56 cables vanish unasked.
     bool toggleBand(int id, bool on) {
         ContainerModule* m = containerModule();
-        if (!m || !m->setBandEnabled(id, on)) return false;
-        resizeWithHistory(m->minContentHp());
+        if (!m) return false;
+        // Captured BEFORE the mutation: one gesture changes the set and the width, and one
+        // Ctrl+Z has to put both back.
+        const FoldVisibility visBefore = m->captureVisibility();
+        if (!m->setBandEnabled(id, on)) return false;
+        resizeWithHistory(m->minContentHp(), &visBefore);
         rebuildLayout();
         return true;
     }
@@ -750,11 +808,14 @@ struct ContainerWidget : rack::app::ModuleWidget {
                 if (!osdialog_message(OSDIALOG_WARNING, OSDIALOG_OK_CANCEL, msg.c_str())) return;
             }
         }
+        const FoldVisibility visBefore = m->captureVisibility();   // BEFORE the mutation
         band->setColumnGroupVisible(group, on);
         // Same two steps a band toggle takes: the content floor moved, so resize to it (with
         // undo) and lay the bands out again. contentExtentPx() already follows the visibility,
-        // so nothing here has to know what the band's new width is.
-        resizeWithHistory(m->minContentHp());
+        // so nothing here has to know what the band's new width is. The captured state rides
+        // along so one Ctrl+Z puts the column back as well as the width -- hiding a column at
+        // an unchanged width used to push no history at all.
+        resizeWithHistory(m->minContentHp(), &visBefore);
         rebuildLayout();
     }
 
@@ -822,6 +883,12 @@ inline ContainerWidget* FoldWidthAction::container() const {
 inline void FoldWidthAction::applyRestore(bool toOld) {
     ContainerWidget* cw = container();
     if (!cw) return;
+    // Visibility FIRST, then the width. setOwnWidth takes an explicit HP so it does not
+    // recompute from the visible set, but restoreVisibility re-clamps against the min-content
+    // floor, which moves with that set -- so restoring the set after the width would clamp the
+    // width we just restored. Then rebuildLayout, because a band that came back has to be
+    // placed again; without it the state is right and the panel still shows the old bands.
+    if (ContainerModule* m = cw->containerModule()) m->restoreVisibility(toOld ? oldVis : newVis);
     const int targetHp = toOld ? oldHp : newHp;
     const float recorded = neighbourShiftPx(oldHp, newHp);
     const float netShift = toOld ? -recorded : recorded;
@@ -831,6 +898,7 @@ inline void FoldWidthAction::applyRestore(bool toOld) {
     restoreMoves(toOld, netShift);
     if (!selfFirst) cw->setOwnWidth(targetHp);
     cw->commitFootprint();
+    cw->rebuildLayout();
 }
 
 // Restore each recorded neighbour ONLY if it is still where the action left it (the 1 px gate: a
