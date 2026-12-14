@@ -60,6 +60,21 @@ import sys
 
 EARLY_OUT = 14
 
+_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+def _blank_block_comments(src):
+    """Block-comment bodies replaced by spaces, NEWLINES KEPT so line numbers do not move.
+
+    This gate already strips `//` per line, and it reads the RAW lines to find its
+    `// LINT-OK(macro-surface):` opt-out, so it must NOT have comments removed wholesale or the
+    opt-out disappears with them. What it never handled was a BLOCK comment:
+    `/* if (sfc) */ sfc->asModule()` read as a guarded call, so an unguarded asModule() passed
+    whenever a guard had been commented out beside it -- the signal-11 crash this gate exists
+    for. Proven by mutation 2026-12-14, and the fourth gate in this tree found trusting
+    documentation (see #519).
+    """
+    return _BLOCK_COMMENT_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), src)
+
 MARKER = "LINT-OK(macro-surface)"
 MARKER_LOOKBACK = 8
 
@@ -141,7 +156,8 @@ def main() -> int:
 
     for path in files:
         rel = path.relative_to(root).as_posix()
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = _blank_block_comments(
+            path.read_text(encoding="utf-8", errors="replace")).splitlines()
         codes = [ln.split("//", 1)[0] for ln in lines]
         for i, line in enumerate(lines):
             code = codes[i]
