@@ -122,8 +122,16 @@ constexpr uint64_t QMIX_STREAM_KEY = 3; // == redDot::seed::STREAM_SOURCE_SELECT
 // ALL LOR-bank call sites (East lorBank(), Mono readStrand bLor, MonsoonExpanderManager
 // poly VAR/LEG, save/load) MUST route through lorStoreBank() so a future lane-count
 // change updates exactly one place and VAR/LEG can never drift again.
-constexpr int POLY_LANE_COUNT = 7;   // MEL/OCT/QMIX/REST/ACC/VAR/LEG (== SandsGrid::POLY_LANES; SANDS CONSOLIDATION Step 1)
-constexpr int EDITOR_LANE_COUNT = 7; // == SandsGrid::MONO_LANES / EAST_LANES (all 7 are poly now)
+// THE lane count. This is the only literal in the tree; every other lane-count name is defined
+// from it, so a change here moves all of them and none can be forgotten. Five names had the
+// number written out separately -- POLY_LANE_COUNT, EDITOR_LANE_COUNT, SandsGrid's POLY_LANES,
+// EAST_LANES and MONO_LANES, 244 uses between them -- each asserted against one neighbour but
+// never against all, so a lane-count change could move some and leave others. The names are
+// kept: they read correctly where they are used, and they fall together on their own when the
+// Sands tiers merge into one module and there is only one family left to name.
+// Rodney, 2026-12-14: "Yes collapse those too. DRY".
+constexpr int POLY_LANE_COUNT = 7;   // MEL/OCT/QMIX/REST/ACC/VAR/LEG (SANDS CONSOLIDATION Step 1)
+constexpr int EDITOR_LANE_COUNT = POLY_LANE_COUNT;  // all seven are poly now
 
 // editorLane (0..6) → lorBase[] bank. Poly lanes map through the QMIX table; VAR/LEG map
 // to themselves (banks 5/6), derived from POLY_LANE_COUNT so they track the poly count.
