@@ -631,8 +631,9 @@ namespace dotModular {
 // cross-voice expander); own = the East-local component (the per-voice expander's
 // row for THIS voice, nullptr on delegated cells — delegated cells mirror Macro
 // entirely, the resolver's standing law). send = the MACRO SEND SUBPANEL's per-voice
-// amounts (WarpBank::distSend[v][lane], nullptr = all-identity): the glob term scales
-// by it BEFORE the add — the spec's "per-voice scaling lives in the receiving side's
+// amounts (WarpBank::distSend[v][lane], nullptr = all-identity, which is what the
+// DELEGATED branch passes -- see resolveWarpCell): the glob term scales by it BEFORE
+// the add — the spec's "per-voice scaling lives in the receiving side's
 // send amounts". x·1.0f is exact IEEE, so the identity default is bit-exactly the
 // pre-subpanel fold (the pinned banks all run identity sends).
 inline void foldDistDeltas(redDot::WarpCell& c, const WarpBank& b,
@@ -674,8 +675,8 @@ inline void foldDistDeltas(redDot::WarpCell& c, const WarpBank& b,
 // signature needs no change — the fold happens HERE, gated on distDeltasActive so
 // a flag-off bank (the U2 oracle, every pinned bridge, every patch without the
 // expander) takes the exact old path, BIT-IDENTICAL. The Macro-sent component
-// reaches BOTH branches (it is Macro-side machinery); the own component reaches
-// only the voice's own cells.
+// reaches BOTH branches (it is Macro-side machinery); the own component AND the
+// per-voice send amount reach only the voice's own cells.
 inline redDot::WarpCell resolveWarpCell(const WarpBank& b, int v, int lane, bool delegated) {
     redDot::SandsModifierResolver<redDot::WarpPolicy>::Inputs in;
     const int i = WarpBank::index(v, lane);
@@ -687,10 +688,18 @@ inline redDot::WarpCell resolveWarpCell(const WarpBank& b, int v, int lane, bool
                                     b.globalWarpAtomMass[lane],
                                     b.globalWarpGapLoc[lane], b.globalWarpGapSize[lane]};
     in.delegated = delegated;
+    // The send is what voice v receives FROM Macro, so it applies only where v OWNS the cell.
+    // On a delegated cell the target is Macro's own default, and scaling Macro's own
+    // modulation by the receiving voice's amount made Macro send to itself -- V1's
+    // distribution modulation disappeared from its display and its cells whenever that
+    // voice's send knob sat at 0 (Rodney 2026-12-14: "send knob should control the signal
+    // sent to east"). nullptr means identity, so a delegated cell now mirrors Macro on every
+    // term: own ignored AND send ignored. That is the resolver's standing law -- delegated
+    // cells mirror Macro entirely -- applied to the one term that used to break it.
     if (b.distDeltasActive)
         foldDistDeltas(delegated ? in.macroBase : in.base, b,
                        b.distGlobalDelta[lane], delegated ? nullptr : b.distOwnDelta[v][lane],
-                       b.distSend[v][lane]);   // the send subpanel's per-voice amounts (identity default)
+                       delegated ? nullptr : b.distSend[v][lane]);
     return redDot::SandsModifierResolver<redDot::WarpPolicy>::effective(in);
 }
 

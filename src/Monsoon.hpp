@@ -856,6 +856,27 @@ struct Monsoon : Module {
     // PatternEngine::setSendVoice so the send subpanel reopens on the same voice).
     // Saved/loaded under the key "macroViewVoice"; absent key ⟹ V1 (the default here).
     int macroViewVoice = 1;
+    // THE ONE WRITER of that field (lint_send_voice_one_home.py pins it). macroViewVoice and
+    // PatternEngine::sendVoice_ are two homes for ONE selection: the field persists it, and
+    // every sends knob resolves its slot LIVE from sendVoice_ (the send subpanel's
+    // slotLiveFrom -> getMacroSend/getDistSend). Write the field alone and the knobs stay on
+    // whatever voice sendVoice_ already held.
+    //
+    // That is what a fold did. The publish lived in two places inside
+    // StraitsSandsMacroVisualWidget::step(), and a fold never builds that widget -- a band is a
+    // widget in the container, so there is no standalone step() to run. sendVoice_ stayed on
+    // the mono slot for the life of the patch, so every LOR/spread send AND every distribution
+    // send knob read and wrote VOICE 1's row whatever voice tab was up: the knobs did not
+    // follow the tab, and voice 1's row absorbed every knob move while V2..V16 kept the 1.0
+    // identity default. A fold is a container around these panels, not a reimplementation of
+    // them, so the publish belongs in shared code rather than in one panel's step().
+    //
+    // v is a VOICE NUMBER 1..16 and is clamped here, so callers may pass a raw tab+1.
+    void setMacroViewVoice(int v) {
+        const int voice = std::max(1, std::min(v, 16));
+        macroViewVoice = voice;
+        engine.pe.setSendVoice(dotModular::VoiceResolver::slot(voice));
+    }
     // EAST'S voice-tab selection, the same thing one panel over, stored as a VOICE NUMBER
     // 1..16 (1 = V1 mono). Saved under "eastViewVoice"; absent key => V1.
     //

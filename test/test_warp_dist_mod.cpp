@@ -22,7 +22,9 @@
 //      BIT-IDENTICAL to the pre-subpanel fold — including the nullptr-send form.
 //   8. SEND SCALING: the Macro send subpanel's per-voice amounts scale the glob
 //      term (0.5 halves it, 0 mutes it, the OWN term is never scaled, the scaling
-//      is per-voice, and the DELEGATED branch scales too).
+//      is per-voice) ONLY on cells the voice owns. The DELEGATED branch does NOT
+//      scale: its target is Macro's own default, so a send there would be Macro
+//      sending to itself (changed 2026-12-14 -- it was pinned the other way).
 //   9. SEND PERSISTENCE: the DistSend key round-trips; a bank without the key
 //      loads at the identity default.
 //  10. THE GAP PARAMS (PHASE_DISTRIBUTION_SPEC): the APPENDED fold indices 6/7 reach
@@ -259,15 +261,32 @@ int main() {
         // …and ONLY for that voice (the sibling still takes the full glob)
         const auto sib = dotModular::resolveWarpCell(b, V1, L, false);
         checkBits(sib.tilt, 0.f + (0.2f * 1.0f + 0.f), "the sibling voice's send is unaffected");
-        // the delegated branch scales too (the voice's amount shapes what its
-        // cell receives even when the lane mirrors Macro's default)
+        // THE DELEGATED BRANCH DOES NOT SCALE (Rodney 2026-12-14: "Macro should be a pure
+        // sends sender not receiver on any voice. send knob should control the signal sent
+        // to east"). A delegated cell's target IS Macro's own default, so scaling its
+        // modulation by the receiving voice's send amount made Macro send to itself: V1's
+        // own distribution modulation vanished from its display and its cells whenever that
+        // voice's send knob sat at 0. The send is what a voice receives FROM Macro, so it
+        // applies only where the voice owns the cell. This was pinned the other way until
+        // today ("the delegated branch folds the SCALED global delta") -- the pin recorded a
+        // decision that turned out to be wrong in use, so the pin changed with the code.
+        // Delegated now mirrors Macro entirely on every term: own ignored AND send ignored,
+        // which is the resolver's standing law applied to the one term that broke it.
         WarpBank d = ref;
         d.distDeltasActive = true;
         d.distGlobalDelta[L][2] = 0.2f;
         d.distSend[V0][L][2] = 0.25f;
         const auto del = dotModular::resolveWarpCell(d, V0, L, true);
-        checkBits(del.tilt, ref.globalWarpTilt[L] + (0.2f * 0.25f + 0.f),
-                  "the delegated branch folds the SCALED global delta");
+        checkBits(del.tilt, ref.globalWarpTilt[L] + 0.2f,
+                  "the delegated branch folds the UNSCALED global delta");
+        // and a muted send cannot silence Macro's own modulation of its own default
+        WarpBank dz = ref;
+        dz.distDeltasActive = true;
+        dz.distGlobalDelta[L][2] = 0.2f;
+        dz.distSend[V0][L][2] = 0.f;
+        const auto delZero = dotModular::resolveWarpCell(dz, V0, L, true);
+        checkBits(delZero.tilt, ref.globalWarpTilt[L] + 0.2f,
+                  "a zero send does NOT mute Macro's own delta on a delegated cell");
     }
 
     // 9. SEND PERSISTENCE: the DistSend key round-trips; missing key ⟹ identity
