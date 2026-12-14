@@ -8,7 +8,7 @@
 //#include "MonsoonStraitsSands.hpp"
 #include "StraitsSandsMacroVisual.hpp"
 #include "ui/SandsMacroVisualBuild.hpp"    // buildSandsMacroControls — the shared control body
-#include "ui/SandsEditorFeed.hpp"          // feedMacroRangeStrip — the strip's one body
+#include "ui/SandsEditorFeed.hpp"          // feedMacroEditor — the editor feed's one body
 #include "dsp/SandsTopology.hpp"           // step 4b: Macro lock predicate via the resolver
 #include <algorithm>
 #include <cassert>
@@ -126,7 +126,11 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         return [self]() -> Monsoon* {
             return self->module ? redDot::lookupMonsoon(self->module) : nullptr; };
     }
- std::vector<rack::Widget*> leftAttenuverters;  // 12 CV-depth knobs; hidden on tab-1 when mono attached
+ // 12 CV-depth knobs, filled by the shared grid builder. ALWAYS visible (P1/G1 no-hide):
+ // the tab-1 hiding this list was made for is gone, and the per-frame loop that
+ // re-asserted visible = true went with the inline feed -- nothing sets it false, and
+ // widgets start visible, so the loop had been a no-op since the hiding was removed.
+ std::vector<rack::Widget*> leftAttenuverters;
     // flushSpreadArcs() lived here until 2026-12-13. It is now
     // redDot::flushSandsMacroSpreadArcs in ui/SandsMacroVisualBuild.hpp, called by this
     // widget and by SandsMacroHostBand from the one body. pendingSpreadArcs above stays:
@@ -428,15 +432,9 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // INERT until the Straits East CV expander is attached (defines poly voice
         // count; without it there are no poly lanes to show). Show the hint, skip
         // all data work.
-        // INERT unless poly data exists (expander + >=1 poly voice; matches the
-        // engine's polyBaseActive). See the East visual note re: >=1 vs >=2.
-        // Macro's OWN global base (V1 + V2..V16 LOR/spread knobs) is always editable — it edits
-        // Macro's own params, which exist regardless of any expander. East only supplies the poly
-        // voice COUNT (tabGroup->setActiveCount below limits selectable tabs to it, so without East the
-        // only tab is V1). So we no longer early-return / set inert when East is absent — that used to
-        // kill ALL of Macro's editing, producing the asymmetry where Mono+Macro/no-East blocked Macro
-        // LOR while spread (a separate control) stayed editable. inert stays false; editing is live.
-        visualEditor->inert = false;
+        // inert and readOnly are set by feedMacroEditor below, with the reasoning for both.
+        // (tabGroup->setActiveCount limits selectable tabs to the poly voice count, so with no
+        // East attached the only tab is V1.)
 
         SequencerEngine* se = &monsoon->engine;
         if (paramMgr->patternEngine != pe) {
@@ -533,104 +531,16 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // VoiceResolver::laneProbabilityAtStep (MacroOwn lens: the published base draw +
         // Macro's OWN spread + the ONE warp composition; Macro never borrows East). One
         // producer, both consumers — bars and out can no longer diverge.
-        {
-            const auto barVoice = dotModular::VoiceResolver::slot(viewVoice + 1);
-            for (int lane = 0; lane < dotModular::SandsGrid::POLY_LANES; ++lane) {
-                for (int s = 0; s < SandsVisualEditorV4::STEP_COUNT; ++s)
-                    visualEditor->currentState.lanes[lane].probabilities[s] =
-                        dotModular::SandsProbView::forMacro(monsoon->engine)
-                            .at(barVoice, dotModular::LaneId{lane}, s);
-            }
-        }
-
-        // Surface Macro's OWN CV-applied L/O/R to the display window. Previously
-        // this read the engine output (eng.polyLen[0] etc.), but when East owns a
-        // lane the engine value is East's, so the Macro panel showed East's LOR —
-        // a category error (the panel should represent the MACRO module's own
-        // state, regardless of who owns the lane downstream). processDNA publishes
-        // Macro's own base + CV-only delta per lane/item (0=LEN 1=OFF 2=ROT), which
-        // is exactly Macro's own CV-applied value independent of ownership.
-        // Display-only. (Lane base rings already come from Macro's own params via
-        // loadLOR; this overlay now matches them.)
-        auto& eng = monsoon->engine;
-        // Per-lane direction cue: (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the derived
-        // view's sign (the macro ROW's frame authority + the lane's latched walk law —
-        // the holder is gone; the walk's own bounce sign IS Macro's direction law).
-        for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {
-            int vt, vs;
-            eng.macroLaneDisplay(l, vt, vs);
-            visualEditor->setLanePlayDir(l, eng.lastPlayDir * vs);
-        }
-        // TAB-1 MONO MIRROR: view tab 1 = voice 1 = the mono master strand when Sands
-        // Mono is attached. Show mono's LORS read-only (consistent treatment with the
-        // other voices' display), not Macro's global base. (Macro's left attenuverters
-        // are hidden on tab 1 via gen panel / widget — Macro's global base doesn't reach
-        // voice 1; only the mix-in sends could, under the deferred interp. Y.)
-        // (tab1Mono removed — its only use, readOnly=tab1Mono, was replaced by the
-        // per-lane laneEditBlockedFn set in the constructor.)
-        // When V1 is editable (no Mono), Macro's global LOR knobs act as the V1 base.
-        // The global base params are already wired to the engine for poly; for V1,
-        // processDNA reads them via publishGlobal which writes all mono strands.
-        // Macro V1 editing is locked PER-LANE via laneEditBlockedFn (set up in the
-        // constructor): on the V1 tab with Mono attached, a lane is locked iff Mono owns
-        // it; Macro-owned (delegated) lanes stay editable. This replaced the old blunt
-        // readOnly = tab1Mono, which locked ALL of Macro's V1 whenever Mono was present
-        // (so Macro-owned lanes couldn't be edited in Mono+Macro). readOnly stays false.
-        visualEditor->readOnly = false;
-        // P1 (G1 no-hide): Macro's left attenuverters are ALWAYS visible — they were
-        // previously hidden on the V1 tab when Mono was attached. They stay shown now;
-        // whether Macro displays its own base vs mirrors Mono on V1, and any locking,
-        // is handled by the delegation P-items (P4/P5/P6), not by hiding.
-        for (rack::Widget* w : leftAttenuverters) if (w) w->visible = true;
-        {
-            // (CC_PROMPT_MACRO_LANE_LOR_AUTHORITY §4) the lane-RANGE display reads the Macro
-            // lane DISPLAY SEAM — the SAME one feedMacroEditor uses, so this standalone feed
-            // and the fold band cannot drift. It resolves to Macro's OWN per-lane authority
-            // (macroLaneLor_ + CV), not the per-voice row the old effectiveLaneLor(repSlot,
-            // ...) read — which nothing writes with no poly expander, so the window was
-            // stuck at the kDefaultPatternLen seed (MACRO_EAST_DIVERGENCE_REVIEW Finding 1).
-            for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {
-                int ownLen, ownOff, ownRot; SequencerEngine::LaneDir ownDir;
-                eng.macroLaneDisplayLor(l, ownLen, ownOff, ownRot, ownDir);
-                ownLen = std::max(1, ownLen);
-                visualEditor->setLaneDisplayLOR(l, ownLen, ownOff, ownRot);
-                // (Stage B, the FINAL MODEL) the lane's WIREFRAME row — the preview seam;
-                // drawn only when the surface's modViz flag is on AND it diverges from the
-                // committed window (macro CV is not latched, so preview == committed and
-                // the wireframe stays hidden).
-                {
-                    int pl_, po_, pr_; SequencerEngine::LaneDir pd_;
-                    eng.macroLaneDisplayPreview(l, pl_, po_, pr_, pd_);
-                    visualEditor->setLanePreviewLOR(l, pl_, po_, pr_);
-                }
-                // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the DERIVED VIEW replaces the
-                // retired macroLaneTick_ holder: the macro ROW's frame authority mapped
-                // through the lane's FULL latched LOR from the per-voice path — the same
-                // law the holder maintained, computed on demand, O/R-correct.
-                // MVC: hide the playhead when stopped (match Mono's started ? tick : -1), so
-                // rotation CV only moves the chevron, not the playhead, when the seq is stopped.
-                int vt, vs;
-                eng.macroLaneDisplay(l, vt, vs);
-                int ph = eng.started() ? vt : -1;
-                // (fix/variation-scan-display) non-VAR lanes draw the SHARED window
-                // playhead (per-voice tick + LOR → the ONE law). The VAR lane draws
-                // THIS view-voice's SCANNED read index (engine stepAdvanceStrandIdx +
-                // signed scan delta): the gate-mode chevron creeps ahead of the shared
-                // playhead during a hold and rejoins on advance — in-window by
-                // construction (getStrandIdx folds mod len), not the retired global scan.
-                visualEditor->setLanePlayStep(
-                    l, (l == SequencerEngine::PL_VARIATION)
-                            ? variationLanePlayheadForVoice(eng, dotModular::VoiceResolver::slot(viewVoice + 1))
-                            : calcPlayhead(ph, ownLen, ownOff, ownRot));
-            }
-        }
-
-        // The voice-range strip: the committed row, the PENDING wireframe (the LOR mod arc),
-        // the modViz gate and the output mask -- ONE body, shared with the fold band, in
-        // ui/SandsEditorFeed.hpp. This panel used to push all four inline while
-        // feedMacroEditor pushed only the first, so a folded Macro lost its LOR mod arcs and
-        // its painted mask. lint_macro_range_strip_one_home.py pins the one home.
-        redDot::feedMacroRangeStrip(visualEditor, monsoon);
+        // THE EDITOR FEED IS ONE BODY, in ui/SandsEditorFeed.hpp, called from here and from
+        // the fold band. It used to be two: this panel pushed the bars, the window, the
+        // wireframe, the direction, the playhead and the range strip inline, while
+        // feedMacroEditor held a parallel copy that only the fold band called. They agreed on
+        // every effect the day this was collapsed, and nothing held them there -- #521 had
+        // already caught them diverging, when the range strip pushed four things in one body
+        // and one in the other, so a folded Macro lost its LOR mod arcs and its painted mask.
+        // The shared body is also the better one: it builds SandsProbView::forMacro once
+        // instead of per lane per step, and walks the lanes once instead of twice.
+        redDot::feedMacroEditor(visualEditor, monsoon, viewVoice);
     }
 
     // (the mix-in SEND grid labels MOVED with the strip — the send column headers

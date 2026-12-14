@@ -100,6 +100,19 @@ inline void feedMacroEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) 
     SequencerEngine& eng = m->engine;
     const int lanes = dotModular::SandsGrid::POLY_LANES;
 
+    // BOTH stay false, and each for a reason worth keeping (moved here from the standalone
+    // panel's step() when its inline copy of this body was collapsed into this one).
+    //
+    // inert: Macro's OWN global base (the V1 + V2..V16 LOR/spread knobs) edits Macro's own
+    // params, which exist whether or not an expander is attached. East only supplies the poly
+    // voice COUNT. Setting inert when East was absent used to kill ALL of Macro's editing,
+    // which produced the asymmetry where Mono+Macro with no East blocked Macro's LOR while
+    // spread -- a separate control -- stayed editable.
+    //
+    // readOnly: V1 editing is locked PER LANE via laneEditBlockedFn, set up in the panel's
+    // constructor -- on the V1 tab with Mono attached a lane is locked iff Mono owns it, so
+    // Macro-owned (delegated) lanes stay editable. That replaced a blunt `readOnly = tab1Mono`
+    // which locked all of Macro's V1 whenever Mono was present.
     ed->inert    = false;
     ed->readOnly = false;
 

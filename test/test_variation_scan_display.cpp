@@ -119,11 +119,12 @@ int main() {
     // bug 18 deleted every variationLanePlayhead* caller (the no-caller grep was its
     // pin); the restore brings them back. These FAIL on the retired engine, PASS now.
     {
-        std::string veh, east, macro;
+        std::string veh, east, macro, feed;
         bool got = slurpFile("src/ui/VisualExpanderHelpers.hpp", veh)
                 && slurpFile("src/StraitsEastSandsVisual.cpp", east)
-                && slurpFile("src/StraitsSandsMacroVisual.cpp", macro);
-        check(got, "slurp the three UI sources");
+                && slurpFile("src/StraitsSandsMacroVisual.cpp", macro)
+                && slurpFile("src/ui/SandsEditorFeed.hpp", feed);
+        check(got, "slurp the four UI sources");
 
         // S1: the helpers exist again and read the engine's SIGNED scan delta.
         check(veh.find("variationLanePlayhead") != std::string::npos
@@ -137,7 +138,15 @@ int main() {
               "S2: East draws variationLanePlayhead / ...ForVoice at the VAR lane");
 
         // S3: Macro draws THIS view-voice's VAR scan.
-        check(macro.find("variationLanePlayheadForVoice(") != std::string::npos,
+        // The call moved out of StraitsSandsMacroVisual.cpp into feedMacroEditor when that
+        // panel's inline copy of the editor feed was collapsed into the one shared body. The
+        // panel had been pushing the whole feed itself while feedMacroEditor held a parallel
+        // copy only the fold band called. So the site is counted in whichever of the two files
+        // Macro's feed lives in: this pin is "Macro still draws it", not "this file still has
+        // the text", and it now covers the FOLD band's path too, which it never did before.
+        check(macro.find("variationLanePlayheadForVoice(") != std::string::npos
+              || (macro.find("feedMacroEditor(") != std::string::npos
+                  && feed.find("variationLanePlayheadForVoice(") != std::string::npos),
               "S3: Macro draws variationLanePlayheadForVoice at the VAR lane");
 
         // the delegation for NON-VAR lanes is untouched (the ONE law still owns them).
