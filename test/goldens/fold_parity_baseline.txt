@@ -4,8 +4,6 @@
 # // STANDALONE-ONLY(<why>) at its site. Empty file = the refactor is finished.
 src/SandsDistributionExpander.cpp:step:write
 src/SandsMacroSendSubpanel.cpp:step:write
-src/StraitsSandsMacroVisual.cpp:process:mm->setGlobalDir()
-src/StraitsSandsMacroVisual.cpp:process:mm->setVoiceLorMacroDir()
 src/StraitsSandsMacroVisual.cpp:process:out->setChannels()
 src/StraitsSandsMacroVisual.cpp:process:out->setVoltage()
 src/StraitsSandsMacroVisual.cpp:process:probOutDiv->process()

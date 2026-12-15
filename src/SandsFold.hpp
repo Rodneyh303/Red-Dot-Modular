@@ -115,6 +115,19 @@ struct SandsFold : redDot::fold::ContainerModule, redDot::MacroTierSurface,
         return hostInput(StraitsMacroVisualIds::vlCvId(item));
     }
 
+    // The direction gate-mod jacks, the same slice mapping. Without these the band's dir-mod
+    // jacks do nothing: MacroTierSurface's defaults return nullptr, the scan finds no port, and
+    // nothing fails -- which is the shape of every fold gap on this arc. lint_arming_gate_one_scan
+    // is what requires them, because the virtuals are non-pure on purpose (a pure one would have
+    // broken this branch the moment the header merged) and so the compiler stays quiet.
+    rack::engine::Input* macroDirModPort(int lane) override {
+        return hostInput(StraitsMacroVisualIds::dirModId(lane));
+    }
+
+    rack::engine::Input* macroVoiceLorDirModPort() override {
+        return hostInput(StraitsMacroVisualIds::VLOR_DIR_MOD);
+    }
+
     // ── DistributionTierSurface ─────────────────────────────────────────────────────────────
     // The twin of the Macro slice above, for the distribution mod jacks. A band's LOCAL mod-jack
     // ids run lane*npar + param == SandsDistributionIds::modInputId (FoldBand's regular grid), so

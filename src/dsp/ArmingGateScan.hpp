@@ -44,14 +44,17 @@ struct ArmingJack {
     // Channel count last seen. Consumers read this to apply the 1-channel broadcast convention:
     // a mono cable means "apply this everywhere", not "apply it to channel 0".
     uint8_t chans = 0;
-    std::array<bool, kArmingMaxChannels>    prev{};    // last high/low, per channel
+    std::array<bool, kArmingMaxChannels>    prev{};    // Schmitt latch state, per channel
     std::array<uint8_t, kArmingMaxChannels> edges{};   // rising edges seen, per channel; wraps
 };
 
-// Rack's gate threshold for these jacks. Deliberately the plain 1 V compare the four families
-// already used rather than a Schmitt pair: these gates arm, they do not play, so a bounce costs
-// one extra queued cycle at worst, and the commit quantiser absorbs the timing either way.
-inline constexpr float kArmingGateThreshold = 1.f;
+// SCHMITT THRESHOLDS, not a single compare. A jack rises above kArmingGateHigh and must fall
+// below kArmingGateLow before it can rise again. These are the values dsp::SchmittTrigger was
+// already being called with for G4 and the Raffles gates -- a FIFTH divergence this scan turned
+// up: those two families had hysteresis while Macro's dir-mod and East's dir/deleg used a bare
+// `> 1.f`, so a gate hovering near 1 V chattered on two panels and not the other two.
+inline constexpr float kArmingGateHigh = 1.f;
+inline constexpr float kArmingGateLow  = 0.1f;
 
 // Scan one jack. `channels` is 0 when the jack is unpatched, `volts` the channel voltages.
 // Returns the number of rising edges counted by this call (0 when nothing rose).
@@ -60,16 +63,20 @@ inline constexpr float kArmingGateThreshold = 1.f;
 // cable while its gate was high, then repatching, would show no rise -- the jack would look stuck
 // until something drove it low. The channel count is recorded either way.
 inline int scanArmingJack(ArmingJack& j, int channels, const float* volts,
-                          float threshold = kArmingGateThreshold) {
+                          float high = kArmingGateHigh, float low = kArmingGateLow) {
     const int ch = (volts == nullptr) ? 0 : std::max(0, std::min(channels, kArmingMaxChannels));
     int rises = 0;
     for (int c = 0; c < ch; ++c) {
-        const bool high = volts[c] > threshold;
-        if (high && !j.prev[c]) {
-            ++j.edges[c];   // uint8_t: wraps, and the consumer's unsigned diff expects it to
-            ++rises;
+        const float v = volts[c];
+        if (!j.prev[c]) {
+            if (v > high) {
+                j.prev[c] = true;
+                ++j.edges[c];   // uint8_t: wraps, and the consumer's unsigned diff expects it to
+                ++rises;
+            }
+        } else if (v < low) {
+            j.prev[c] = false;  // re-armed; only now can it rise again
         }
-        j.prev[c] = high;
     }
     // Channels that went away: forget their level, so a repatch reads as a fresh rise.
     for (int c = ch; c < kArmingMaxChannels; ++c) j.prev[c] = false;
