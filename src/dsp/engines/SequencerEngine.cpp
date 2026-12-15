@@ -1229,6 +1229,7 @@ SequencerEngine::LaneSeed SequencerEngine::laneSeed(LaneWin win, int l, int v, b
     int64_t frameValue;  // the driver ROW's frame value (the mapped arm's seed)
     bool    identity;    // the driver row's identity test (pass-through vs mapped)
     int64_t advOff;      // the driver's advance offset into the global walk
+    LaneDir dir;         // this lane's walk direction — the bounded arm's MODULUS depends on it
     // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the LaneWin::Macro arm is GONE with the
     // holder — the display view (macroLaneDisplay) carries the same law derived.
     if (win == LaneWin::Mono) {
@@ -1236,6 +1237,7 @@ SequencerEngine::LaneSeed SequencerEngine::laneSeed(LaneWin win, int l, int v, b
         int lm, lom, rm; LaneDir dm;
         effectiveMonoLaneLor(l, lm, lom, rm, dm);
         s.len      = std::max(1, lm);   // the mono strand length (the mono tick)
+        dir        = dm;
         phase      = (int64_t)lanePhase_[l];
         frameValue = (int64_t)frameT0[0];
         identity   = voiceLorIdentity(0);
@@ -1246,6 +1248,7 @@ SequencerEngine::LaneSeed SequencerEngine::laneSeed(LaneWin win, int l, int v, b
         int lv, lov, rv; LaneDir dv;
         effectiveLaneLor(VoiceResolver::slot(v + 1), strandLaneId(l), lv, lov, rv, dv);
         s.len      = std::max(1, lv);   // THIS voice's LOR length
+        dir        = dv;
         phase      = (int64_t)lanePhaseV_[v][l];
         frameValue = (int64_t)frameT0[v];
         identity   = voiceLorIdentity(v);
@@ -1263,8 +1266,24 @@ SequencerEngine::LaneSeed SequencerEngine::laneSeed(LaneWin win, int l, int v, b
     // global window — it walks the bounded global walk (so an untouched lane plays exactly the G cells).
     // A lane SHORTER than the global window is a polymeter and FREE-RUNS (t mod L): folding it by the
     // bounded walk restarted it at every global edge. Under passG (16/0, 32/0) both arms coincide.
+    // THE BOUND IS THE WALK'S PERIOD, NOT THE LENGTH (fixed 2026-12-15, Rodney in Rack:
+    // "pendulum/pingpong only work if the probability lane length is less than the voice lane
+    // length"). Bounding the coordinate by lenG is only safe for a walk that is PERIODIC IN ITS
+    // LENGTH, which Forward and Reverse are (walkPeriod == L) and the bouncing directions are
+    // not: Pendulum is 2*(L-1) and PingPong is 2*L. Wrapped into [0, lenG) a bounce can never
+    // traverse its own period, so it degenerated to PURE FORWARD -- the direction setting did
+    // nothing at all on a lane at or past the global length, which is why only short lanes
+    // bounced. walkPeriod(dir, lenG) still walks the GLOBAL window, exactly as the 2026-11-21
+    // ruling above requires; it only gives the bounce room to come back. For Forward and Reverse
+    // the two bounds are congruent and the sequences are bit-identical, which
+    // test_lane_seed_walk_period pins at L = 4, 7, 16 and 32 so this cannot touch them.
+    //
+    // `dir` was being fetched by both arms above and thrown away -- the missing term was always
+    // in scope.
     s.t0 = identity
-        ? ((passG || s.len < lenG) ? phase : (int64_t)(wrapMod((int64_t)wG + advOff, lenG) + offG))
+        ? ((passG || s.len < lenG)
+               ? phase
+               : (int64_t)(wrapMod((int64_t)wG + advOff, boundedWalkModulus(dir, lenG)) + offG))
         : frameValue;
     return s;
 }
