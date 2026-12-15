@@ -335,25 +335,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
     // Whichever widget ran step() last won. The store-backed model has exactly one writer --
     // onLorCommit -- so the pull below replaces it: the store is the authority and this
     // editor's edit values follow it.
-    //
-    // The pull is SUPPRESSED while a lane gesture is live, or it would fight the hand: the
-    // move handler writes the edit values every move and the commit writes the store on
-    // release, so between press and release the hand owns them.
-    void pullLOR() {
-        if (!module || !visualEditor) return;
-        if (visualEditor->laneDragLive()) return;   // the hand owns the edit values mid-gesture
-        loadLOR();
-    }
-    void loadLOR() {
-        if (!module || !visualEditor) return;
-        auto* mm = getMonsoon(); if (!mm) return;
-        for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {   // l = engine lane
-            auto& lane = visualEditor->currentState.lanes[l];
-            lane.length   = std::max(1,(int)std::round(mm->getGlobalLor(l, 0)));
-            lane.offset   = (int)std::round(mm->getGlobalLor(l, 1));
-            lane.rotation = (int)std::round(mm->getGlobalLor(l, 2));
-        }
-    }
 
     // (macroOwnProbability DELETED — CC_PROMPT_UI_TO_RESOLVER_SPEC step 2. The bars
     //  now call the ONE accessor directly — monsoon->engine.effectiveProbability(
@@ -451,7 +432,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // -Wunused-variable warning. Anything below that needs the module casts at its own site.
 
         if (!initialized) {
-            loadLOR();
             // Direction is store-backed, authoritative, and PERSISTED (editorGlobalDir).
             // It must NOT be seeded from the engine here: on patch load the store already
             // holds the saved value, but engine.laneDirPending_ is still at its Forward
@@ -461,13 +441,14 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             // because it wrote a re-derivable display proxy, not the authoritative store.)
             // SEND VOICE reopen (CC_FIX_SEND_VOICE_FROM_MACRO): on construction/load the
             // strip re-selects the STORED Macro voice (Monsoon::macroViewVoice, voice
-            // number 1..16) and publishes it as the sends' voice — one publish here, then
-            // step()'s diff below keeps it true. Tabs are pristine on this first frame
-            // (setActiveCount runs later in step), so selectTab cannot be refused; if the
-            // stored voice exceeds the active poly count, setActiveCount falls back below
-            // and the diff republishes the fallen-back tab.
+            // number 1..16) and publishes it as the sends' voice.
+            //
+            // No selectTab here any more: feedMacroVoiceTabs runs later in this same step() and
+            // pushes the stored voice into the group itself, after setting the greying, so an
+            // init-time push would be overwritten by a better-informed one a few lines later.
+            // The seeds below still matter -- viewVoice is read before the helper runs, and
+            // sentVoiceTab_/publishedMon_ arm the diff that covers a module swap.
             const int storedVoice = std::max(1, std::min(monsoon->macroViewVoice, 16));
-            if (tabGroup) tabGroup->selectTab(storedVoice - 1);
             viewVoice     = storedVoice - 1;
             sentVoiceTab_ = viewVoice;
             publishedMon_ = monsoon;
@@ -493,11 +474,10 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
 
         // Which voice to DISPLAY (read-only view lens). Tab 0 = mono (V1, always
         // active); tabs 1..15 = poly voices V2..V16. Active = mono + active poly count.
-        if (tabGroup) {
-            tabGroup->setActiveCount(dotModular::VoiceResolver(monsoon->engine).activeVoiceCount());
-            viewVoice = std::min(tabGroup->getSelectedTab(),
-                                 monsoon->engine.numPolyVoices);   // 0..numPolyVoices
-        }
+        // The greying, the selection and the clamp are ONE body, shared with the fold band:
+        // redDot::feedMacroVoiceTabs. It also settles the store on a fallback, which the diff
+        // below used to do for this panel alone.
+        viewVoice = redDot::feedMacroVoiceTabs(tabGroup, monsoon);
         // SEND VOICE publish (CC_FIX_SEND_VOICE_FROM_MACRO): the MACRO strip owns the
         // sends' voice. On every tab change (and via the init block once on load) write
         // BOTH homes — the persisted Monsoon field (voice number 1..16, saved with the
@@ -522,7 +502,6 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
         // getMacroSend/setMacroSend for the live view voice directly). The old per-voice
         // load/store sync dance and its clobber guard are gone -- no display proxy to sync.
 
-        pullLOR();   // store -> this editor's edit values (was saveLOR, which pushed the other way)
         // (syncPatternEngineToEditor DELETED — CC_PROMPT_UI_TO_RESOLVER_SPEC step 2: its
         //  probability writes were dead the same frame — the loop below overwrote all 7
         //  lanes from the ONE accessor — and its getInterpolatedValue path

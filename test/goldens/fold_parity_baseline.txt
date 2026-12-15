@@ -12,7 +12,5 @@ src/StraitsSandsMacroVisual.cpp:process:probOutDiv->process()
 src/StraitsSandsMacroVisual.cpp:process:rateManager->advance()
 src/StraitsSandsMacroVisual.cpp:process:rateManager->dispatch()
 src/StraitsSandsMacroVisual.cpp:process:write
-src/StraitsSandsMacroVisual.cpp:step:tabGroup->selectTab()
-src/StraitsSandsMacroVisual.cpp:step:tabGroup->setActiveCount()
 src/StraitsSandsMacroVisual.cpp:step:visualEditor->clearPlaySteps()
 src/StraitsSandsMacroVisual.cpp:step:write

@@ -32,6 +32,7 @@
 #include "../dsp/WarpStages.hpp"       // ws:: gap/dual display helpers (the distribution feed)
 #include "SandsGrid.hpp"
 #include "SandsVisualEditorV4.hpp"
+#include "TabButton.hpp"              // TabButtonGroup (the Macro voice tabs)
 #include "WarpCurvePopup.hpp"          // WarpCurveEditor / WarpStagesView / MonotoneCurveView / distFromWarp
 #include "VisualExpanderHelpers.hpp"
 #include "../dsp/LaneMapping.hpp"      // dotModular::SandsLaneNames::EDITOR (the kind menu's lane name)
@@ -106,6 +107,21 @@ inline void feedMacroEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) 
     // it a folded Macro's lane editor drew dark on a light rack while the panel around it was
     // light (found 2026-12-15, with the container flag that was never assigned).
     ed->setTheme(m->lightTheme);
+
+    // STORE -> THE EDITOR'S EDIT VALUES (length / offset / rotation). The standalone called this
+    // pullLOR and the fold band called nothing, so a folded Macro's lane editor showed whatever
+    // length, offset and rotation it was built with -- a patch load, a CV change or an edit from
+    // another panel never reached it. Suppressed while a lane gesture is live or it would fight
+    // the hand: the move handler writes the edit values every move and the commit writes the
+    // store on release, so between press and release the hand owns them.
+    if (!ed->laneDragLive()) {
+        for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {   // l = engine lane
+            auto& lane = ed->currentState.lanes[l];
+            lane.length   = std::max(1, (int)std::round(m->getGlobalLor(l, 0)));
+            lane.offset   = (int)std::round(m->getGlobalLor(l, 1));
+            lane.rotation = (int)std::round(m->getGlobalLor(l, 2));
+        }
+    }
 
     // BOTH stay false, and each for a reason worth keeping (moved here from the standalone
     // panel's step() when its inline copy of this body was collapsed into this one).
@@ -308,6 +324,37 @@ struct DistEditorViews {
 // The East-local delta row a lane's cells take: the per-voice row for the shared slot, NULL on a
 // delegated lane (delegated cells mirror the Macro row — the display must match the engine or it
 // would show a modulation the cells never play). Moved verbatim from the standalone's distOwnRow_.
+// THE MACRO VOICE TABS, one body for both placements. Returns the 0-based view voice.
+//
+// The standalone did the greying and the clamp here and pushed store->tabs only once, at init;
+// the fold band pushed store->tabs every frame and did NEITHER. So a folded Macro greyed no tab
+// however few poly voices were active, and -- worse, because it is silent -- never clamped the
+// view voice to numPolyVoices, so it could feed the editor a voice that is not there.
+//
+// Order matters. setActiveCount decides which tabs are disabled and selectTab REFUSES a disabled
+// one, so the greying has to be current before the selection is pushed, or a stored voice past
+// the poly count is judged against last frame's greying. Then the selection is read BACK, because
+// a refused selectTab leaves the group on its previous tab.
+//
+// The store is the truth (Monsoon::setMacroViewVoice is its one writer and the tab press path
+// goes through it), so the tabs follow it rather than the reverse.
+inline int feedMacroVoiceTabs(TabButtonGroup* tabs, Monsoon* m) {
+    if (!m) return 0;
+    const int stored = std::max(1, std::min(m->macroViewVoice, 16));
+    if (!tabs) return std::min(stored - 1, m->engine.numPolyVoices);
+
+    tabs->setActiveCount(dotModular::VoiceResolver(m->engine).activeVoiceCount());
+    if (tabs->getSelectedTab() != stored - 1) tabs->selectTab(stored - 1);
+
+    const int viewVoice = std::min(tabs->getSelectedTab(), m->engine.numPolyVoices);
+    // Settle the store on the fallback. Without this a stored voice past the poly count is
+    // refused by the greying on every frame for the life of the patch while the store keeps
+    // claiming it -- the standalone's init comment called this "the diff republishes the
+    // fallen-back tab", and the fold had no diff to do it.
+    if (viewVoice + 1 != m->macroViewVoice) m->setMacroViewVoice(viewVoice + 1);
+    return viewVoice;
+}
+
 inline const float* distOwnRow(Monsoon* m, bool role, int lane, int slot) {
     if (role) return nullptr;
     if (m->engine.pe.warpDelegated_[slot][lane]) return nullptr;

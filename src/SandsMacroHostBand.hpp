@@ -100,16 +100,12 @@ inline void feedSandsMacroBand(SandsBandHostWidget* host, fold::ContainerModule*
     if (!ed) return;
     Monsoon* m = redDot::lookupMonsoon(host->module);
 
-    // The tab follows the store when something other than a press moved it (a patch load, another
-    // panel). The press path writes the store directly, so this only pulls.
-    if (auto* tabs = dynamic_cast<TabButtonGroup*>(host->bandTabs_)) {
-        if (m) {
-            const int stored = std::max(1, std::min(m->macroViewVoice, 16));
-            if (tabs->selectedIdx != stored - 1) tabs->selectTab(stored - 1);
-        }
-    }
-
-    const int viewVoice = m ? std::max(0, std::min(m->macroViewVoice - 1, 15)) : 0;
+    // The greying, the selection and the clamp are ONE body, shared with the standalone panel.
+    // This band used to pull the tab from the store and stop there: no setActiveCount, so no tab
+    // was ever greyed however few poly voices were active, and no clamp to numPolyVoices, so the
+    // editor could be fed a voice that is not there.
+    const int viewVoice =
+        redDot::feedMacroVoiceTabs(dynamic_cast<TabButtonGroup*>(host->bandTabs_), m);
     redDot::feedMacroEditor(ed, m, viewVoice);
 }
 
