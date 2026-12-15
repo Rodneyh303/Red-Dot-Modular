@@ -1350,12 +1350,12 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         if (!gateModSeenInit) {
             for (int lane = 0; lane < dotModular::SandsGrid::EAST_LANES; ++lane)
                 for (int ch = 0; ch < 16; ++ch) {
-                    dirModSeen[lane][ch]   = mod->dirModEdges[lane][ch];
-                    delegModSeen[lane][ch] = mod->delegModEdges[lane][ch];
+                    dirModSeen[lane][ch]   = mod->armDir_[lane].edges[ch];
+                    delegModSeen[lane][ch] = mod->armDeleg_[lane].edges[ch];
                 }
             for (int ch = 0; ch < 16; ++ch) {
-                vlorDirModSeen[ch]   = mod->vlorDirModEdges[ch];
-                vlorDelegModSeen[ch] = mod->vlorDelegModEdges[ch];
+                vlorDirModSeen[ch]   = mod->armVlorDir_.edges[ch];
+                vlorDelegModSeen[ch] = mod->armVlorDeleg_.edges[ch];
             }
             gateModSeenInit = true;
             return;
@@ -1365,10 +1365,10 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             // A 1-channel cable BROADCASTS to every target (VCV poly norm): a mono gate means
             // "apply this everywhere", not "apply it to V1" — which is all ch0 would mean under
             // the channel==tab convention. Poly cables stay per-channel.
-            const bool dBcast = (mod->dirModChans[lane] == 1);
+            const bool dBcast = (mod->armDir_[lane].chans == 1);
             for (int ch = 0; ch < 16; ++ch) {
                 const int src = dBcast ? 0 : ch;                  // which counter to read
-                uint8_t n = mod->dirModEdges[lane][src];
+                uint8_t n = mod->armDir_[lane].edges[src];
                 uint8_t d = (uint8_t)(n - dirModSeen[lane][src]);  // unsigned diff: wrap-safe
                 if (!d) continue;
                 if (!dBcast || ch == 15) dirModSeen[lane][src] = n;   // broadcast: consume once, after all targets
@@ -1420,10 +1420,10 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
             // VAR/LEG used to branch to varlegDelegId here; they are full poly lanes and now
             // delegate through the same owner store as the rest (2026-11-30).
             const int eng = lane;   // (was `lane < POLY_LANES ? lane : -1`; POLY_LANES == 7 and lane is 0..6)
-            const bool gBcast = (mod->delegModChans[lane] == 1);
+            const bool gBcast = (mod->armDeleg_[lane].chans == 1);
             for (int ch = 0; ch < 16; ++ch) {
                 const int src = gBcast ? 0 : ch;
-                uint8_t n = mod->delegModEdges[lane][src];
+                uint8_t n = mod->armDeleg_[lane].edges[src];
                 uint8_t d = (uint8_t)(n - delegModSeen[lane][src]);
                 if (!d) continue;
                 if (!gBcast || ch == 15) delegModSeen[lane][src] = n;
@@ -1449,10 +1449,10 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
         // own row. DELEG flips the voice's voiceLorLocalEast (the OwnerCell's store).
         // The broadcast rule: a 1-channel cable hits every voice.
         {
-            const bool vdBcast = (mod->vlorDirModChans == 1);
+            const bool vdBcast = (mod->armVlorDir_.chans == 1);
             for (int ch = 0; ch < 16; ++ch) {
                 const int src = vdBcast ? 0 : ch;
-                uint8_t n = mod->vlorDirModEdges[src];
+                uint8_t n = mod->armVlorDir_.edges[src];
                 uint8_t d = (uint8_t)(n - vlorDirModSeen[src]);
                 if (!d) continue;
                 if (!vdBcast || ch == 15) vlorDirModSeen[src] = n;
@@ -1463,10 +1463,10 @@ struct StraitsEastSandsVisualWidget : ModuleWidget,
                 if (localEast) m->setVoiceLorEastDir(ch, (float)nxt);
                 else           m->setVoiceLorMacroDir((float)nxt);
             }
-            const bool vgBcast = (mod->vlorDelegModChans == 1);
+            const bool vgBcast = (mod->armVlorDeleg_.chans == 1);
             for (int ch = 0; ch < 16; ++ch) {
                 const int src = vgBcast ? 0 : ch;
-                uint8_t n = mod->vlorDelegModEdges[src];
+                uint8_t n = mod->armVlorDeleg_.edges[src];
                 uint8_t d = (uint8_t)(n - vlorDelegModSeen[src]);
                 if (!d) continue;
                 if (!vgBcast || ch == 15) vlorDelegModSeen[src] = n;
@@ -1932,7 +1932,8 @@ void StraitsEastSandsVisual::process(const ProcessArgs&) {
     // RATE MANAGER (S5): the /8 edge feeds the Sample TIER (the detector-producer's
     // cadence — /8 preserved exactly); dispatch happens below, after the host check,
     // so a detached East keeps its old frozen-while-detached behaviour.
-    rateManager.advance(redDot::Rate::Sample, gateModDiv.process());
+    // The Sample tier's /8 feed went with the gate-mod producer it existed for: East declared
+    // exactly one producer and detection is Monsoon::scanArmingGates now.
     Monsoon* mon = redDot::lookupMonsoon(this);
     if (!mon) {
         // Phase 2: Now 5 poly outputs

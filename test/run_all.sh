@@ -60,6 +60,7 @@ CE="src/dsp/engines/ClockEngine.cpp"
 # name|companion sources (empty = header-only). Keep alphabetical.
 TESTS=(
   "test_12tet_identity|$SE $GS $PE"
+  "test_arming_gate_scan|"   # THE ONE arming-gate edge detector (dsp/ArmingGateScan.hpp), rack-free: per-channel rising edges, wrap-safe uint8 consumption, the 1-channel broadcast convention, and the disconnect-clears-level rule. Counts rather than sets a sticky bool, so a consumer slower than the scan does not lose a second rise -- which is the ordinary case at control rate with a frame-rate consumer, not a corner. Mutation-proven five ways 2026-12-15.
   "test_quantize_cold_memo|$SE $GS $PE"   # regression: quantize() COLD path (activeSemiCount==0, empty-scale/reset state) must write lastQuantOut, else the input-keyed memo serves the stale reset 0.0 to a repeated input. Found by CC during POLY_TIE_EMERGENT; fix 2026-11-22. Fails 4 before the fix
   "test_GateState|$GS"
   "test_continue_note|$GS"   # THE ONE JOIN - GateState::continueNote (the tie/legato collapse). The old join was TWO functions picked by the caller (extendHold / slideNote) and extendHold wrote NEITHER currentPitchV NOR lastSemitone, so a join classed Tie discarded the pitch it had just drawn - benign only because every caller happened to pair it with the strict same-degree-AND-octave test, a discipline not a property, and it had already broken once (the degree-only compare dropped the new octave; CC_PROMPT_POLY_TIE_EMERGENT). continueNote writes the drawn pitch/degree on EVERY path, DERIVES Tie-vs-Legato from the same predicate the action uses, and RETURNS it so no caller repeats the test. GATES: G1 always-writes (sub-epsilon tie still stores the drawn value BIT-EXACT; same-degree-new-octave slides AND lands; a one-cent retune slides - TIE_UNDER_MICROTONALITY; lastSemitone written so the NEXT compare is against the degree now sounding) - G2 the label emerges (returned == lastNoteType; == isSameAsHeld measured before the call over a 7-case table; degree equality required so a duplicate-pitch scale slides; the epsilon boundary both sides) - G3 a tie needs a HELD predecessor (a cold open with a matching pitch is Single and re-strikes; cold SETS the hold, held SUMS it) - G4 the LED rule from the SAME predicate (tie lights the fader for the SUMMED hold, slide for THIS note's dur only - the old pair had this right and a naive collapse would smear every fader in a legato run; isQuant routes to the green timer on both legs) - G5 the epsilon's two bounds (above 1e-7 V dust, below one cent by 8x; isSamePitch symmetric). MUTATIONS: M1 restore the omission (if (!tie) currentPitchV = pitchV) KILLED by G1a - the old split's behaviour is now a detectable mutant; M2 drop wasHeld from the predicate SURVIVED - STRUCTURAL, verified by reading back: tie is read ONLY inside if (wasHeld), so on a cold open it is computed and discarded and the Single label comes from the branch, not the predicate - no test can separate the two; the conjunct is kept as the guard that would matter if continueNote ever returned the bool instead of lastNoteType; M3 markSemi always dur KILLED by G4a; M4 markSemi always holdRemain KILLED by G4b; M5 if (!tie) lastSemitone = semitone SURVIVES and SHOULD - the predicate contains sem == lastSemitone, so the write is a provable no-op; kept unconditional so widening the predicate later cannot reintroduce the discard.
@@ -882,6 +883,23 @@ if [ -z "$filter" ] || [[ "sendvoice" == *"$filter"* ]]; then
     printf "  \x1b[33m?\x1b[0m  send voice one home SKIPPED (no python found)\n"
   elif ! "$PYBIN" "$here/lint_send_voice_one_home.py"; then
     note_fail "send voice one home"
+  fi
+  echo "-----"
+fi
+
+# ── arming gate one scan ───────────────
+# Arming gates (direction, delegation, dice, reverse) commit at a musical boundary, so what must
+# be consistent is WHERE the edge is seen relative to mc.executeMode -- not how often. Four
+# families used to detect four ways on two sides of the advance, so a gate on the sample a phrase
+# wrapped got a different answer per jack. test_arming_gate_scan pins the detection (pure) and the
+# phrase-latch tests pin the commit; only the ORDERING needs Rack, so it is pinned structurally.
+# Skipped by the name filter unless it matches "armingscan".
+if [ -z "$filter" ] || [[ "armingscan" == *"$filter"* ]]; then
+  echo "arming gate one scan:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  arming gate one scan SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_arming_gate_one_scan.py"; then
+    note_fail "arming gate one scan"
   fi
   echo "-----"
 fi

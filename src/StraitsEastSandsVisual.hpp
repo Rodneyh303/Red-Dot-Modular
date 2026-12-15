@@ -329,127 +329,12 @@ struct StraitsEastSandsVisual : Module {
         // V1 (mono) per-lane owner store (spare MACRO_OWN slot v=15). Default 0.f =
         // inherit Macro, matching the poly ownerId and ownerDispId defaults (consistent
         // delegation convention; toggle per lane via the V1 owner cell).
-        gateModDiv.setDivision(GATE_MOD_DIV);   // gate-mod scan runs at /8, not per sample
         probOutDiv.setDivision(32);             // prob CV outs = CONTROL rate (~1.5 kHz @48k, matches controlDivider)
-        // RATE MANAGER (CC_PROMPT_RATE_MANAGER_START, S5): the dir/deleg CV-edge scan is
-        // a DETECTOR-PRODUCER on the Sample tier (fed by the /8 gateModDiv edge — the
-        // detector cadence; /8 preserved EXACTLY). Its input image is the raw CV state
-        // (all dir/deleg jack voltages + channel counts): bit-identical voltages ⇒ no
-        // edge is possible ⇒ the skip is semantically exact. The edge counters/prev
-        // states are the produce's own I/O, so a skip is a no-op by construction.
-        // D17 compare-in-place: the compare walks the LIVE jacks field-by-field against
-        // dirDelegSig_ (early-out — the channel count of a jack gates its voltage walk),
-        // no image build, no copy; the capture stores the post-run image only after a
-        // run. This is the hottest fingerprint in the plane (Sample tier, /8 ≈ 6 kHz) —
-        // the scratch copy + Img build it drops is the largest single saving of D17.
-        rateManager.declareProducer(
-            redDot::Rate::Sample,
-            [this]() -> bool {
-                for (int lane = 0; lane < dotModular::SandsGrid::EAST_LANES; ++lane) {
-                    auto& din = inputs[dirModId(lane)];
-                    const uint8_t ch = din.isConnected() ? (uint8_t)std::min(din.getChannels(), 16) : 0;
-                    if (ch != dirDelegSig_.dirCh[lane]) return true;
-                    for (int c = 0; c < ch; ++c) {
-                        const float v = din.getVoltage(c);
-                        if (std::memcmp(&v, &dirDelegSig_.dir[lane][c], sizeof v) != 0) return true;
-                    }
-                    auto& gin = inputs[delegModId(lane)];
-                    const uint8_t gch = gin.isConnected() ? (uint8_t)std::min(gin.getChannels(), 16) : 0;
-                    if (gch != dirDelegSig_.delegCh[lane]) return true;
-                    for (int c = 0; c < gch; ++c) {
-                        const float v = gin.getVoltage(c);
-                        if (std::memcmp(&v, &dirDelegSig_.deleg[lane][c], sizeof v) != 0) return true;
-                    }
-                }
-                {
-                    auto& vin = inputs[vlorDirModId()];
-                    const uint8_t ch = vin.isConnected() ? (uint8_t)std::min(vin.getChannels(), 16) : 0;
-                    if (ch != dirDelegSig_.vlorDirCh) return true;
-                    for (int c = 0; c < ch; ++c) {
-                        const float v = vin.getVoltage(c);
-                        if (std::memcmp(&v, &dirDelegSig_.vlorDir[c], sizeof v) != 0) return true;
-                    }
-                    auto& vgin = inputs[vlorDelegModId()];
-                    const uint8_t gch = vgin.isConnected() ? (uint8_t)std::min(vgin.getChannels(), 16) : 0;
-                    if (gch != dirDelegSig_.vlorDelegCh) return true;
-                    for (int c = 0; c < gch; ++c) {
-                        const float v = vgin.getVoltage(c);
-                        if (std::memcmp(&v, &dirDelegSig_.vlorDeleg[c], sizeof v) != 0) return true;
-                    }
-                }
-                return false;
-            },
-            // The capture: the old fingerprint body verbatim, landing in dirDelegSig_
-            // (the value-assign re-zero keeps the byte-image semantics — voltages
-            // beyond a dropped channel count read as ZERO, exactly as the old img{}
-            // zero-init had them).
-            [this] {
-                dirDelegSig_ = DirDelegSig{};
-                for (int lane = 0; lane < dotModular::SandsGrid::EAST_LANES; ++lane) {
-                    auto& din = inputs[dirModId(lane)];
-                    dirDelegSig_.dirCh[lane] = din.isConnected() ? (uint8_t)std::min(din.getChannels(), 16) : 0;
-                    for (int ch = 0; ch < dirDelegSig_.dirCh[lane]; ++ch) dirDelegSig_.dir[lane][ch] = din.getVoltage(ch);
-                    auto& gin = inputs[delegModId(lane)];
-                    dirDelegSig_.delegCh[lane] = gin.isConnected() ? (uint8_t)std::min(gin.getChannels(), 16) : 0;
-                    for (int ch = 0; ch < dirDelegSig_.delegCh[lane]; ++ch) dirDelegSig_.deleg[lane][ch] = gin.getVoltage(ch);
-                }
-                {
-                    auto& vin = inputs[vlorDirModId()];
-                    dirDelegSig_.vlorDirCh = vin.isConnected() ? (uint8_t)std::min(vin.getChannels(), 16) : 0;
-                    for (int ch = 0; ch < dirDelegSig_.vlorDirCh; ++ch) dirDelegSig_.vlorDir[ch] = vin.getVoltage(ch);
-                    auto& vgin = inputs[vlorDelegModId()];
-                    dirDelegSig_.vlorDelegCh = vgin.isConnected() ? (uint8_t)std::min(vgin.getChannels(), 16) : 0;
-                    for (int ch = 0; ch < dirDelegSig_.vlorDelegCh; ++ch) dirDelegSig_.vlorDeleg[ch] = vgin.getVoltage(ch);
-                }
-            },
-            [this] {
-                for (int lane = 0; lane < dotModular::SandsGrid::EAST_LANES; ++lane) {
-                    auto& din = inputs[dirModId(lane)];
-                    dirModChans[lane] = din.isConnected() ? (uint8_t)din.getChannels() : 0;
-                    if (din.isConnected()) {
-                        int nch = std::min(din.getChannels(), 16);
-                        for (int ch = 0; ch < nch; ++ch) {
-                            bool high = din.getVoltage(ch) > 1.f;
-                            if (high && !dirModPrev[lane][ch]) ++dirModEdges[lane][ch];
-                            dirModPrev[lane][ch] = high;
-                        }
-                    }
-                    auto& gin = inputs[delegModId(lane)];
-                    delegModChans[lane] = gin.isConnected() ? (uint8_t)gin.getChannels() : 0;
-                    if (gin.isConnected()) {
-                        int nch = std::min(gin.getChannels(), 16);
-                        for (int ch = 0; ch < nch; ++ch) {
-                            bool high = gin.getVoltage(ch) > 1.f;
-                            if (high && !delegModPrev[lane][ch]) ++delegModEdges[lane][ch];
-                            delegModPrev[lane][ch] = high;
-                        }
-                    }
-                }
-                // (B) VOICE-LOR PARITY: the voice row's gate-mod edges — the same law,
-                // ch == voiceSlot directly (ch0 = V1 … ch15 = V16, the poly-CV convention).
-                {
-                    auto& vin = inputs[vlorDirModId()];
-                    vlorDirModChans = vin.isConnected() ? (uint8_t)vin.getChannels() : 0;
-                    if (vin.isConnected()) {
-                        int nch = std::min(vin.getChannels(), 16);
-                        for (int ch = 0; ch < nch; ++ch) {
-                            bool high = vin.getVoltage(ch) > 1.f;
-                            if (high && !vlorDirModPrev[ch]) ++vlorDirModEdges[ch];
-                            vlorDirModPrev[ch] = high;
-                        }
-                    }
-                    auto& vgin = inputs[vlorDelegModId()];
-                    vlorDelegModChans = vgin.isConnected() ? (uint8_t)vgin.getChannels() : 0;
-                    if (vgin.isConnected()) {
-                        int nch = std::min(vgin.getChannels(), 16);
-                        for (int ch = 0; ch < nch; ++ch) {
-                            bool high = vgin.getVoltage(ch) > 1.f;
-                            if (high && !vlorDelegModPrev[ch]) ++vlorDelegModEdges[ch];
-                            vlorDelegModPrev[ch] = high;
-                        }
-                    }
-                }
-            });
+        // The gate-mod DETECTOR-PRODUCER that used to be declared here is gone: detection is
+        // Monsoon::scanArmingGates now, once, before the advance. Its D17 fingerprint went
+        // with it -- the compare existed to decide whether to run a scan that is itself the
+        // change detector, so on any change it walked the same channels three times
+        // (compare, capture, produce) to learn what one pass already knew.
         // East LANE DIRECTION bank: 16 slots (0..14 = poly V2..V16, 15 = V1/mono spare slot,
         // the monoOwnerId trick) x 6 strands. Real params, so Rack persists them and the
         // LANE_DIR migrated out of params[] to Monsoon::editor.laneDir (NUM_PARAMS_MIGRATION.md).
@@ -540,31 +425,36 @@ struct StraitsEastSandsVisual : Module {
     //
     // The scan runs on a divider rather than every sample: a gate is milliseconds long
     // (hundreds of samples), so /8 still catches every edge at an eighth of the cost.
-    static constexpr int GATE_MOD_DIV = 8;
     // RATE MANAGER (S5): the module's OWN manager — the dir/deleg CV-edge detector
     // (Sample tier, fed by the /8 gateModDiv edge — the cadence preserved exactly) and
     // the prob-out recompute (Control tier, fed by the /32 probOutDiv edge). The raw
     // gateModScan_ flag is DELETED (the tier's tick is the flag).
     redDot::RateManager rateManager;
-    rack::dsp::ClockDivider gateModDiv;   // the /8 DETECTOR cadence (feeds the Sample tier)
+    // ── ARMING-GATE STATE, filled by Monsoon::scanArmingGates ────────────────────────────
+    // The twelve prev/edges/chans arrays that used to live here are one redDot::ArmingJack per
+    // jack now: 7 direction + 7 delegation + the two voice rows, each carrying its own Schmitt
+    // latch, its wrap-safe per-channel edge counter and its channel count.
+    //
+    // The DETECTION moved out (2026-12-15). It was a /8 Sample-tier producer here, which made
+    // East the third of four different answers to "when is an arming gate seen": G4 per sample,
+    // Raffles at control rate AFTER the advance, Macro per sample in its own process, East at
+    // ~6 kHz here. Since the commit is quantised to the phrase, a gate arriving on the sample a
+    // phrase wrapped landed differently depending only on which jack it was patched to. One scan
+    // now, in Monsoon, before mc.executeMode.
+    //
+    // The COUNTERS stay here, next to their jacks, and applyGateMods still consumes them from
+    // the widget's step() -- it resolves mono authority and handles broadcast, which is East's
+    // business and not the scan's. Audio thread writes, UI thread reads and diffs: unchanged.
+    std::array<redDot::ArmingJack, dotModular::SandsGrid::EAST_LANES> armDir_{};
+    std::array<redDot::ArmingJack, dotModular::SandsGrid::EAST_LANES> armDeleg_{};
+    redDot::ArmingJack armVlorDir_;
+    redDot::ArmingJack armVlorDeleg_;
     rack::dsp::ClockDivider probOutDiv;   // prob CV outs: /32 = control rate (feeds the Control tier)
-    std::array<std::array<bool, kVoiceSlots>, dotModular::SandsGrid::EAST_LANES> dirModPrev = {};
-    std::array<std::array<bool, kVoiceSlots>, dotModular::SandsGrid::EAST_LANES> delegModPrev = {};
-    std::array<std::array<uint8_t, kVoiceSlots>, dotModular::SandsGrid::EAST_LANES> dirModEdges = {};   // audio thread is the sole writer
-    std::array<std::array<uint8_t, kVoiceSlots>, dotModular::SandsGrid::EAST_LANES> delegModEdges = {};
     // Channel count of each connected mod cable. A 1-channel cable into a poly input is
     // BROADCAST to every target (the VCV norm), rather than hitting only ch0 = V1 — a mono
     // gate means "apply this everywhere", not "apply it to voice 1".
-    uint8_t dirModChans[dotModular::SandsGrid::EAST_LANES]   = {};
-    uint8_t delegModChans[dotModular::SandsGrid::EAST_LANES] = {};
     // (B) VOICE-LOR PARITY: the voice row's OWN gate-mod state (the same split-thread
     // law, the same broadcast rule; ch == voiceSlot directly — ch0 = V1 … ch15 = V16).
-    std::array<bool, kVoiceSlots> vlorDirModPrev = {};
-    std::array<bool, kVoiceSlots> vlorDelegModPrev = {};
-    std::array<uint8_t, kVoiceSlots> vlorDirModEdges = {};   // audio thread is the sole writer
-    std::array<uint8_t, kVoiceSlots> vlorDelegModEdges = {};
-    uint8_t vlorDirModChans       = 0;
-    uint8_t vlorDelegModChans     = 0;
     // D17: the gate-mod scan's typed shadow (the old fingerprint's byte image, per-
     // instance and testable at the declaring site — never in the manager). The compare
     // walks the LIVE jacks against it field-by-field (early-out); the capture
