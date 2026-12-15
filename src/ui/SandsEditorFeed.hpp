@@ -100,6 +100,13 @@ inline void feedMacroEditor(SandsVisualEditorV4* ed, Monsoon* m, int viewVoice) 
     SequencerEngine& eng = m->engine;
     const int lanes = dotModular::SandsGrid::POLY_LANES;
 
+    // The editor's own light/dark, from the same source the panel art uses. In the standalone
+    // this sat behind the panel's lastThemeLight edge check; here it is unconditional because
+    // setTheme is a cheap field write and the fold band has no edge state to hang it off. Without
+    // it a folded Macro's lane editor drew dark on a light rack while the panel around it was
+    // light (found 2026-12-15, with the container flag that was never assigned).
+    ed->setTheme(m->lightTheme);
+
     // BOTH stay false, and each for a reason worth keeping (moved here from the standalone
     // panel's step() when its inline copy of this body was collapsed into this one).
     //

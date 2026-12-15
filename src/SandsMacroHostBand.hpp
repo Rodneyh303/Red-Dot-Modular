@@ -157,6 +157,7 @@ inline constexpr FoldBandDescriptor kSandsMacroHostDescriptor{
     /*paramCaptions*/ nullptr,
 
     /*svgPath*/      "res/panels/StraitsSandsMacroVisual_48HP.svg",
+    /*svgPathLight*/ "res/panels/StraitsSandsMacroVisual_48HP_light.svg",
     /*groupOf*/      &sandsMacroHost::colGroupOfAnchor,
 
     /*macroRole*/    true,    // Macro IS the global tier (the builder ignores it; set for honesty)

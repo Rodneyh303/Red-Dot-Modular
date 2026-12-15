@@ -80,6 +80,7 @@ inline constexpr FoldBandDescriptor kSandsSendsDescriptor{
     /*paramCaptions*/ nullptr,
 
     /*svgPath*/      "res/panels/SandsMacroSend_dark.svg",
+    /*svgPathLight*/ "res/panels/SandsMacroSend_light.svg",
     /*groupOf*/      &sandsSends::colGroupOfAnchor,
 
     // SandsFold is the MACRO group. The sends ignore the role (they always write the send voice's

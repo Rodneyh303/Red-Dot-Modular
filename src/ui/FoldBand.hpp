@@ -58,6 +58,13 @@ struct FoldBandDescriptor {
 
     // ── the coordinate source + the name->group map (siteFromBand) ──
     const char*     svgPath;           // the standalone panel's SVG, read for anchor centres
+    // The light-theme art, used ONLY for drawClippedSvg -- never for anchors. Anchor centres stay
+    // on svgPath whatever the theme, so a light file with a missing or moved anchor id can change
+    // how the band LOOKS but can never move a control. The two files are not named by one rule
+    // (Distribution and Sends are _dark/_light, the Macro panel is bare/_light), so each
+    // descriptor carries both paths rather than the container munging the string.
+    // null = this band has no light art and keeps svgPath in both themes.
+    const char*     svgPathLight;
     int           (*groupOf)(const std::string& name);
 
     // ── the group's role ──
@@ -286,7 +293,10 @@ struct FoldBand : fold::IFoldBand {
         placedNames_.clear();
     }
 
+    // Cached from the container at step time: draw() takes no host, and the theme is the
+    // container's (fold::ContainerWidget::themeLight_), so the band picks it up here.
     void step(rack::app::ModuleWidget* hostMW) override {
+        if (auto* cw = dynamic_cast<fold::ContainerWidget*>(hostMW)) themeLight_ = cw->themeLight_;
         if (!d_.feed) return;
         if (auto* host = dynamic_cast<SandsBandHostWidget*>(hostMW))
             d_.feed(host, dynamic_cast<fold::ContainerModule*>(host->module));
@@ -332,10 +342,17 @@ private:
     // The SVG is in px (mm2px), the same scale fold::mmToPx uses, so authored mm map straight to
     // the laid-out px the controls were placed at.
     void drawPanelClippedByGroup(const rack::widget::Widget::DrawArgs& args, float x0Px) const {
-        if (!svg_ || !svg_->handle) return;
+        // Themed art if this band has any and the container is light; svg_ (the anchor source)
+        // otherwise. Loaded on first light draw, then held, so a theme flip costs one load.
+        if (themeLight_ && d_.svgPathLight && !svgLightLoaded_) {
+            svgLightLoaded_ = true;
+            svgLight_ = APP->window->loadSvg(rack::asset::plugin(pluginInstance, d_.svgPathLight));
+        }
+        const auto& art = (themeLight_ && svgLight_ && svgLight_->handle) ? svgLight_ : svg_;
+        if (!art || !art->handle) return;
         NVGcontext* vg = args.vg;
         const fold::ColumnLayout L = columnLayout();
-        const float svgHpx = (float)svg_->handle->height;   // the panel's full height, for the clip
+        const float svgHpx = (float)art->handle->height;    // the panel's full height, for the clip
         for (int g = 0; g < d_.colCount; ++g) {
             const auto slot = fold::columnSlotById(L, g);
             if (!slot.shown) continue;
@@ -349,12 +366,17 @@ private:
             nvgSave(vg);
             nvgIntersectScissor(vg, clipLeftPx, 0.f, clipWpx, svgHpx);
             nvgTranslate(vg, clipLeftPx - fold::mmToPx(authoredLeftMm), 0.f);
-            rack::window::svgDraw(vg, svg_->handle);
+            rack::window::svgDraw(vg, art->handle);
             nvgRestore(vg);
         }
     }
 
     const FoldBandDescriptor& d_;
+    // The light art and the theme the band last saw. mutable: the lazy load happens inside the
+    // const draw path, which is where we first know the theme is light.
+    mutable std::shared_ptr<rack::window::Svg> svgLight_;
+    mutable bool svgLightLoaded_ = false;
+    bool themeLight_ = false;
     int bandId_ = -1;
     int inBase_ = 0;
     int outBase_ = 0;

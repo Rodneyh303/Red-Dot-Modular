@@ -38,6 +38,7 @@
 #include "StoreBound.hpp"                  // redDot::StoreKnob<Monsoon>
 #include "SandsEditorFeed.hpp"             // DistEditorViews + WarpCurveEditor (the Distribution band's editor)
 #include "../Monsoon.hpp"                  // Monsoon (slotLiveFrom reads the displayed voice)
+#include "ModuleLookup.hpp"                // THE lookup authority: redDot::lookupMonsoon
 #include "../SandsDistributionExpander.hpp" // SandsDistributionIds (LANES / PARAMS_PER_LANE)
 #include <array>
 
@@ -71,7 +72,14 @@ struct SandsBandHostWidget : redDot::fold::ContainerWidget,
     // Lane-focus state the builder wires into the focus dots. UI-only (the standalone's rule): a
     // VIEW choice, not musical state, so it is not a store field and not persisted.
     int  editorLane_ = 0;
-    bool themeLight_ = false;
+
+    // themeLight_ now lives on fold::ContainerWidget -- one flag per container, read by the bands.
+    // This supplies its value: for a Sands fold the theme is Monsoon's, the same source every
+    // standalone Sands panel reads.
+    bool hostLightTheme() const override {
+        const Monsoon* m = redDot::lookupMonsoon(const_cast<rack::engine::Module*>(module));
+        return m && m->lightTheme;
+    }
 
     // The shared voice selection, READ not owned — the SAME law the standalone widget applies
     // (PatternEngine::displayedVoice is the shared state the voice tabs publish). The builder

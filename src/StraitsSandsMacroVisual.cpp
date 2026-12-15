@@ -419,12 +419,16 @@ struct StraitsSandsMacroVisualWidget : ModuleWidget,
             lastThemeLight = wantLight;
             // Kit's loadPanel() added the SvgPanel as a child; swap its background.
             for (Widget* child : children) {
+                // STANDALONE-ONLY(swaps THIS panel's single SvgPanel background; a fold has no
+                // such panel -- it themes its bands' clipped art from the container flag,
+                // fold::ContainerWidget::themeLight_ + FoldBandDescriptor::svgPathLight. The
+                // editor's own setTheme moved into feedMacroEditor, so both placements get it.)
                 if (auto* sp = dynamic_cast<app::SvgPanel*>(child)) {
+                    // STANDALONE-ONLY(see the note above this block)
                     sp->setBackground(wantLight ? panelSvgLight : panelSvgDark);
                     break;
                 }
             }
-            if (visualEditor) visualEditor->setTheme(wantLight != 0);
         }
 
         PatternEngine*   pe = &monsoon->engine.pe;

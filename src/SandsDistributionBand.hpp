@@ -114,6 +114,7 @@ inline constexpr FoldBandDescriptor kSandsDistributionDescriptor{
     /*paramCaptions*/ SandsDistributionIds::PARAM_CAPTIONS,
 
     /*svgPath*/      "res/panels/SandsDistribution_dark.svg",
+    /*svgPathLight*/ "res/panels/SandsDistribution_light.svg",
     /*groupOf*/      &sandsDist::colGroupOfAnchor,
 
     // SandsFold is the MACRO group, so this band writes the global warp row. The East group's

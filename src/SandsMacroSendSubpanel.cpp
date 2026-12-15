@@ -184,6 +184,9 @@ struct SandsMacroSendSubpanelWidget : ModuleWidget,
             lastThemeLight = wantLight;
             for (Widget* child : children) {
                 if (auto* sp = dynamic_cast<app::SvgPanel*>(child)) {
+                    // STANDALONE-ONLY(swaps THIS panel's single SvgPanel background; a fold has no such
+                    // panel -- it themes its bands' clipped art from the container flag,
+                    // fold::ContainerWidget::themeLight_ + FoldBandDescriptor::svgPathLight.)
                     sp->setBackground(wantLight ? panelSvgLight : panelSvgDark);
                     break;
                 }

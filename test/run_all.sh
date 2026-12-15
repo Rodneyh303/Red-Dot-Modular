@@ -906,6 +906,22 @@ if [ -z "$filter" ] || [[ "macrosurface" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# ── fold theme one flag ───────────────
+# A fold is a container, so light/dark is a container property: fold::ContainerWidget owns
+# themeLight_, bands read it, and the host supplies the value via hostLightTheme(). It was
+# declared on SandsBandHostWidget and read in two places and NEVER ASSIGNED, so light theme did
+# nothing in a fold for the life of every patch -- invisible to the compiler and to every other
+# gate here, because the field existed and the readers compiled. Skipped unless "foldtheme".
+if [ -z "$filter" ] || [[ "foldtheme" == *"$filter"* ]]; then
+  echo "fold theme one flag:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  fold theme one flag SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_fold_theme_one_flag.py"; then
+    note_fail "fold theme one flag"
+  fi
+  echo "-----"
+fi
+
 # ── fold/standalone parity ──────────────
 # SandsFold is a REFACTOR of the Sands panels into shared builders and feeds that two placements
 # call -- the standalone widget and the fold band -- not a container that holds the panels. While

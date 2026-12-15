@@ -470,10 +470,29 @@ struct ContainerWidget : rack::app::ModuleWidget {
     // Only the PLACED bands get stepped. An enabled band that has not been placed yet has no
     // widgets to sync, and a disabled one has none at all -- stepping either would be asking a
     // band to follow state it is not showing.
+    // THE FOLD'S THEME, one flag for the whole container and everything it hosts. Generic on
+    // purpose: a fold is a container, so light/dark is a container-level property, not something
+    // each band re-derives. Bands read it (the Distribution curve editor's isLight, the direction
+    // buttons) and FoldBand picks its clipped art from it.
+    //
+    // It was declared on SandsBandHostWidget and READ in two places but NEVER ASSIGNED, so it sat
+    // false for the life of every patch: light theme did nothing in a fold while every standalone
+    // panel set its own copy in its own step(). Found 2026-12-15.
+    //
+    // The value comes from the host, because WHERE the theme lives is plugin business, not fold
+    // business -- a Sands fold reads Monsoon::lightTheme, and a Straits fold overrides the same
+    // hook. The default is dark, so a container that never overrides it is simply not themed.
+    bool themeLight_ = false;
+
+    virtual bool hostLightTheme() const { return false; }
+
     void step() override {
         rack::app::ModuleWidget::step();
         ContainerModule* m = containerModule();
         if (!m) return;
+        // Before the bands step, so a band that caches the flag this frame sees this frame's
+        // value rather than last frame's.
+        themeLight_ = hostLightTheme();
         for (const BandPlacement& p : placements) {
             IFoldBand* b = bandById(p.id);
             if (b) b->step(this);
