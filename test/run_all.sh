@@ -887,6 +887,23 @@ if [ -z "$filter" ] || [[ "sendvoice" == *"$filter"* ]]; then
   echo "-----"
 fi
 
+# ── arming gate one scan ───────────────
+# Arming gates (direction, delegation, dice, reverse) commit at a musical boundary, so what must
+# be consistent is WHERE the edge is seen relative to mc.executeMode -- not how often. Four
+# families used to detect four ways on two sides of the advance, so a gate on the sample a phrase
+# wrapped got a different answer per jack. test_arming_gate_scan pins the detection (pure) and the
+# phrase-latch tests pin the commit; only the ORDERING needs Rack, so it is pinned structurally.
+# Skipped by the name filter unless it matches "armingscan".
+if [ -z "$filter" ] || [[ "armingscan" == *"$filter"* ]]; then
+  echo "arming gate one scan:"
+  if [ -z "$PYBIN" ]; then
+    printf "  \x1b[33m?\x1b[0m  arming gate one scan SKIPPED (no python found)\n"
+  elif ! "$PYBIN" "$here/lint_arming_gate_one_scan.py"; then
+    note_fail "arming gate one scan"
+  fi
+  echo "-----"
+fi
+
 # ── dist mod publish cadence ──────────────────────
 # Rack calls process() PER SAMPLE. The distribution mod publish rebuilds the warp mirror
 # (16 voices x 32 steps per dirty lane), so undivided it costs thousands of warp-cell

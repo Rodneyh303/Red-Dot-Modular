@@ -862,6 +862,35 @@ int Monsoon::computeNoteLengthIdx(int requestedIdx, int ppqnMask) { return engin
 // ---------------- Replacement for process() ---------------------------------
 // Full logic for all modes inline here
 // Calls helper functions as needed
+// ── THE ARMING-GATE SCAN ─────────────────────────────────────────────────────────────────────
+// Every gate that ARMS something is detected here and nowhere else. See dsp/ArmingGateScan.hpp
+// for why position matters more than rate: the value goes into a LatchedControl and commits at a
+// musical boundary, so what has to be consistent is WHERE the edge is seen relative to
+// mc.executeMode -- not how often it is looked for. Scanning after the advance misses that
+// wrap however often it runs, which is what Raffles did.
+//
+// Counts only; it applies nothing. The consumers read the counters and diff them unsigned.
+void Monsoon::scanArmingGates() {
+    if (!rateManager.ticked(kArmingScanRate)) return;
+
+    {   // G4: the reverse arm. Mono jack.
+        auto& in = inputs[GATE4_INPUT];
+        const float v = in.getVoltage(0);
+        redDot::scanArmingJack(armG4_, in.isConnected() ? 1 : 0, in.isConnected() ? &v : nullptr);
+    }
+
+    // Raffles's 11 die-action gates. Mono jacks on the expander, read straight off the resolved
+    // pointer -- the zero-delay pattern, same sample, no message buffer.
+    if (rack::Module* cw = expanderManager.cachedRafflesExpander) {
+        for (int i = 0; i < 11; ++i) {
+            auto& in = cw->inputs[MonsoonIds::RAFFLES_GATE_REDICE_R + i];
+            const float v = in.getVoltage(0);
+            redDot::scanArmingJack(armRaffles_[(std::size_t)i],
+                                   in.isConnected() ? 1 : 0, in.isConnected() ? &v : nullptr);
+        }
+    }
+}
+
 void Monsoon::process(const ProcessArgs& args) {
 
     // Flush denormals to zero on the audio thread. Decaying float state (pulses,
@@ -1161,14 +1190,33 @@ void Monsoon::process(const ProcessArgs& args) {
     // phase origin has its own reverse source, and arming while in phase mode simply leaves
     // a staged value that applies when the user returns to clock or gate.
     //
+    // RATE MANAGER (S7): tickClocks() — ONCE per sample, at the earliest consumer. It MOVED
+    // here from the light/UI block below when scanArmingGates became an earlier consumer of
+    // ticked(Control): read before this call and the Control tick is the PREVIOUS sample's. It
+    // advances only the Control (~1500 Hz) and Frame (~90 Hz) tiers, and nothing between here
+    // and the old site reads either, so moving it up only makes the same flags available
+    // sooner within the same sample. Step and PPQN are advanced by the transport, not here.
+    rateManager.tickClocks();
+
     // Both sources go through the ONE engine method, so a second press OR a second gate rise
     // before the boundary cancels the flip — see cycleReverse for why the cycle is the right
     // family here and dice is not.
     {
-        const bool g4Rise  = inputs[GATE4_INPUT].isConnected()
-                          && gate4Trig.process(inputs[GATE4_INPUT].getVoltage(), 0.1f, 1.f);
+        // THE SCAN RUNS HERE, before the transport block below and therefore before
+        // mc.executeMode -- that ordering is the whole point, and lint_arming_gate_one_scan
+        // pins it. tickClocks() moved above this so the Control tick is THIS sample's.
+        scanArmingGates();
+
+        // G4's consumer sits beside the scan, so it consumes immediately. The counter still
+        // earns its place: a second rise inside one scan period is invisible either way (the
+        // low between them was never sampled), but the unsigned diff is the same shape East's
+        // frame-rate consumer needs, and one shape beats two.
+        const int  g4Edges = redDot::takeArmingEdges(armG4_, armG4Seen_, 0);
         const bool btnRise = reverseBtn.process(params[REVERSE_PARAM].getValue() > 0.5f);
-        if (g4Rise || btnRise) engine.cycleReverse();
+        // cycleReverse is idempotent per the note above: a second rise before the boundary
+        // cancels the flip. So N edges is N cycles, not one.
+        for (int k = 0; k < g4Edges; ++k) engine.cycleReverse();
+        if (btnRise) engine.cycleReverse();
     }
     if (modeSelect == 1) {
         // GATE origin: TWO explicit subgate inputs, NO normalling (GATE_SUBDIVISION_STEP_GATE.md §271).
@@ -1657,7 +1705,6 @@ void Monsoon::process(const ProcessArgs& args) {
     // (the deleted lightDivider/controlDivider pair's divisions, generalized INTO the
     // manager). This block guards on ticked(Frame); the control block below reads
     // ticked(Control) (level-within-sample — the order of the two blocks is free).
-    rateManager.tickClocks();
     if (rateManager.ticked(redDot::Rate::Frame)) {
         // ── modViz: DISPLAY-ONLY modulation visualisation ────────────────────────────
         // Moved inside lightDivider. It was running EVERY SAMPLE, gated only on the
@@ -1903,13 +1950,17 @@ void Monsoon::process(const ProcessArgs& args) {
             // beside RafflesInputIds + DieAction in Monsoon.hpp). Fixes the old fireDieAction(i) that
             // treated the gate INDEX as a DieAction — two different orderings, so every gate misfired.
             // DA_NONE gates are inert by design (removed Trial / LiveSrc / reseed-on-roll).
+            // Detection moved to scanArmingGates(), which runs BEFORE mc.executeMode. This is
+            // only the consumer now, and it is the one user-visible change in the move: a dice
+            // gate arriving on the sample a phrase wrapped used to be read here, after the
+            // advance, and so waited for the next boundary. It now lands on that one.
+            (void)cw;
             for (int i = 0; i < 11; ++i) {
-                int in = MonsoonIds::RAFFLES_GATE_REDICE_R + i;
-                if (cw->inputs[in].isConnected()
-                    && rafflesGateTrig[i].process(cw->inputs[in].getVoltage(), 0.1f, 1.f)) {
-                    const int act = kRafflesGateAction[i];
-                    if (act != DA_NONE) fireDieAction(act);
-                }
+                const int n = redDot::takeArmingEdges(armRaffles_[(std::size_t)i],
+                                                      armRafflesSeen_[(std::size_t)i], 0);
+                const int act = kRafflesGateAction[i];
+                if (act == DA_NONE) continue;
+                for (int k = 0; k < n; ++k) fireDieAction(act);
             }
         }
         MONSOON_PROF_END(ctrl_raf);

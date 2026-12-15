@@ -45,6 +45,7 @@
 #include "dsp/QmixOctave.hpp"
 #include "dsp/VoiceResolver.hpp"   // the SUBGATE main-threshold mapping (mono()/slot()) — VoiceResolver is minted here, complete
 #include "ui/RateManager.hpp"   // THE compute-rate authority (CC_PROMPT_RATE_MANAGER_START) — rack-free core
+#include "dsp/ArmingGateScan.hpp"  // THE arming-gate edge detector (one scan, before the advance)
 #include "dsp/WarpF.hpp"
 #include "dsp/gates/GateState.hpp"
 #include "dsp/engines/SequencerEngine.hpp"
@@ -734,9 +735,29 @@ struct Monsoon : Module {
     // pressing twice before the phrase wrap stages the same value twice, so it is one flip
     // (the Change Alley TRUE-REV rule). Whether a second press should CANCEL instead is an
     // open ruling, flagged in the prompt; cancelling would be armReverse(reverseActive()).
-    dsp::SchmittTrigger gate4Trig;   // rising-edge detect for the G4 reverse arm
-    dsp::BooleanTrigger reverseBtn;  // the panel REV button
-    dsp::SchmittTrigger rafflesGateTrig[14];  // Raffles's 14 die-action gates (incl Last*)
+    // ── ARMING GATES: one scan, one place, before the advance ────────────────────────────
+    // gate4Trig and rafflesGateTrig are GONE, replaced by ArmingJack state fed by
+    // scanArmingGates(). They used to be detected in two places at two rates on two sides of
+    // mc.executeMode, so a gate arriving on the sample a phrase wrapped landed on THAT wrap
+    // from G4 and waited a whole phrase from Raffles. See dsp/ArmingGateScan.hpp.
+    //
+    // THE RATE IS ONE LINE. Control (~1500 Hz, SR-independent) is the trial setting: it costs
+    // ~1/32 of a per-sample scan and cannot see a gate narrower than ~0.67 ms. Change this to
+    // Rate::Sample to buy that back -- nothing else needs touching, and the counters mean the
+    // consumers do not care which it is. (Rodney 2026-12-15: try Control, revert if it bites.)
+    static constexpr redDot::Rate kArmingScanRate = redDot::Rate::Control;
+
+    redDot::ArmingJack armG4_;                           // the G4 reverse arm
+    uint8_t            armG4Seen_ = 0;
+    std::array<redDot::ArmingJack, 11> armRaffles_{};    // Raffles's 11 die-action gates
+    std::array<uint8_t, 11>           armRafflesSeen_{};
+    dsp::BooleanTrigger reverseBtn;  // the panel REV button (a button, not a gate — not scanned)
+
+    // Scan every arming jack into its counters. Called ONCE per process(), at function scope
+    // before the transport block, so a gate arms while stopped too (it simply stages until a
+    // phrase wraps). Consumption is immediate for these two, whose consumers sit beside the
+    // scan; East's is at frame rate, which is why the counters exist.
+    void scanArmingGates();
     // Per-voice "sounding this gate cycle" latch (Mode B poly gate-width follow).  Latched from
     // voices[i].gs.gateHeld right after executePolyVoices runs (onset/landing/rest decision — in
     // Mode B holdRemain is nullified so there is no MidNote, every shouldExecute carries a real

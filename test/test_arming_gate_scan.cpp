@@ -50,15 +50,28 @@ int main() {
         checkEq((int)j.edges[0], 2, "A7: two rises, two counted");
     }
 
-    // ── B. the threshold is a level, not a change ────────────────────────────────────────────
+    // ── B. SCHMITT thresholds: rise above 1V, re-arm only below 0.1V ─────────────────────────
+    // G4 and the Raffles gates were already called with exactly this pair via dsp::SchmittTrigger;
+    // Macro's dir-mod and East's dir/deleg used a bare `> 1.f`, so a gate sitting near 1V
+    // chattered on two panels and not the other two. One detector, one answer.
     {
         ArmingJack j;
         float v[1] = {0.9f};
-        checkEq(scanArmingJack(j, 1, v), 0, "B1: 0.9V is below the 1V threshold");
+        checkEq(scanArmingJack(j, 1, v), 0, "B1: 0.9V is below the 1V rise threshold");
         v[0] = 1.f;
         checkEq(scanArmingJack(j, 1, v), 0, "B2: exactly 1V is not above it");
         v[0] = 1.01f;
         checkEq(scanArmingJack(j, 1, v), 1, "B3: just above 1V rises");
+        // the hysteresis itself: falling into the dead band must NOT re-arm
+        v[0] = 0.5f;
+        checkEq(scanArmingJack(j, 1, v), 0, "B4: falling to 0.5V is not an edge");
+        v[0] = 5.f;
+        checkEq(scanArmingJack(j, 1, v), 0, "B5: and rising again from 0.5V does NOT re-rise");
+        v[0] = 0.05f;
+        checkEq(scanArmingJack(j, 1, v), 0, "B6: falling below 0.1V re-arms, silently");
+        v[0] = 5.f;
+        checkEq(scanArmingJack(j, 1, v), 1, "B7: now it rises again");
+        checkEq((int)j.edges[0], 2, "B8: two edges total, not three");
     }
 
     // ── C. channels are independent events ───────────────────────────────────────────────────
