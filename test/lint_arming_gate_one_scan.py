@@ -37,8 +37,22 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MONSOON_CPP = ROOT / "src" / "Monsoon.cpp"
 MONSOON_HPP = ROOT / "src" / "Monsoon.hpp"
 
-# Per-family detectors that must NOT come back. Each was its own edge detector at its own rate.
-RETIRED = ("gate4Trig", "rafflesGateTrig")
+# Per-family detectors that must NOT come back, per file. Each was its own edge detector at its
+# own rate: G4 per sample, Raffles at control rate after the advance, Macro per sample in the
+# expander's process, East at /8 on its own Sample tier.
+RETIRED = {
+    "src/Monsoon.cpp":                 ("gate4Trig", "rafflesGateTrig"),
+    "src/Monsoon.hpp":                 ("gate4Trig", "rafflesGateTrig"),
+    "src/StraitsSandsMacroVisual.hpp": ("dirModPrev", "vlorDirModPrev"),
+    "src/StraitsEastSandsVisual.hpp":  ("gateModDiv", "GATE_MOD_DIV", "dirModEdges", "delegModEdges"),
+}
+
+# Every MacroTierSurface implementor must OVERRIDE the dir-mod accessors. They are non-pure so a
+# header merge cannot break an implementor on an in-flight branch, which means the default
+# returns nullptr and a missing override fails OPEN -- a placement whose jacks silently do
+# nothing, which is the exact bug this whole change is fixing. This check does the compiler's
+# job on purpose.
+SURFACE_ACCESSORS = ("macroDirModPort", "macroVoiceLorDirModPort")
 
 _LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 _BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
@@ -95,13 +109,39 @@ def main():
                         "the scan would read the PREVIOUS sample's Control tick"))
 
     # 3. no family detects on its own any more
-    for name in RETIRED:
-        hits = [(p.name, t.count(name)) for p, t in ((MONSOON_CPP, cpp), (MONSOON_HPP, hpp))
-                if name in t]
-        if hits:
-            bad.append(("%s is back (%s)" % (name, ", ".join("%s x%d" % h for h in hits)),
-                        "per-family edge detection is what made the four answers differ; the "
-                        "scan feeds ArmingJack counters instead"))
+    for rel, names in RETIRED.items():
+        f = ROOT / rel
+        if not f.exists():
+            continue
+        txt = _code(f.read_text(encoding="utf-8", errors="replace"))
+        for name in names:
+            if re.search(r"\b%s\b" % re.escape(name), txt):
+                bad.append(("%s is back in %s" % (name, rel),
+                            "per-family edge detection is what made the four answers differ; "
+                            "the scan feeds ArmingJack counters instead"))
+
+    # 3b. every surface implementor overrides the dir-mod accessors
+    impls = []
+    for f in sorted((ROOT / "src").rglob("*")):
+        if f.suffix not in (".hpp", ".cpp") or not f.is_file():
+            continue
+        if "deprecated" in f.parts:
+            continue
+        txt = _code(f.read_text(encoding="utf-8", errors="replace"))
+        # An actual base-class list, not a cast or a member declaration: the struct keyword,
+        # a name, then a base list containing MacroTierSurface before the opening brace.
+        if re.search(r"\b(?:struct|class)\s+\w+\s*:[^{;]*\bMacroTierSurface\b[^{;]*\{", txt):
+            impls.append((f.relative_to(ROOT).as_posix(), txt))
+    for rel, txt in impls:
+        for acc in SURFACE_ACCESSORS:
+            if not re.search(r"\b%s\s*\([^)]*\)\s*override" % re.escape(acc), txt):
+                bad.append(("%s hosts MacroTierSurface but never overrides %s" % (rel, acc),
+                            "the default returns nullptr, so its dir-mod jacks would silently "
+                            "do nothing -- the bug this change exists to fix"))
+    if not impls:
+        bad.append(("no MacroTierSurface implementor found",
+                    "the scan reaches the Macro tier's jacks through the surface; with no "
+                    "implementor it scans nothing"))
 
     # 4. the rate stays one line to change
     if "kArmingScanRate" not in hpp:

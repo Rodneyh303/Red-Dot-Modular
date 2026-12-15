@@ -373,10 +373,12 @@ struct StraitsSandsMacroVisual : Module, redDot::MacroTierSurface {
     // design's shared-producer property doesn't bite here; the host's manager owns the
     // cross-module quantities, e.g. publishGlobal.)
     redDot::RateManager rateManager;
-    bool dirModPrev[dotModular::SandsGrid::POLY_LANES] = {};
-    // (B) VOICE-LOR PARITY: the voice row's OWN direction gate-mod edge state (mono
-    // jack, the same law — cycles the GLOBAL voiceLorMacroDir, every follower moves).
-    bool vlorDirModPrev = false;
+    // dirModPrev[] and vlorDirModPrev are GONE (2026-12-15). The direction gate-mod edge state
+    // is redDot::ArmingJack on Monsoon now, scanned in Monsoon::scanArmingGates before the
+    // advance -- one place for every arming gate, and reached through
+    // MacroTierSurface::macroDirModPort so a fold container hosting this tier is detected too.
+    // A band is a widget with no process() of its own, which is why a folded Macro's dir-mod
+    // jacks did nothing at all while this panel's copy worked.
 
     /// The sweep producer halves (S5): the gate-as-fingerprint + the verbatim resolve.
     size_t sweepFingerprint_(void* dst);
@@ -451,6 +453,16 @@ struct StraitsSandsMacroVisual : Module, redDot::MacroTierSurface {
         const int id = StraitsMacroVisualIds::macroCvId(lane, param);
         if (id < 0 || id >= (int)inputs.size()) return nullptr;
         return &inputs[id];
+    }
+
+    rack::engine::Input* macroDirModPort(int lane) override {
+        const int id = StraitsMacroVisualIds::dirModId(lane);
+        if (id < 0 || id >= (int)inputs.size()) return nullptr;
+        return &inputs[id];
+    }
+
+    rack::engine::Input* macroVoiceLorDirModPort() override {
+        return &inputs[StraitsMacroVisualIds::VLOR_DIR_MOD];
     }
 
     json_t* dataToJson() override {

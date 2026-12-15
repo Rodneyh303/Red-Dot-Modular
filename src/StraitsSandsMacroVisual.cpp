@@ -963,42 +963,20 @@ void StraitsSandsMacroVisual::process(const ProcessArgs&) {
         }
         return;
     }
-    // ── Gate edge detection for dir_mod inputs ────────────────────────────
-    // Mono jacks (1 channel). Rising edge cycles Fwd→Rev→Pend→PingPong→Fwd.
-    // Cycles the dirDispId display proxy param; the widget's step() syncs to engine.
-    {
-        for (int el = 0; el < dotModular::SandsGrid::POLY_LANES; ++el) {
-            // dirModId(el) is the jack on editor row el; globalDir is lane-indexed and
-            // editor row == engine lane (identity), so eng = el directly. (Historically
-            // the orders differed and cycling el directly advanced REST's direction.)
-            auto& in = inputs[dirModId(el)];
-            if (!in.isConnected()) continue;
-            bool high = in.getVoltage(0) > 1.f;
-            if (high && !dirModPrev[el]) {
-                if (auto* mm = redDot::lookupMonsoon(this)) {
-                    int cur = (int)std::lround(mm->getGlobalDir(el));
-                    mm->setGlobalDir(el, (float)((cur + 1) % 4));
-                }
-            }
-            dirModPrev[el] = high;
-        }
-        // (B) VOICE-LOR PARITY: the voice row's direction gate-mod — the same mono-jack
-        // law, cycling the GLOBAL voiceLorMacroDir (the row every follow-Macro voice
-        // reads; the whole locked ensemble moves together).
-        {
-            auto& vin = inputs[vlorDirModId()];
-            if (vin.isConnected()) {
-                bool high = vin.getVoltage(0) > 1.f;
-                if (high && !vlorDirModPrev) {
-                    if (auto* mm = redDot::lookupMonsoon(this)) {
-                        int cur = (int)std::lround(math::clamp(mm->getVoiceLorMacroDir(), 0.f, 3.f));
-                        mm->setVoiceLorMacroDir((float)((cur + 1) % 4));
-                    }
-                }
-                vlorDirModPrev = high;
-            }
-        }
-    }
+    // DIRECTION GATE-MOD DETECTION MOVED to Monsoon::scanArmingGates (2026-12-15). It used to
+    // sit here, in this panel's own process(), cycling globalDir on a rising edge.
+    //
+    // Two things were wrong with that, and only one of them was the fold. A band is a widget in
+    // the container with no process() of its own, so a folded Macro's dir-mod jacks were simply
+    // dead. The quieter one: an edge detected in an expander's process() has NO defined position
+    // against mc.executeMode, so the same gate could arm this phrase or the next depending on
+    // module order -- and the commit is quantised to the phrase, so that is the whole of the
+    // user-visible behaviour. Monsoon's scan runs once, before the advance, for every arming
+    // gate; the jacks are reached through MacroTierSurface::macroDirModPort so the scan does not
+    // care which placement hosts them.
+    //
+    // dirModPrev[] and vlorDirModPrev went with it -- the edge state is redDot::ArmingJack on
+    // Monsoon now, because there is one Macro tier per Monsoon whichever placement hosts it.
     MONSOON_PROF_END(lookup);
     MONSOON_PROF_BEGIN(sweep);   // sweep: the /32 fingerprint gate + the change-driven resolve + the 7-lane prob-CV out writes
     const float scaleV = (mon->probOutScale == 0) ? 1.f : (mon->probOutScale == 1) ? 5.f : 10.f;

@@ -54,6 +54,20 @@ struct MacroTierSurface {
     // The VOICE-LOR CV jacks -- a different port family from the per-lane ones above
     // (3 of them: L/O/R for the voice-range row, not 7x4 for the lanes). item 0..2.
     virtual rack::engine::Input* macroVoiceLorCvPort(int item) = 0;
+
+    // THE DIRECTION GATE-MOD JACKS, reached the same way and for the same reason. Added
+    // 2026-12-15 when arming-gate detection moved into Monsoon::scanArmingGates: the scan has to
+    // reach these ports from the engine side, and only the host knows whether lane 3's jack is
+    // its own input 31 or a slice of a container's port union.
+    //
+    // NOT pure, deliberately. A pure virtual here would break any implementor on an in-flight
+    // branch the moment this header merged, and the fold container's implementor lives on one.
+    // The default returns nullptr, which reads as "this placement has no such jack" -- honest,
+    // but it fails OPEN, so lint_arming_gate_one_scan requires every implementor to
+    // override it rather than inherit the default. That gate is doing the compiler's job on
+    // purpose; do not delete it and leave the default in place.
+    virtual rack::engine::Input* macroDirModPort(int lane) { (void)lane; return nullptr; }
+    virtual rack::engine::Input* macroVoiceLorDirModPort() { return nullptr; }
     bool  macroVoiceLorCvConnected(int item) {
         rack::engine::Input* p = macroVoiceLorCvPort(item);
         return p && p->isConnected();

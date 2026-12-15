@@ -751,6 +751,17 @@ struct Monsoon : Module {
     uint8_t            armG4Seen_ = 0;
     std::array<redDot::ArmingJack, 11> armRaffles_{};    // Raffles's 11 die-action gates
     std::array<uint8_t, 11>           armRafflesSeen_{};
+
+    // The MACRO TIER's direction gate-mod jacks: 7 lanes + the voice row. Reached through
+    // MacroTierSurface, so the same scan covers the standalone panel and a fold container
+    // hosting the same tier -- only the host knows whether lane 3's jack is its own input 31 or
+    // a slice of a port union. The state lives HERE rather than on the panel because there is
+    // one Macro tier per Monsoon whichever placement hosts it, and a fold band is a widget with
+    // no module of its own to hang state on.
+    std::array<redDot::ArmingJack, dotModular::SandsGrid::POLY_LANES> armMacroDir_{};
+    std::array<uint8_t, dotModular::SandsGrid::POLY_LANES>            armMacroDirSeen_{};
+    redDot::ArmingJack armMacroVlorDir_;
+    uint8_t            armMacroVlorDirSeen_ = 0;
     dsp::BooleanTrigger reverseBtn;  // the panel REV button (a button, not a gate — not scanned)
 
     // Scan every arming jack into its counters. Called ONCE per process(), at function scope

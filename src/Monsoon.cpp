@@ -879,6 +879,45 @@ void Monsoon::scanArmingGates() {
         redDot::scanArmingJack(armG4_, in.isConnected() ? 1 : 0, in.isConnected() ? &v : nullptr);
     }
 
+    // The Macro tier's direction gate-mod jacks, through the surface so this works whether the
+    // tier is hosted by the standalone panel or by a fold container. Mono jacks.
+    if (redDot::MacroTierSurface* sfc = expanderManager.cachedMacroSandsVisual) {
+        for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {
+            rack::engine::Input* in = sfc->macroDirModPort(l);
+            const float v = in ? in->getVoltage(0) : 0.f;
+            redDot::scanArmingJack(armMacroDir_[(std::size_t)l],
+                                   (in && in->isConnected()) ? 1 : 0,
+                                   (in && in->isConnected()) ? &v : nullptr);
+        }
+        rack::engine::Input* vin = sfc->macroVoiceLorDirModPort();
+        const float vv = vin ? vin->getVoltage(0) : 0.f;
+        redDot::scanArmingJack(armMacroVlorDir_,
+                               (vin && vin->isConnected()) ? 1 : 0,
+                               (vin && vin->isConnected()) ? &vv : nullptr);
+    }
+
+    // East's direction and delegation gate-mod jacks: 7 lanes each plus the two voice rows,
+    // POLY -- a direction cycle on voice 7 is not one on voice 3, so these are scanned per
+    // channel. East keeps the counters next to its jacks and applyGateMods consumes them from
+    // the widget's step(), where the mono-authority resolution and the broadcast convention
+    // live; this only detects. The channel count is recorded by the scan, which is what
+    // applyGateMods reads to decide broadcast.
+    if (StraitsEastSandsVisual* ev = expanderManager.cachedEastSandsVisual) {
+        auto scanPoly = [](redDot::ArmingJack& j, rack::engine::Input& in) {
+            if (!in.isConnected()) { redDot::scanArmingJack(j, 0, nullptr); return; }
+            const int ch = std::min(in.getChannels(), redDot::kArmingMaxChannels);
+            float v[redDot::kArmingMaxChannels];
+            for (int c = 0; c < ch; ++c) v[c] = in.getVoltage(c);
+            redDot::scanArmingJack(j, ch, v);
+        };
+        for (int l = 0; l < dotModular::SandsGrid::EAST_LANES; ++l) {
+            scanPoly(ev->armDir_[(std::size_t)l],   ev->inputs[StraitsEastVisualIds::dirModId(l)]);
+            scanPoly(ev->armDeleg_[(std::size_t)l], ev->inputs[StraitsEastVisualIds::delegModId(l)]);
+        }
+        scanPoly(ev->armVlorDir_,   ev->inputs[StraitsEastVisualIds::vlorDirModId()]);
+        scanPoly(ev->armVlorDeleg_, ev->inputs[StraitsEastVisualIds::vlorDelegModId()]);
+    }
+
     // Raffles's 11 die-action gates. Mono jacks on the expander, read straight off the resolved
     // pointer -- the zero-delay pattern, same sample, no message buffer.
     if (rack::Module* cw = expanderManager.cachedRafflesExpander) {
@@ -1217,6 +1256,28 @@ void Monsoon::process(const ProcessArgs& args) {
         // cancels the flip. So N edges is N cycles, not one.
         for (int k = 0; k < g4Edges; ++k) engine.cycleReverse();
         if (btnRise) engine.cycleReverse();
+
+        // MACRO DIRECTION GATE-MOD. This used to live in the Macro panel's own process(), which
+        // is why a fold's dir-mod jacks were dead: a band is a widget in the container and has
+        // no process() to run. Consuming here also fixes the ordering -- detected in the
+        // expander, the edge had no defined position against mc.executeMode at all.
+        // Each edge cycles Fwd -> Rev -> Pend -> PingPong -> Fwd; the commit is still the
+        // macroDirLatch_'s, at laneFlipQuant (Phrase by default).
+        for (int l = 0; l < dotModular::SandsGrid::POLY_LANES; ++l) {
+            const int n = redDot::takeArmingEdges(armMacroDir_[(std::size_t)l],
+                                                  armMacroDirSeen_[(std::size_t)l], 0);
+            if (n <= 0) continue;
+            // Editor row == engine lane (identity), so l indexes globalDir directly. They
+            // differed once, and cycling the row advanced REST's direction.
+            int cur = (int)std::lround(getGlobalDir(l));
+            setGlobalDir(l, (float)((cur + n) % 4));
+        }
+        // The voice row's direction: the GLOBAL voiceLorMacroDir every follow-Macro voice reads,
+        // so the whole locked ensemble moves together.
+        if (const int n = redDot::takeArmingEdges(armMacroVlorDir_, armMacroVlorDirSeen_, 0)) {
+            int cur = (int)std::lround(rack::math::clamp(getVoiceLorMacroDir(), 0.f, 3.f));
+            setVoiceLorMacroDir((float)((cur + n) % 4));
+        }
     }
     if (modeSelect == 1) {
         // GATE origin: TWO explicit subgate inputs, NO normalling (GATE_SUBDIVISION_STEP_GATE.md §271).
