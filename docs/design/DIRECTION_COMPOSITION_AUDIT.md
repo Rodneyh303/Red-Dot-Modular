@@ -342,6 +342,21 @@ the voice's folded position in `[0, L)`, so the bounce completes only if
 `walkPeriod(laneDir, laneLen) <= voiceWindowLen`. Contradicts UAS `:149-150` and the net-steps
 unbounded-coordinate law. Measured: §3.3.
 
+REFINED 2026-12-16, after Rodney asked whether pendulum is fundamentally incompatible with cycle
+mode. **F2 bites in Custom mode only.** In Phrase and Follow the voice window is the transport's
+(32 by default), so a 16-step pendulum lane needs 30 and fits. In Custom the authored voice window
+can be as short as the lane, and then it does not. So this is not a general engine defect; it is the
+arithmetic consequence of cutting the lane at the voice-frame edge, which is the `3 3 2` feature.
+Whether it counts as a bug is the §6 ruling, not a given.
+
+Also: the direction rulings WERE worked through (`CC_PROMPT_UAS_CYCLE_PHRASE_MODE.md:59-83`), and
+the composition test they specify was written — `test_unified_addressing.cpp:674` pins "voice
+Reverse x lane Forward reads BACKWARD (sign product)". But the specified sweep is **forward/reverse
+only** (`:79-83`, "the 2x2x2 forward/reverse combinations"). Pendulum and PingPong are pinned only
+at the voice level with L=8 against a 32-step transport (`:678-706`) — a configuration that
+satisfies the inequality. The suite is green and the length-dependent failure was never in scope.
+That is the coverage gap, not a false test.
+
 **F3 — The same bound truncates a bouncing voice in Phrase mode.** A voice whose walk period exceeds
 the transport length cannot complete its bounce, because Phrase re-anchors every lap. Pendulum over
 L=32 needs 62. Measured: §3.1 Phrase row.
@@ -409,6 +424,15 @@ only (my reading above), or whether you intend a bouncing lane to be cut at the 
 way a non-dividing forward lane is. The tresillo argument is about where a short lane *restarts*; it
 does not obviously say a 16-step pendulum under a 16-step voice should play pure forward, which is
 what it does now. I have not assumed an answer.
+
+**One fact that lowers the stakes** (2026-12-16): unbounding the lane's walk coordinate is
+**strictly additive**. Where `walkPeriod(laneDir, laneLen) <= voiceWindowLen` the coordinate never
+reaches the frame edge, so the unbounded and bounded forms are identical — every configuration that
+works today is bit-identical afterwards, `3 3 2` included, and so is every forward and reverse lane
+at any length. The only configurations whose behaviour changes are the ones that currently collapse
+to pure forward. Phrase and Follow are untouched either way (their window is the transport's), so
+the change is confined to Custom rows whose lane is longer than about half the authored voice
+window.
 
 ---
 
