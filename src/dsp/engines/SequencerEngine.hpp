@@ -704,6 +704,18 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // The walk's own period for a direction at a length (the phase's modulus).
     static int walkPeriod(LaneDir d, int len);
 
+    // THE BOUNDED-GLOBAL ARM'S MODULUS (laneSeed's `s.len >= lenG` branch). Named and public so
+    // it can be pinned: the choice between "bound by the global length" and "bound by the walk's
+    // period over the global window" IS the bug fixed on 2026-12-15, and a test that models the
+    // two laws instead of calling the code would keep passing if the code reverted.
+    //
+    // Bounding by lenG is only safe for a walk PERIODIC IN ITS LENGTH. Forward and Reverse are
+    // (walkPeriod == L, so the two bounds are congruent and the sequences bit-identical).
+    // Pendulum (2*(L-1)) and PingPong (2*L) are not: wrapped into [0, lenG) they can never
+    // traverse their own period and degenerate to PURE FORWARD -- the direction did nothing at
+    // all on a lane at or past the global length, which is why only short lanes bounced.
+    static int boundedWalkModulus(LaneDir d, int lenG) { return walkPeriod(d, lenG); }
+
     bool hadMonoTail = false;
     bool wasHeldMono = false; // Capture mono state before tick() for start-detection
     std::array<bool, kVoiceSlots> hadPolyTail = {};
