@@ -1663,7 +1663,11 @@ void SequencerEngine::macroLaneDisplay(int lane, int& tick, int& sign) const {
         ? wrapMod(effTick1based - 1, walkPeriod(dv, len))
         : (int64_t)lanePhaseV_[rep][lane];
     const int64_t t0 = macroRowIdentity()
-        ? ((passG || len < lenG) ? phase : (int64_t)(wrapMod((int64_t)wG, lenG) + offG))   // RULED 2026-11-21: short lane free-runs
+        ? ((passG || len < lenG) ? phase
+                         // Same bound the engine walks (#534 fixed laneSeed and left this
+                         // twin behind, so the engine bounced on a long lane and the drawn
+                         // cell did not). walkPeriod, not lenG: pendulum is 2*(L-1).
+                         : (int64_t)(wrapMod((int64_t)wG, boundedWalkModulus(dv, lenG)) + offG))   // RULED 2026-11-21: short lane free-runs
         : macroFrameT0_;
     // The walk law, inlined (laneRecomp is deriveHolders-local; the same expressions):
     // the position = the walk formula at the driver's t0 representative, wrapped by
