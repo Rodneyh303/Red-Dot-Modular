@@ -444,8 +444,17 @@ revisited.
 
 This is a parity break on its own terms and **it does not need sample-rate direction sensing to
 fix**. The direction is already correct in a steady backward sweep; what is wrong is which side of
-the boundary the lap is anchored to. That is the same entry-side change #537 made, applied to the
-phase path's `phrasePos` computation.
+the boundary the lap is anchored to.
+
+**The mechanism is already named elsewhere.** `test_cross_mode_retrace.cpp` G4 records that the sole
+raw-origin difference between the drivers is the entry latch — clock's first advance from fresh
+*enters* (col 0, counter unmoved) and only later advances the count, while *"phase assigns directly,
+no latch"* — and that the one-counter unification *"must decide who owns the latch (phase owns none
+today)"*. That is this defect seen from the other side: phase lands directly on the computed
+`phrasePos`, so there is no entry step for an entry-side rule to apply to. So the fix is not simply
+transplanting #537's constant; it is deciding whether phase gets an entry latch or whether the
+boundary law is restated so it does not need one. G4 is also where a change will land, since it pins
+the divergence at exactly one step.
 
 **What this measurement does NOT cover.** `snapToPhaseStep` takes pulses, so the probe steps a whole
 PPQN step per snap and the `absStep` delta is never zero. A forward-then-backward turnaround at that
@@ -580,6 +589,37 @@ Two things this does leave:
   gate/clock traversal left — one possibly-off snap, corrected at the next"*. Everything measured
   above is clock mode. A direction that can be one snap stale is exactly the input an entry-side
   rule should not be read from without checking.
+
+---
+
+## 6C. RULED 2026-12-16 — PHASE ENTRY-SIDE PARITY FIRST, SAMPLE-RATE SENSING AFTER
+
+Rodney, on being shown F10:
+
+> note entry side parity first some sync between the 2 modes holds (we discussed mode sync before
+> and touted it as a feature so we need to fix it). Then my gut feeling is we'll need to add sample
+> level detection; we can't be losing PPQN each time we change direction.
+
+**Why parity is first and not optional.** Cross-mode sync is not an internal nicety; it is a pinned
+guarantee. `test_cross_mode_retrace.cpp` opens by calling itself *"the DRIVER-MODE-AGNOSTIC retrace
+guarantee"* — the read folds to the played column regardless of which driver advanced the counter,
+*"and regardless of a driver-mode change mid-journey"*. Two drivers anchoring a reversed lap on
+opposite sides of the boundary is that guarantee failing for every reversed patch.
+
+**Why sample-rate sensing follows rather than waits.** The November weighing
+(`DESIGN_POSITION_UNIFICATION.md:352-383`) judged PPQN-resolution direction against a *"single
+transient wrong-direction step"* and called it bounded and self-correcting — at most one quantised
+step stale, corrected at the next crossing. That framing holds per reversal and misses what repeated
+reversals do. Each direction change costs a PPQN step, and against a clock-mode twin that cost does
+not cancel: it is a step of divergence per reversal, accumulating across a performance that scrubs
+or turns often. Bounded per event is not bounded per session, and the mode-sync guarantee above is
+what it accumulates against. That is the argument the November note did not have, and it is
+independent of whether the blip is audible.
+
+**Order, then.** Entry-side parity first, as its own change with `test_cross_mode_retrace` G4 as the
+test that moves. Sample-rate sensing after, on the Phaseque shape already studied — raw
+`sign(delta)` per sample with the wrap-magnitude guard, no turnaround hysteresis unless our phase
+source proves noisier than a clean CV.
 
 ---
 
