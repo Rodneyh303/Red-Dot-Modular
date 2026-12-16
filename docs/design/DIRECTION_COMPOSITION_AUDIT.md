@@ -1,0 +1,506 @@
+# DIRECTION COMPOSITION AUDIT — East vs Macro, every voice mode, every lane direction
+
+Written 2026-12-16 for Rodney, who asked: *"make a detailed analysis of how east chooses direction
+and macro does and then compare them. I'm sure east is doing it better."*
+
+Short answer: **East is not doing it better.** Both tiers run the same seed law and the same fold.
+East looks better because of two things that have nothing to do with the tier — which cycle mode the
+row is in, and whether the lane is shorter than its parent window. There is one defect that is
+genuinely Macro-only, and it is a wiring gate in the manager, not engine law.
+
+The deeper finding is that **C3 (per-level direction) was decided on 2026-11-15 and never built.**
+`DESIGN_POSITION_UNIFICATION.md:15-17` says so in as many words: *"C3's gate is LIFTED; the
+per-level-direction BEHAVIOUR is now buildable (not yet built)."* Everything below is a consequence
+of that gap. Direction composes today only as a side effect of the UAS nesting, and the nesting
+carries it on a coordinate that cannot express it.
+
+Every claim here is cited to a line of code, a design doc, or a measurement I ran against the real
+engine. Where I could not establish something I say so.
+
+---
+
+## 1. WHAT THE SPECS SAY
+
+### UAS V1 — the law (`UNIFIED_ADDRESSING_SYSTEM.md:108-175`)
+
+- *"Effective direction = voice direction x lane direction (sign multiply)."* (`:110`)
+- voice fwd × lane fwd = forward; voice REVERSE × lane fwd = reverse; voice REVERSE × lane reverse =
+  forward. (`:113-115`)
+- *"Do NOT flip lane direction when the voice reverses — it INHERITS by composition."* (`:116`)
+- Three factors: **`effective = playhead_dir x voice_dir x lane_dir`**, even reversals → forward, odd
+  → backward. (`:130-131`)
+- Pendulum/ping-pong are an **instantaneous** sign: *"effective_dir(t) = playhead_dir(t) x
+  voice_dir(t) x lane_dir(t)"*, and — the line that matters most here — ***"Each ping-pong level
+  flips at ITS OWN window boundary (voice at voice edges, lane at lane edges, playhead at global
+  edges)."*** (`:149-150`)
+- Ping-pong reads the endpoint twice (+1 step per turnaround); pendulum reads it once. *"pendulum =
+  ping-pong minus the second endpoint read."* (`:170`) The code agrees: `walkPeriod` is `2*(L-1)`
+  for Pendulum and `2*L` for PingPong.
+
+### The cycle modes (`src/dsp/CycleModeCore.hpp:41-56`)
+
+Three, not two: `Phrase = 0, Custom = 1, Follow = 2`.
+- **Follow** — *"the row has NO cycle of its own: the transport is the cycle... the lanes FREE-RUN
+  against the transport, and nothing re-anchors them between resets."*
+- **Phrase** — *"the transport is the cycle, but the row re-anchors every lap."* A non-dividing lane
+  is cut at the lap (`3-in-8` → `3,3,2`, the tresillo). (`:52-54`)
+- **Custom** — an authored cycle.
+
+The same header states the direction rule plainly at `:140-145`: *"Lanes may run Reverse / Pendulum /
+PingPong in BOTH Phrase and Custom modes... and the lane's direction also MULTIPLIES with the
+transport's."*
+
+### The cadence slices (`DESIGN_POSITION_UNIFICATION.md:180-195`, `CC_PROMPT_CADENCE_C1_LOR_PHRASE_LATCH.md`)
+
+- Nested LOR latches at the **addressed-against frame**: probability lanes at the voice-frame edge,
+  the voice row at the global phrase edge. (C1)
+- C1 explicitly defers direction: *"Direction `d` rides the same accessors, so it stays
+  live/unlatched here; its own cadence is C3."* (`C1:66`)
+- C3: *"per-level direction → each level at its OWN edge... **TODAY laneFlipQuant is a SINGLE enum**
+  (one edge for the whole engine, lock-scope picks which strands) — per-level EDGES are the
+  extension."* (`:188-191`)
+
+**Still true today.** `SequencerEngine.hpp:625` declares one `LaneFlipQuant laneFlipQuant =
+LaneFlipQuant::Phrase`, and `SequencerEngine.cpp:479-480` and `:544-545` assign that same value to
+both `macroDirLatch_.policy.quant` and `voiceDirLatch_.policy.quant`.
+
+There is no cadence-C3 prompt doc. `C0`, `C1`, `C1B` and `C4` exist; the per-level-direction slice
+was never written. Two files look like they might be it and are not:
+
+- `CC_PROMPT_POSITION_RESOLVER_C3_UNIT_OF_ABSOLUTENESS.md` is a **different C3** — `transportTick_`
+  as the unit of absoluteness (PR #364). Beware the collision when searching: this project has two
+  slices called C3.
+- `ZAI_PROMPT_resolver_step4_direction.md` is the resolver's **delegation** refactor, the thing that
+  produced `resolveDirItem`. Its own honesty block says it is *"byte-identical everywhere EXCEPT ONE
+  unconsumed store row... the direction values the audio thread sees do not change."*
+
+So the only direction work that landed moved the Macro/East *selection* into the resolver without
+touching behaviour. Composition was never built.
+
+### The net-steps read law (`CC_PROMPT_POSITION_RESOLVER_NETSTEPS.md`)
+
+- *"`readCoord = netSteps_ % lenG`... No `entryDir_`, no direction field in the read."* (`:18-22`)
+- *"THE READ IS A PURE, TOTAL FUNCTION OF netSteps: read = netSteps mod lenG"* (`:75-79`)
+- *"There is NO natural 'reset to zero' regulator, and there must not be: the read tracks UNBOUNDED
+  net motion precisely so reverse can span arbitrary forward phrases."* (`:109-112`)
+- The standing target, item 3 (`:164-168`): fold `laneTickV_` / `laneSignV_` into resolver-owned
+  views, preserving *"UAS nesting (voice R ← global 1; lane R ← voice 1)"*.
+
+Hold those two together, because the rest of this document is the gap between them: **UAS says each
+level flips at its own boundary. Net-steps says the coordinate is unbounded net motion. The lane's
+coordinate today is neither — it is the parent's bounded position.**
+
+---
+
+## 2. WHAT IS IMPLEMENTED
+
+### 2.1 The direction stores
+
+| store | shape | tier | written by |
+|---|---|---|---|
+| `macroDirLatch_` | `[7]` strands | Macro / mono | `MonsoonExpanderManager.cpp:142` (reset), `:168`, `:174` (push) |
+| `voiceDirLatch_` | `[16][7]` | East / per-voice | `.cpp:139` (reset), `:459` (push), `StraitsEastSandsVisual.cpp:1400` (dir cell) |
+| `macroVoiceLorDir_` | scalar | Macro voice row | the Macro panel |
+| `voiceLorDir_[v]` | `[16]` | East voice row | the East panel |
+
+`laneTick_` and `laneSign_` are **references** to `laneTickV_[0]` / `laneSignV_[0]`
+(`SequencerEngine.hpp:606-607`) — one store, with voice slot 0 as the mono row.
+
+### 2.2 `resolveDirItem` is a selection, not a product
+
+`SandsModifierResolver.hpp:528` — `resolveDirItem(delegated, ownDir, macroGlobalDir)` fills
+`in.delegated / in.base / in.macroBase` and returns the policy's `effective()`. Delegated → Macro's
+global cell; otherwise the voice's own. The comment calls it *"a Macro/East selection"*.
+
+**This is correct and is not the bug.** It answers *whose authored value does this lane use* — the
+delegation axis. It is not where composition was ever supposed to happen.
+
+### 2.3 Composition happens only as a side effect of the nesting
+
+There is no `×` anywhere in the direction path. What composition exists comes from the seed:
+
+`SequencerEngine::laneSeed` (`.cpp:1224-1289`), with comments stripped, is:
+
+```cpp
+if (win == LaneWin::Mono) {
+    effectiveMonoLaneLor(l, lm, lom, rm, dm);
+    s.len = max(1, lm);  dir = dm;
+    phase = lanePhase_[l];  frameValue = frameT0[0];
+    identity = voiceLorIdentity(0);  advOff = advanceOffset_[0];
+} else {
+    effectiveLaneLor(slot(v+1), strandLaneId(l), lv, lov, rv, dv);
+    s.len = max(1, lv);  dir = dv;
+    phase = lanePhaseV_[v][l];  frameValue = frameT0[v];
+    identity = voiceLorIdentity(v);  advOff = advanceOffset_[v];
+}
+s.t0 = identity
+    ? ((passG || s.len < lenG) ? phase
+                              : wrapMod(wG + advOff, boundedWalkModulus(dir, lenG)) + offG)
+    : frameValue;
+```
+
+Two arms, selected by `identity`:
+
+- **mapped arm** (`identity == false`) → `frameValue = frameT0[v]`, which is written at `.cpp:1587`
+  as `frameT0[v] = abs1Read ? wnow : wrapMod(wnow - rho, L)`, and `wnow` at `.cpp:1543` is
+  `walkFold(vd, ft0+1, L) % L` — **the voice's folded read position**. The voice's direction `vd` is
+  baked into it, so voice × lane composes here by construction.
+- **pass-through arm** (`identity == true`) → `wG = pos_.phaseClock(transportTick_)`, which
+  `PositionResolver.hpp:292` defines as `wrapModTick_(transportTick - 1, len_)` — a bare wrapped
+  transport tick, and `:297` says outright that it carries no runtime direction. **The voice frame is
+  skipped entirely, so the voice's direction is dropped.**
+
+The selector is the mode and nothing else. `voiceLorIdentity(v)` (`SequencerEngine.hpp:1440-1442`) is:
+
+```cpp
+bool voiceLorIdentity(int v) const { return voiceCycleModeEffective_(v) == CycleMode::Follow; }
+```
+
+and `macroRowIdentity()` (`:1449-1451`) is the same test on `macroCycleMode_`, with the comment
+*"no direction test - see voiceLorIdentity"*.
+
+### 2.4 The engine does not call the proven identity law
+
+`CycleModeCore.hpp` opens with *"THE LAW (pure, so it is proven here once and the engine just CALLS
+it)"*. Its predicate is:
+
+```cpp
+inline bool isIdentityCycle(CycleMode mode, const Cycle& resolved, bool forward) {
+    if (mode == CycleMode::Follow) return forward;
+    return mode == CycleMode::Phrase && resolved.O == 0 && resolved.R == 0 && forward;
+}
+```
+
+**`isIdentityCycle` is called only from `test/test_cycle_mode.cpp`. Nothing in `src/` calls it.**
+`resolveCycle` is called (`SequencerEngine.hpp:1296`); `isIdentityCycle` and `authoredOnModeSwitch`
+are not. `test_cycle_mode.cpp:120` pins `isIdentityCycle(Phrase, p0, false) == false` with the label
+`"reverse is NOT identity"` — a green test guarding a law the engine bypasses, while the engine's own
+predicate says a reversed Follow row *is* an identity and takes the pass-through arm.
+
+That is the single line that drops the voice's direction in Follow mode.
+
+### 2.5 The Macro-only defect: reset-then-push, with the push gated
+
+`MonsoonExpanderManager.cpp:137-142` resets **both** latches to Forward on every sync:
+
+```cpp
+for (int dv = 0; dv < 16; ++dv)
+    for (int l = 0; l < NUM_STRANDS; ++l)
+        engine.voiceDirLatch_.stage(dv, l, LaneDir::Forward);
+for (int l = 0; l < NUM_STRANDS; ++l)
+    engine.macroDirLatch_.stage(l, LaneDir::Forward);
+```
+
+The comment gives the reason: *"No East => Forward, same as no East => no delegation."* Then the two
+pushes that restore direction are **not** symmetric:
+
+- `macroDirLatch_` is pushed at `:158-174` through `monoDirAuthority` — **ungated**. With Macro
+  present, `monoDirAuthority` sets `macroGlobal = true` and the mono row gets Macro's global cell.
+- `voiceDirLatch_` is pushed at `:459` — inside **four** nested gates: `:180`
+  `if (eastLOR && (straits || eastVisual) && polyBaseActive)`, `:213` the voice loop, `:392`
+  `if (eastLOR)`, `:436` `if (mmOwn)`. `eastLOR` is `cachedEastSandsVisual` (`:57`) and
+  `polyBaseActive` is `(cachedPolyVoiceExpander != nullptr) && numPolyVoices >= 1` (`:61`).
+
+**So with Macro alone, every per-voice lane direction is clobbered to Forward on every control
+block and never restored.** Not "never written" — actively written to Forward.
+
+This is why no Macro lane reverses. And because `macroLaneDisplay` reads the **per-voice** row — that
+is pinned deliberately by `test_macro_lane_holder_retire` P2 (*"the view must read the per-voice
+latched LOR"*, so see == play) — the Macro panel's lanes are forced Forward whenever East is absent.
+
+**Why VARIATION is the exception** (hypothesis, not yet proven): `getVariationStep()` at `.cpp:3384`
+reads `monoLaneStep(STRAND_VARIATION, laneTick_[STRAND_VARIATION])`, and `laneTick_` is the alias for
+`laneTickV_[0]` — the mono row, whose direction comes from `effectiveMonoLaneLor` →
+`macroDirLatch_`, the latch that **is** pushed ungated. Every other lane on the Macro panel reads a
+per-voice row. That fits the symptom exactly, but I have not traced which reader the panel uses per
+lane, so treat it as the leading explanation rather than a finding.
+
+---
+
+## 3. MEASURED — the real engine, not reasoning
+
+Harness: `SequencerEngine` constructed directly, `numPolyVoices = 4`, V2 as a Macro-delegated
+follower, lane = MELODY, voice direction via `macroVoiceLorDir_`, lane direction via
+`voiceDirLatch_.seed()`, transport stepped with `advancePlayhead(1, nullptr)`, positions read from
+`laneTickV_[v][lane]` and `voiceReadPosition()`. Source in appendix A.
+
+### 3.1 The voice level alone (`voiceRead_`)
+
+| mode (window) | forward | reverse | pendulum | pingpong |
+|---|---|---|---|---|
+| Phrase (L = transport 32) | correct | correct | **pure forward** | **pure forward** |
+| Custom (L = 16 authored) | correct | correct | correct | correct |
+| Follow (L = transport 32) | correct | **forward** | **forward** | **forward** |
+
+```
+Follow  reverse   :  0  1  2  3  4  5  6  7  8  9 ...      the voice does not reverse at all
+Custom  reverse   :  0 15 14 13 12 11 10  9  8  7 ...      correct
+Custom  pendulum  :  0  1 ... 14 15 14 13 12 11 ...        correct
+Phrase  pendulum  :  0  1  2 ... 22 23 24 25               truncated (period 62 > lap 32)
+```
+
+Two separate causes. **Follow** drops direction outright (§2.4). **Phrase** re-anchors every
+transport lap, so a voice whose walk period exceeds the transport length can never complete its
+bounce — pendulum over L=32 needs 62 ticks and the lap is 32. **Custom** is correct because the voice
+hangs off the transport tick, which has no window above it to bound it.
+
+### 3.2 The lane level, composed against the voice (`laneTickV_`)
+
+Blank = matches the UAS sign-multiply law; `WANT x` = UAS says x and the engine gives something else.
+Lane length 16, voice window as resolved per mode.
+
+```
+  voice mode Phrase
+  voice\lane  F                     R                     P          PP
+  F           forward               reverse               bounce     bounce
+  R           reverse               forward               bounce     bounce
+  P           forward  WANT bounce  reverse  WANT bounce  bounce     bounce
+  PP          forward  WANT bounce  reverse  WANT bounce  bounce     bounce
+
+  voice mode Custom
+  F           forward               reverse               forward  WANT bounce   forward  WANT bounce
+  R           reverse               forward               reverse  WANT bounce   reverse  WANT bounce
+  P           bounce                bounce                bounce     bounce
+  PP          bounce                bounce                bounce     bounce
+
+  voice mode Follow
+  F           forward               reverse               bounce     bounce
+  R           forward  WANT reverse reverse  WANT forward bounce     bounce
+  P           forward  WANT bounce  reverse  WANT bounce  bounce     bounce
+  PP          forward  WANT bounce  reverse  WANT bounce  bounce     bounce
+```
+
+With lane length 8 under a voice window of 16, **Custom is correct in all 16 cells.** That is the
+configuration you have been hitting when it works: *"unless the voice lane length is longer than the
+probability lane length."*
+
+### 3.3 The period law
+
+Measured against the real `walkFold` / `walkPeriod`:
+
+```
+lane 16 pendulum (period 30), voice window 32 :  0..15 14..7       bounces
+lane 16 pendulum (period 30), voice window 16 :  0..15  0..7       TRUNCATED
+lane  8 pendulum (period 14), voice window 16 :  0..7 6..0 1 0..   bounces, re-anchors at the lap
+lane 16 reverse  (period 16), voice window 16 :  0 15 14 ...       correct
+```
+
+**A lane's own bounce completes if and only if `walkPeriod(laneDir, laneLen) <= voiceWindowLen`.**
+
+Reverse and Forward have period `L`, so they always fit when the lane is no longer than its parent.
+Pendulum is `2*(L-1)` and PingPong is `2*L`, so they need the lane at roughly half the parent window
+or less. That single inequality explains every bouncing-direction failure in §3.1 and §3.2, at both
+levels, in both tiers.
+
+The cause is in §2.3: the mapped arm seeds from `wrapMod(wnow - rho, L)`, a **position** in
+`[0, L)`. A coordinate with `L` distinct values cannot index a 30-long walk. This is the direct
+contradiction of UAS `:149-150` (*"each ping-pong level flips at ITS OWN window boundary"*) and of the
+net-steps law (*"the read tracks UNBOUNDED net motion"*).
+
+### 3.4 A correction to my own earlier measurement
+
+I classified Phrase's lane-8 pendulum as a "jump" defect. It is not. Phrase re-anchors at the lap by
+design (`CycleModeCore.hpp:52-54`, the tresillo), so a lane whose period does not divide the lap
+*will* step non-adjacently at the boundary. That is intended behaviour and I mislabelled it.
+
+---
+
+## 4. EAST vs MACRO — the actual comparison
+
+| | East | Macro |
+|---|---|---|
+| lane-direction store | `voiceDirLatch_[16][7]` | `macroDirLatch_[7]` |
+| reset to Forward each sync | yes (`:139`) | yes (`:142`) |
+| push that restores it | **gated** behind East-visual + poly expander (`:180, :392, :436`) | **ungated** (`:158-174`) |
+| second writer | the dir cell, `StraitsEastSandsVisual.cpp:1400` | none |
+| read by | `effectiveLaneLor` (`hpp:1778, 1785`) | `effectiveMonoLaneLor` (`hpp:1756, 1760`) |
+| seed law | `laneSeed`, same function | `laneSeed`, same function |
+| fold | `walkFold`, same | `walkFold`, same |
+| flip edge | `laneFlipQuant` | the same single `laneFlipQuant` |
+
+**The engine law is identical.** Both tiers call the same `laneSeed`, the same `boundedWalkModulus`,
+the same `walkFold`. Neither composes direction by multiplication; both get it only from the nesting;
+both truncate a bouncing lane by the same inequality.
+
+The one real asymmetry is the gated push. East's presence is what makes the per-voice plane work at
+all — so East "doing it better" is East being the only tier whose push is reachable, not East having
+a better law. Pull East out and Macro's lanes go Forward; put East in and both tiers hit the same
+truncation and the same Follow-mode drop.
+
+---
+
+## 5. FINDINGS
+
+**F1 — Follow mode discards direction at every level.** `voiceLorIdentity` is `mode == Follow` with
+no `forward` test, so a reversed or bouncing Follow row takes the pass-through arm and hangs its
+lanes off the raw transport. The proven law `isIdentityCycle` requires `forward` and is **never
+called from `src/`**; `test_cycle_mode.cpp:120` pins the correct behaviour on the uncalled function.
+Measured: §3.1 Follow row, §3.2 Follow block.
+
+**F2 — A bouncing lane is bounded by its parent's window, not its own.** The mapped arm seeds from
+the voice's folded position in `[0, L)`, so the bounce completes only if
+`walkPeriod(laneDir, laneLen) <= voiceWindowLen`. Contradicts UAS `:149-150` and the net-steps
+unbounded-coordinate law. Measured: §3.3.
+
+REFINED 2026-12-16, after Rodney asked whether pendulum is fundamentally incompatible with cycle
+mode. **F2 bites in Custom mode only.** In Phrase and Follow the voice window is the transport's
+(32 by default), so a 16-step pendulum lane needs 30 and fits. In Custom the authored voice window
+can be as short as the lane, and then it does not. So this is not a general engine defect; it is the
+arithmetic consequence of cutting the lane at the voice-frame edge, which is the `3 3 2` feature.
+Whether it counts as a bug is the §6 ruling, not a given.
+
+Also: the direction rulings WERE worked through (`CC_PROMPT_UAS_CYCLE_PHRASE_MODE.md:59-83`), and
+the composition test they specify was written — `test_unified_addressing.cpp:674` pins "voice
+Reverse x lane Forward reads BACKWARD (sign product)". But the specified sweep is **forward/reverse
+only** (`:79-83`, "the 2x2x2 forward/reverse combinations"). Pendulum and PingPong are pinned only
+at the voice level with L=8 against a 32-step transport (`:678-706`) — a configuration that
+satisfies the inequality. The suite is green and the length-dependent failure was never in scope.
+That is the coverage gap, not a false test.
+
+**F3 — The same bound truncates a bouncing voice in Phrase mode.** A voice whose walk period exceeds
+the transport length cannot complete its bounce, because Phrase re-anchors every lap. Pendulum over
+L=32 needs 62. Measured: §3.1 Phrase row.
+
+**F4 — Macro's per-voice lane direction is clobbered to Forward on every control block.** Reset at
+`MonsoonExpanderManager.cpp:139`, restored only at `:459` behind four gates requiring East's visual
+expander and the poly-voice expander. With Macro alone no per-voice lane can hold a direction, and
+the Macro panel reads per-voice rows. §2.5.
+
+**F5 — Cadence C3 was decided and never built.** `DESIGN_POSITION_UNIFICATION.md:15-17, 188-191`. No
+prompt doc was ever written for it, and the one piece of direction work that did land
+(`ZAI_PROMPT_resolver_step4_direction.md`) states it is byte-identical and changes nothing the audio
+thread sees. `laneFlipQuant` is still one engine-wide enum applied to both latches
+(`SequencerEngine.cpp:479-480, 544-545`), where the design calls for each level to flip at its own
+edge. F2 and F3 are what "not built" looks like from the outside.
+
+**F6 — A stale comment documents a mechanism that no longer exists.** `SequencerEngine.hpp:566-574`
+says `laneTickV_` is *"Advanced in advancePlayhead by dir * polyLaneSign(v, s)"* and records a
+decision that *"It was once laneSign_[s] * polyLaneSign(v, s) — mono-relative — which read as
+counter-intuitive when mono was reversed."* There is no such accumulation now: the only writes to
+`laneTickV_` outside reset are `laneRecomp` at `.cpp:1624`, deriving it from `laneSeed`'s `t0`
+(`hpp:647` confirms it is *"the DERIVED"*). So the only place in the tree documenting a decision
+*against* a sign product describes code that is gone. Worth re-opening on its merits rather than
+inheriting it.
+
+**F7 — Unproven: why VARIATION alone reverses on Macro.** Leading explanation in §2.5 (it reads the
+mono row through `getVariationStep`, whose direction comes from the ungated `macroDirLatch_`). Needs
+one trace of which reader the Macro panel uses per lane before it is a finding.
+
+---
+
+## 6. THE RULING THIS NEEDS
+
+F2 and F3 cannot be fixed by making lanes free-run on their own period, because that is a question
+you have already answered the other way. `DESIGN_POSITION_UNIFICATION.md:121-140` records the C1
+cadence fork: re-anchoring at the **voice-frame edge** is the feature — it makes lane length a
+polymeter control, `3 3 2` against a 8-step voice is the tresillo behind DnB and jungle, `4 4` is
+four-on-the-floor, *"SAME line, same notes, only the lane length differs"* — and *"Re-latching on the
+lane's own cycle would make the lane merely restate itself every N — the cross-rhythm is gone — so
+'lane's own cycle' is the musically dead option."*
+
+So the two requirements look opposed:
+
+- **UAS:** each level flips at its own window boundary, so a pendulum lane must complete `2*(L-1)`.
+- **C1:** the lane re-anchors at the voice-frame edge, which is what produces the cross-rhythm.
+
+They are only opposed because the code carries both on one quantity. The resolution is in the
+net-steps doc: **separate the window-acceptance edge from the traversal coordinate.**
+
+- The lane's **L/O/R latch** stays at the voice-frame edge. C1 untouched, the polymeter feature
+  intact.
+- The lane's **traversal coordinate** becomes unbounded net motion in the voice's frame, not the
+  voice's bounded position — exactly what `CC_PROMPT_POSITION_RESOLVER_NETSTEPS.md:75-112` already
+  specifies for the global read, and what its standing target item 3 (`:164-168`) says should happen
+  to `laneTickV_` anyway.
+
+Concretely, the lane's coordinate advances by the **voice's step delta** each tick, wrapped by the
+lane's own `walkPeriod`. Composition then falls out by construction — I measured this shape and it
+gives the full matrix correctly, including a pendulum voice turning a forward lane around and a
+reverse lane turning the opposite way — and the lane's own period is reachable because the coordinate
+is no longer a position in someone else's window.
+
+**What I need from you:** whether the re-anchor at the voice-frame edge should survive on the *window*
+only (my reading above), or whether you intend a bouncing lane to be cut at the voice edge the same
+way a non-dividing forward lane is. The tresillo argument is about where a short lane *restarts*; it
+does not obviously say a 16-step pendulum under a 16-step voice should play pure forward, which is
+what it does now. I have not assumed an answer.
+
+**One fact that lowers the stakes** (2026-12-16): unbounding the lane's walk coordinate is
+**strictly additive**. Where `walkPeriod(laneDir, laneLen) <= voiceWindowLen` the coordinate never
+reaches the frame edge, so the unbounded and bounded forms are identical — every configuration that
+works today is bit-identical afterwards, `3 3 2` included, and so is every forward and reverse lane
+at any length. The only configurations whose behaviour changes are the ones that currently collapse
+to pure forward. Phrase and Follow are untouched either way (their window is the transport's), so
+the change is confined to Custom rows whose lane is longer than about half the authored voice
+window.
+
+---
+
+## 7. SUGGESTED ORDER
+
+Each with a reproduce-first test, failing before and passing after, per CLAUDE.md.
+
+1. **F4, the Macro gate.** Smallest, most audible, no law change. Move the per-voice direction push
+   out from behind the East/poly gates, or make the Macro tier push the per-voice plane itself.
+   Test: with no East and no poly expander, a Macro global direction of Reverse reaches
+   `effectiveLaneLor(v, lane).d` for every voice and lane.
+2. **F1, Follow.** Make the engine call `isIdentityCycle` instead of its own predicate, so a reversed
+   or bouncing Follow row stops taking the pass-through arm. Watch for the side effect: the mapped arm
+   also re-anchors, which Follow is defined not to do, so this may need the §6 split first. Test:
+   the §3.1 Follow row.
+3. **F2 / F3, the coordinate.** The §6 change, once ruled on. Test: the full §3.2 matrix as a gate,
+   plus the voice-pendulum composition rows.
+4. **F5.** Split `laneFlipQuant` per level, which is C3 proper. Only worth doing after 1-3, since it
+   is the cadence half and these are the law half.
+5. **F6 / F7.** Correct the stale comment; trace the VARIATION reader.
+
+Nothing here is Rack-verifiable from this side. Every item needs a feel-test, and the two that will
+change audible behaviour on existing patches are 2 and 3.
+
+---
+
+## APPENDIX A — the measurement harness
+
+Reproducible from the repo root. Not wired into `run_all.sh` deliberately: a gate here would pin
+today's behaviour, and the fix comes with its own pins.
+
+```
+g++ -std=c++20 -msse4.1 -mavx -ffp-contract=off -D_GLIBCXX_ASSERTIONS \
+    -Itest -Isrc -Isrc/tuning -Isrc/dsp -Isrc/dsp/engines -Isrc/dsp/gates \
+    -Isrc/dsp/managers -Isrc/ui -I$RACK_DIR/dep/include -I/path/to/simde \
+    -o /tmp/matrix matrix.cpp \
+    src/dsp/engines/SequencerEngine.cpp src/dsp/gates/GateState.cpp \
+    src/dsp/engines/PatternEngine.cpp src/dsp/engines/ClockEngine.cpp
+```
+
+Setup per cell:
+
+```cpp
+SE eng; eng.reset();
+eng.numPolyVoices = 4;
+eng.setMacroCycleMode(mode);
+for (int vv = 0; vv < 16; ++vv) eng.setVoiceCycleMode(vv, mode);
+eng.macroVoiceLor_[SE::LOR_LEN] = voiceLen;
+eng.macroVoiceLor_[SE::LOR_OFF] = 0;
+eng.macroVoiceLor_[SE::LOR_ROT] = 0;
+eng.macroVoiceLorDir_ = voiceDir;                              // the VOICE's direction
+eng.polyLORRef(VoiceResolver::slot(V), LaneId{SE::PL_MELODY}, SE::LOR_LEN) = laneLen;
+eng.voiceDirLatch_.seed(VoiceResolver::slot(V).v, LANE, laneDir);   // the LANE's direction
+for (int t = 0; t < steps; ++t) {
+    eng.advancePlayhead(1, nullptr);
+    pos.push_back(eng.laneTickV_[VoiceResolver::slot(V).v][LANE]);
+}
+```
+
+Two traps that cost me a pass each:
+
+- `numPolyVoices` defaults to **0**, and the lane recompute loop is
+  `for (int v = 1; v <= numPolyVoices; ++v)` (`.cpp:1620`). With the default, every lane reads
+  STATIC and the matrix is meaningless.
+- `cachedLength` defaults to **32**. In Phrase and Follow, `phraseWindow_` rewrites the voice window
+  to the transport's, so an authored `voiceLen` of 16 is silently replaced by 32 and the period
+  inequality in §3.3 changes under you. Only Custom uses the authored value. Print the resolved
+  window with `effectiveVoiceLor` before trusting any row.
+
+`seed()` sets pending and committed together (`LatchCell.hpp:144, 177`), which is what makes a
+direction visible without waiting for a commit edge.
