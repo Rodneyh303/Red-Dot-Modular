@@ -69,6 +69,49 @@ V1's per-step painted play/mute mask (`V1:362+`), an output layer over the patte
 an addressing mode. Do not treat one as the other — this document's first draft did, and it was
 wrong.
 
+### The definition of "sync" this rests on
+
+Resync counts re-anchor events, so it depends on what an anchor *is*. That definition changed on
+2026-12-16 (PR #537), and the new one is what makes the count well behaved.
+
+**The anchor is a playhead POSITION, not a step.** The boundary law:
+
+> *Start of R, or end of R−1, is the voice playhead when the global playhead is at the start of its
+> first step — any direction.*
+
+R names a **boundary between two cells**, and every row sits on that same boundary at its parent's
+first step, taking the side it travels toward: forward, pendulum and pingpong enter R, reverse
+enters R−1. The old reading named a **cell** the row is ON ("R is the cell the voice is at when the
+global is at its first step, any direction"), which is a different kind of thing — and it forced
+reverse onto R along with everything else. **[code]**
+
+Two consequences matter here.
+
+**The re-anchor event is now direction-independent.** It is one boundary, approached from whichever
+side the row travels. Under the cell reading, "the row is on R" meant something subtly different per
+direction, so an event defined that way was direction-dependent before it was ever counted.
+
+**Reverse became the natural one.** A reverse lap is now the exact retrograde of the forward lap,
+measured across six window configurations including non-dividing lengths and non-zero O and R, and it
+was in none of them before: **[measured]**
+
+```
+L=8 R=0   forward        0 1 2 3 4 5 6 7
+          reverse, was   0 7 6 5 4 3 2 1     the retrograde ROTATED BY ONE
+          reverse, now   7 6 5 4 3 2 1 0     the retrograde
+```
+
+Under the old reading, flipping a row to reverse did not play back what it had played forward — it
+played that shifted a cell. That is also why `voice 8 / lane 12 / reverse` now reads
+`12 11 10 9 8 7 6 5`, which is what Rodney predicted the boundary reading would give.
+
+**What the count counts: PARENT cycles, not boundary crossings.** This needs saying because the two
+differ for a bouncing row. A pendulum crosses its own anchor boundary **twice** per walk period —
+once each way — so a count of crossings would re-anchor mid-bounce and N=1 would mean something
+different for Pendulum than for Forward. Resync N is N cycles of the level **above**: N global
+phrases for the voice row, N voice cycles for a probability lane. The boundary sets the phase origin
+at each re-anchor; it does not define the tick. **[design]**
+
 ---
 
 ## 2. THE THREE EXISTING MODES ARE TWO AXES
