@@ -425,6 +425,37 @@ forward. `voice Rev x lane Rev` at Lv 8, lane 12 reads `5 6 7 8 9 10 11 12`, not
 One fix covers both — the lane's fold length becomes `min(authoredLen, Lv)`, with rotation still
 mapping into the authored window — but a test that only covers plain reverse will miss half of it.
 
+**F10 — Phase mode did not move with the boundary law.** Measured 2026-12-16 through
+`snapToPhaseStep`, the engine's own phase entry point, global window L=8, offset 0, R=0:
+
+```
+  phase forward sweep                 1  2  3  4  5  6  7  8
+  its exact retrograde (the target)   8  7  6  5  4  3  2  1
+  phase BACKWARD sweep                1  8  7  6  5  4  3  2     <- the pre-#537 anchor
+```
+
+Clock and gate now enter a reversed lap at `R-1` and give the exact retrograde. Phase still enters
+at `R` and gives the retrograde rotated by one — the defect #537 removed everywhere else. Unlike the
+cold-start transport probe in §6B, this is **not** a harness artefact: `snapToPhaseStep` is the path
+the module uses, and the Slice-2B comment already describes the old convention in words —
+*"backward phrasePos = wrapMod(-absStep, lenG) — the steps back to the cycle-0 entry: the walk
+R, R-1, ... with the jump back to R LAST."* That comment predates the boundary law and was never
+revisited.
+
+This is a parity break on its own terms and **it does not need sample-rate direction sensing to
+fix**. The direction is already correct in a steady backward sweep; what is wrong is which side of
+the boundary the lap is anchored to. That is the same entry-side change #537 made, applied to the
+phase path's `phrasePos` computation.
+
+**What this measurement does NOT cover.** `snapToPhaseStep` takes pulses, so the probe steps a whole
+PPQN step per snap and the `absStep` delta is never zero. A forward-then-backward turnaround at that
+resolution came out clean (`1 2 3 4 5 6 | 5 4 3 2 1 8`), but that is the only resolution this entry
+point can express. The staleness the Slice-2B comment records — hold-the-last on a zero delta, and
+one possibly-off snap after a mode switch — lives *below* the PPQN grid and is invisible here by
+construction. Sample-rate sensing
+(`DESIGN_POSITION_UNIFICATION.md:352-383`, with the ZZC Phaseque prior art) is a separate question
+and this says nothing about it either way.
+
 ---
 
 ## 6. THE RULING THIS NEEDS
