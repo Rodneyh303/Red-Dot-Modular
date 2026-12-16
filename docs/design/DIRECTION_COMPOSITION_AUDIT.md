@@ -386,6 +386,45 @@ inheriting it.
 mono row through `getVariationStep`, whose direction comes from the ungated `macroDirLatch_`). Needs
 one trace of which reader the Macro panel uses per lane before it is a finding.
 
+**F8 — The lane's direction cue is inverted on the first step of every cycle.** Measured on master
+with the boundary law in, Lv 8, melody 8, offsets and rotations 0, Custom at both tiers:
+`polyLaneSign(v, lane)` reads the **opposite** of the lane's actual travel on the first step of each
+voice cycle, and reads correctly on every step after. All four forward/reverse combinations, same
+shape each time:
+
+```
+  voice Fwd  x lane Fwd   lane reads 1 2 3 4 5 6 7 8   cue  -1 +1 +1 +1 +1 +1 +1 +1
+  voice Fwd  x lane Rev   lane reads 8 7 6 5 4 3 2 1   cue  +1 -1 -1 -1 -1 -1 -1 -1
+  voice Rev  x lane Fwd   lane reads 8 7 6 5 4 3 2 1   cue  +1 -1 -1 -1 -1 -1 -1 -1
+  voice Rev  x lane Rev   lane reads 1 2 3 4 5 6 7 8   cue  -1 +1 +1 +1 +1 +1 +1 +1
+```
+
+The voice's own cue (`voiceSign_`, via `voiceReadSign`) is correct at every step, so this is the lane
+tier alone.
+
+**Not caused by the boundary law, but #537 did move it.** The same probe built against the pre-#537
+tree shows the inversion already there. Diffed mechanically rather than by eye: the two
+forward-voice rows are identical before and after, and the two reverse-voice rows shifted — the
+inverted step moved from step 2 to step 1, which is the anchor move showing through.
+
+```
+  pre-#537   voice Rev x lane Fwd   cue  -1 +1 -1 -1 -1 -1 -1 -1     (inverted at step 2)
+  post       voice Rev x lane Fwd   cue  +1 -1 -1 -1 -1 -1 -1 -1     (inverted at step 1)
+  pre-#537   voice Rev x lane Rev   cue  +1 -1 +1 +1 +1 +1 +1 +1
+  post       voice Rev x lane Rev   cue  -1 +1 +1 +1 +1 +1 +1 +1
+```
+
+So the defect predates the change and the change did not introduce it, but "untouched" would be
+wrong: under a reversed voice it now lands on a different step. Display only either way — the reads
+are right, so nothing is misplayed; it is the direction arrow that lies for one step per cycle.
+
+**F9 — The fold-length cap defect also shows up under net-forward motion.** The known mismatch is
+`voice 8 / lane 12 / reverse` reading `12 11 10 9 8 7 6 5` where the cap rule says
+`8 7 6 5 4 3 2 1`. Measured 2026-12-16: the same root cause surfaces when the lane's *net* travel is
+forward. `voice Rev x lane Rev` at Lv 8, lane 12 reads `5 6 7 8 9 10 11 12`, not `1 2 3 4 5 6 7 8`.
+One fix covers both — the lane's fold length becomes `min(authoredLen, Lv)`, with rotation still
+mapping into the authored window — but a test that only covers plain reverse will miss half of it.
+
 ---
 
 ## 6. THE RULING THIS NEEDS
@@ -433,6 +472,57 @@ at any length. The only configurations whose behaviour changes are the ones that
 to pure forward. Phrase and Follow are untouched either way (their window is the transport's), so
 the change is confined to Custom rows whose lane is longer than about half the authored voice
 window.
+
+---
+
+## 6B. RULED 2026-12-16 — DIRECTION MULTIPLIES AT EVERY TIER
+
+Rodney, after feel-testing the boundary law in Rack with the voice and the melody lane both set to
+Reverse and seeing them travel in opposite directions and cross:
+
+> multiplication stays including global transport which currently applies
+
+**What this settles.** A row's direction knob is **relative to its parent**, not absolute. Forward
+means "travel the way my parent travels"; Reverse means "travel against it". Two reversals cancel.
+There is no absolute-direction mode and none is wanted. Taken with the separate ruling that the
+probability lane gets no Absolute addressing mode (recorded in `UNIFIED_ADDRESSING_SYSTEM_V3.md`),
+the direction half of the composition question is now closed.
+
+**Measured, not assumed.** The full product over transport x voice x lane, Lv 8, melody 8, offsets
+and rotations 0, Custom at both tiers. `net` is the melody lane's measured travel direction;
+`product` is the arithmetic sign product of the three knobs:
+
+```
+  transport +1  voice Fwd  lane Fwd   melody  1 2 3 4 5 6 7 8   net +1  product +1  MATCH
+  transport +1  voice Fwd  lane Rev   melody  8 7 6 5 4 3 2 1   net -1  product -1  MATCH
+  transport +1  voice Rev  lane Fwd   melody  8 7 6 5 4 3 2 1   net -1  product -1  MATCH
+  transport +1  voice Rev  lane Rev   melody  1 2 3 4 5 6 7 8   net +1  product +1  MATCH
+  transport -1  voice Fwd  lane Fwd   melody  1 8 7 6 5 4 3 2   net -1  product -1  MATCH
+  transport -1  voice Fwd  lane Rev   melody  8 1 2 3 4 5 6 7   net +1  product +1  MATCH
+  transport -1  voice Rev  lane Fwd   melody  8 1 2 3 4 5 6 7   net +1  product +1  MATCH
+  transport -1  voice Rev  lane Rev   melody  1 8 7 6 5 4 3 2   net -1  product -1  MATCH
+```
+
+Eight of eight. The transport leg multiplies in today, so "currently applies" is confirmed rather
+than taken on trust.
+
+**The visible consequence, and why it is correct.** Voice Reverse x lane Reverse is net forward, so
+the boundary law seats the voice at `R-1` (travelling backwards) and the lane at `R` (travelling
+forwards). At Lv 8 that is voice `8 7 6 5 4 3 2 1` against melody `1 2 3 4 5 6 7 8` — opposite ends,
+crossing in the middle. Confirmed at lane 5, lane 12, offset 2 and Lv 16, so it is not a length
+artefact. The companion case is the check: a lane left **Forward** under the same reversed voice
+reads `8 7 6 5 4 3 2 1`, dead in step with it. Playheads coinciding across tiers is therefore the
+signature of agreeing directions, not an invariant of the system.
+
+**One point this ruling opens.** The entry side is currently decided by the `LaneDir` knobs only,
+not by the net product. A row travelling backwards because its own knob says Reverse enters at
+`R-1`; a row travelling backwards because the **transport** is running backwards enters at `R` —
+visible in the `transport -1  voice Fwd  lane Fwd` row above, which starts at 1 and then walks
+8 7 6. `test_reverse_boundary_anchor` gate 4 pins that deliberately, on the measurement that the
+transport reverses by walking the tick sequence rather than through a `walkFold`. Under full
+multiplication the two cases have the same net travel, so whether they should share an entry side is
+a real question. Not ruled on, and not urgent: it only shows at the first step after a reset with the
+clock already running backwards.
 
 ---
 

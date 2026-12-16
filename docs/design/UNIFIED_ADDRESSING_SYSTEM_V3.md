@@ -69,6 +69,27 @@ V1's per-step painted play/mute mask (`V1:362+`), an output layer over the patte
 an addressing mode. Do not treat one as the other — this document's first draft did, and it was
 wrong.
 
+### Direction multiplies at every tier — RULED 2026-12-16
+
+A row's direction knob is **relative to its parent**, not absolute. Forward means "travel the way my
+parent travels", Reverse means "travel against it", and two reversals cancel. The global transport's
+direction is part of the same product, and already multiplies in today. Rodney's words, after feel-
+testing the boundary law in Rack: *"multiplication stays including global transport which currently
+applies"*.
+
+Measured over the full transport x voice x lane product at Lv 8, melody 8, Custom at both tiers: all
+eight combinations match the arithmetic sign product of the three knobs. The table is in
+`DIRECTION_COMPOSITION_AUDIT.md` §6B. **[measured]**
+
+Two consequences this document depends on:
+
+- **Coinciding playheads are not an invariant.** Voice Reverse x lane Reverse is net forward, so the
+  boundary law seats the voice at `R-1` and the lane at `R` — opposite ends of the window, crossing
+  in the middle. A lane left Forward under the same reversed voice stays dead in step with it.
+  Playheads coincide when directions agree, and not otherwise.
+- **There is no absolute-direction mode to design for**, in the same way there is no Absolute
+  addressing mode on the probability lane. Both were live options and both are now closed.
+
 ### The definition of "sync" this rests on
 
 Resync counts re-anchor events, so it depends on what an anchor *is*. That definition changed on
@@ -252,7 +273,7 @@ read law.
 
 ## 6. CONTEXT: WHAT IS IN FLIGHT AS OF 2026-12-16
 
-**The boundary law — PR #537, OPEN at the time of writing, not yet merged**
+**The boundary law — PR #537, MERGED 2026-12-16**
 (`CC_FIX_GLOBAL_BELOW_VOICE_PHASE_DESYNC.md`, the amended primitive;
 `test_reverse_boundary_anchor`): *"Start of R, or end of R−1, is the voice playhead when the global
 playhead is at the start of its first step — any direction."* R names a boundary, not a cell, so
@@ -260,7 +281,7 @@ reverse enters R−1 and a reverse lap is the exact retrograde of the forward la
 policies now carry `anchorBias() = 0`. This is why `voice 8 / lane 12 / reverse` now reads
 `12 11 10 9 8 7 6 5` rather than `1 12 11 10 9 8 7 6`. **[measured]**
 
-**Still open from the audit** (`DIRECTION_COMPOSITION_AUDIT.md`, PR #536, also unmerged), and all
+**Still open from the audit** (`DIRECTION_COMPOSITION_AUDIT.md`, PR #536, merged 2026-12-16), and all
 of it is upstream of anything in this document:
 
 - F1 — Follow mode discards direction at every level; `isIdentityCycle` is called only from
