@@ -448,20 +448,28 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // equal the old f(global counter) walk bit-for-bit. Forward/Reverse return the raw
     // (t-1) / -t values; their consumers mod by the lane length locally.
     static int64_t laneTickFor(LaneDir d, int64_t t, int len);
-    // (CC_PROMPT_REVERSE_ANCHOR_OFFBYONE) THE ANCHOR BIAS — the rotation-anchored
-    // reads' REVERSE-ONLY correction: laneTickFor(Reverse, 1, L) = −1 ≡ L−1, so a
-    // reversed row anchored at the parent's first step sat ONE CELL LEFT of R
-    // (walking R−1, R−2, …). The bias starts the reverse walk at 0 — matching
-    // Forward, Pendulum and PingPong, which already anchor at R — so the anchor
-    // lands at R in EVERY direction. A CONSTANT per direction: every sign law
-    // differences two biased reads, so the cues are unchanged exactly.
-    // laneTickFor itself is UNTOUCHED (the time-symmetric primitive the bounce
-    // walks and the STEPS_32 goldens depend on); the correction lives where
-    // rotation is applied — uniformly, via this ONE helper (CA5-adjacent: the
-    // same law lives in several read sites; a single helper keeps them from
-    // drifting).
-    // BOUNDARY LAW 2026-12-16: no bias, any direction. Kept as a named zero so the bridge
-    // tests still have the engine-side expression to hold walkFold against.
+    // THE ANCHOR BIAS — now ZERO for every direction, and kept only as a named zero so the
+    // bridge tests have an engine-side expression to hold walkFold against.
+    //
+    // THE BOUNDARY LAW (Rodney 2026-12-16): "Start of R, or end of R−1, is the voice
+    // playhead when the global playhead is at the start of its first step — any direction."
+    // R names a BOUNDARY, not a cell. Every row sits on that boundary at the parent's first
+    // step and takes the side it travels toward: forward, pendulum and pingpong enter R,
+    // reverse enters R−1. laneTickFor(Reverse, 1, L) = −1 ≡ L−1 delivers that with no
+    // correction at all, which is why all four policies now carry 0.
+    //
+    // WHAT THIS REPLACED. CC_PROMPT_REVERSE_ANCHOR_OFFBYONE.md read R as a cell the row is
+    // ON in every direction, and bought that with a reverse-only +1 here. The cost showed
+    // when a row was compared with itself: reverse read 0,7,6,5,4,3,2,1 at L=8 R=0, which is
+    // the retrograde of 0..7 ROTATED BY ONE, so flipping a row to reverse did not play back
+    // what it had played forward. That prompt is marked superseded; its ten-site survey, its
+    // sign-law argument and its laneTickFor-is-untouched rule all still hold.
+    //
+    // laneTickFor itself is UNTOUCHED either way (the time-symmetric primitive the bounce
+    // walks and the STEPS_32 goldens depend on). entryEdge is a DIFFERENT quantity and is
+    // also untouched: it is 0 forward / len−1 reverse, it drives the commit edge and the
+    // playhead slot, and conflating the two is what made the 2026-11-29 lane-anchor desync
+    // look like this constant's doing. Pinned by test_reverse_boundary_anchor.
     static inline int64_t anchorBias(LaneDir) { return 0; }
 
     // ── POSITION RESOLVER CONSOLIDATION (POSITION_RESOLVER_CONSOLIDATION.md) ─────
