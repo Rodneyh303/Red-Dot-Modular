@@ -623,6 +623,63 @@ source proves noisier than a clean CV.
 
 ---
 
+## 6D. RULED 2026-12-17 — MID-PHRASE DIRECTION CHANGE STAYS IN PHASE DRIVE
+
+> it seems we can allow change of direction mid phrase in phase drive as its unique feature
+
+Enforcing monotonic phase — forward only within a phrase, reversal latched to the phrase boundary,
+which is `PHASE_ENGINE_AUDIT.md`'s Option A — was proposed and **rejected**. The argument for it was
+that it would close four open problems at once. Three of the four did not survive the evening:
+
+- **Position drift.** Measured, not argued. `PhaseEngine::process` driven at 48 kHz against an
+  independently integrated reference: error is flat at ~2.9e-8 from 10 reversals to 20,000, and the
+  same order at zero reversals. It is FP rounding over 48,000 samples, not reversal cost.
+  `prevContPhase += d` counts the true signed motion of every sample, so there is no detection
+  *time* to accumulate — direction is a derived label, never an input to position. Dithering on a
+  pulse boundary nets to exactly zero whether it is absorbed below the grid (0 events) or crosses
+  it every sample (40,000 events, net move 0).
+- **The hold model.** The claim was that `holdRemain`, a countdown, would burn down under scrubbing
+  while position stood still. It does not: the Mode E jump path at `Monsoon.cpp:1485-1520` replays
+  `executeMode` per crossed step *in the jump direction*, sets `setPhaseReverse` and
+  `pe.setReverseActive` from the jump sign, and ticks the gate-pulse counter `PULSES_PER_STEP` times
+  per replayed step expressly to keep *"the post-jump gate state aligned with the landing
+  position"*. That was an inference drawn from two true facts without reading the path between them.
+- **Avoiding sample-rate sensing.** Not a risk avoided; ZZC Phaseque ships it.
+
+The fourth — giving phase an entry latch so the boundary law has something to attach to (F10) —
+survives, but a phrase-boundary latch in phase mode was initially thought to require aligning to the
+ramp's own wrap at 0V/10V, a patching constraint clock mode does not impose. That turns out not to
+be forced either: `phaseStepFor` already derives the musical cycle position from the accumulator, so
+a latch can key off the musical boundary without reference to voltage.
+
+So mid-phrase reversal stays. It is what distinguishes phase drive from clock drive, the scrub
+machinery to support it is already built and deliberate, and the cost of keeping it is bounded.
+
+### The open proposal (Rodney, 2026-12-17)
+
+Map 0–10V to all 32 steps, PPQN quantised — the ring is exactly 32 (`kMaxPatternSteps`, and
+`kMaskRing` is that same constant), so this is the ring the engine already uses. The global
+transport's offset and length then bound a sub-range: offset 20% of 32 = step 6.4 = 2V, length 60%
+= 19.2 steps, ending at step 25.6 = 8V. Those bounds are the latch points, in place of the ramp's
+electrical extremes.
+
+This is **Absolute addressing with an external voltage as the address source** — V3:42, *"reads the
+full global phrase and the window becomes a mask"*. Two consequences inherited rather than ruled:
+behaviour outside the bounds is masked, as voice Absolute already is; and `phaseStepFor` becomes
+ring-absolute with the window as a bound, retiring the `mod cachedLength` seating, so offG has no
+asymmetry left to be absent from.
+
+Two things it still needs:
+
+- The drift check and the snap must move together. Slice-2B says in as many words that they ask the
+  same rule at the same resolution, and that the last structural disagreement at bar 2+ produced a
+  per-sample re-snap strobe.
+- **Does the latch point travel with rotation, or stay pinned to the offset edge?** V3:47 keeps the
+  rotation cell live under Absolute, so both are available and they are different instruments.
+  Not settled.
+
+---
+
 ## 7. SUGGESTED ORDER
 
 Each with a reproduce-first test, failing before and passing after, per CLAUDE.md.
