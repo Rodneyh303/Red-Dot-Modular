@@ -514,15 +514,41 @@ artefact. The companion case is the check: a lane left **Forward** under the sam
 reads `8 7 6 5 4 3 2 1`, dead in step with it. Playheads coinciding across tiers is therefore the
 signature of agreeing directions, not an invariant of the system.
 
-**One point this ruling opens.** The entry side is currently decided by the `LaneDir` knobs only,
-not by the net product. A row travelling backwards because its own knob says Reverse enters at
-`R-1`; a row travelling backwards because the **transport** is running backwards enters at `R` —
-visible in the `transport -1  voice Fwd  lane Fwd` row above, which starts at 1 and then walks
-8 7 6. `test_reverse_boundary_anchor` gate 4 pins that deliberately, on the measurement that the
-transport reverses by walking the tick sequence rather than through a `walkFold`. Under full
-multiplication the two cases have the same net travel, so whether they should share an entry side is
-a real question. Not ruled on, and not urgent: it only shows at the first step after a reset with the
-clock already running backwards.
+**A point this ruling appeared to open, and the measurement that closed it.** The entry side is
+computed from the `LaneDir` knobs, not from the net product, and a probe that cold-started the
+engine with `advancePlayhead(-1)` from tick 1 showed the global row entering at `R`, not `R-1` —
+reading `1 8 7 6 5 4 3 2` where the retrograde is `8 7 6 5 4 3 2 1`. That is the pre-#537 signature,
+and it looked like the boundary law was only half applied.
+
+**It is not.** That cold start is a harness-only state. The module never reaches it: transport
+reverse is armed and promoted by `reverseLatch_`, which commits at the phrase wrap and
+**nowhere else** (`SequencerEngine.cpp:541`, the same post-advance `dirCtx` where `macroDirLatch_`
+and `voiceDirLatch_` commit under the Phrase quant). Driven the way the module drives it — `dir =
+reverseActive() ? -1 : +1`, reverse armed mid-phrase and left to promote — the global row at L=8
+reads:
+
+```
+  steps 1-32   forward, 1 2 3 4 5 6 7 8 repeating; armed at step 11, latch stays PENDING
+  step  33     WRAP — the latch promotes here, and only here
+  steps 34-41  8 7 6 5 4 3 2 1          <- the exact retrograde of the forward lap
+```
+
+So the transport tier already satisfies the boundary law, by the same rule as the other two, and no
+alignment work is needed for it. What the probe found was the cost of bypassing the latch, not a
+defect in the engine.
+
+Two things this does leave:
+
+- `test_reverse_boundary_anchor` gate 4 pins the cold-start behaviour. It is not cementing a
+  shipped accident, as I first thought, but it is pinning a state the module cannot produce, which
+  makes it a weaker gate than it reads as.
+- **Phase mode is untested here, and is the more likely place for a discrepancy.** The Slice-2B
+  comment (`SequencerEngine.cpp:1755-1762`) records that in phase mode the sweep direction is known
+  only between consecutive PPQN quantisations — the sign of the `absStep` delta, holding the last
+  direction when the delta is zero, with *"the first snap after a mode switch holds whatever the
+  gate/clock traversal left — one possibly-off snap, corrected at the next"*. Everything measured
+  above is clock mode. A direction that can be one snap stale is exactly the input an entry-side
+  rule should not be read from without checking.
 
 ---
 
