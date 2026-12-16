@@ -1,0 +1,295 @@
+# UAS V3 — the resync multiple, and one control per level (design, Rodney 2026-12-16)
+
+Status: DESIGN. Nothing here is built.
+
+Supersedes **UNIFIED_ADDRESSING_SYSTEM_V2.md**'s "MODE CHOICES", "THE 6 MODES" and "CONTROLS"
+sections. V2's three-level anchor chain (`V2:6-13`), its free-run phase-origin requirement
+(`V2:36-39`), its build notes and its "changes from V1" all still stand.
+
+Every claim below is labelled **[measured]** (run against the real engine this session, harness in
+the appendix), **[code]** (read from the source, with the line), or **[design]** (proposed, not yet
+tested). The three are not interchangeable and the next session should not inherit the third as the
+first.
+
+---
+
+## 1. WHAT THIS REPLACES
+
+V2 proposed two separate mode controls:
+
+- voice lane, three-way: ABSOLUTE / CYCLE / FREE RUN (`V2:16-19`)
+- probability lane, two-way: CYCLE / FREE RUN (`V2:20-22`)
+
+V2's own build note already says what the second axis is: *"FREE RUN = CYCLE without the
+re-anchor"* (`V2:56`). So CYCLE and FREE RUN are the two endpoints of a count, not two states. V3
+makes the count the control.
+
+```
+voice lane cell :  Absolute | 1 | 2 | 3 … 8 | ∞        (10 positions)
+prob lane cell  :            1 | 2 | 3 … 8 | ∞        ( 9 positions)
+```
+
+**Resync N = the row re-anchors to its parent every N parent cycles.** N=1 is V2's CYCLE, N=∞ is
+V2's FREE RUN, and 2…8 are states the 6-mode scheme could not reach at all — a lane re-anchoring
+every third voice rotation has no mode number in V2.
+
+This is strictly more than V2's six modes, and it keeps the property V2 insists on at `V2:30-34`:
+the two levels carry independent values, so "voice floating against the bar while each lane stays
+coherent to its voice" is still expressible — it is voice ∞ / prob 1.
+
+### Why Absolute shares the voice control
+
+Under Absolute the voice has no cycle of its own: it reads the full global phrase and the window
+becomes a mask (`V2:17`). So there is no voice period for a resync count to apply to, and
+`Absolute + resync 3` is not a meaningful state. A single enumerated control makes it
+unrepresentable. A flag beside a number would not. **[design]**
+
+Absolute does not collapse the probability axis: the voice still passes through its rotation cell as
+the global sweeps, so the lane's re-anchor event still occurs and V2's modes 1 and 2 stay
+distinct. **[design]**
+
+### Why the probability lane has NO Absolute position
+
+RULED OUT, Rodney 2026-12-16, after discussion. It is meaningful in principle — the analogue one
+level down would be "track the voice's step, let the lane's LOR mask which voice steps this lane
+contributes to" — but it needs machinery that does not exist and semantics nobody has settled:
+
+- There is no per-lane absent path and no per-lane default anywhere in the engine. `outputMaskPasses`
+  (`SequencerEngine.hpp:1111`) is voice-only. A cycling lane always reads inside its own window, so
+  "outside the window" has never existed for a lane. **[code]**
+- A voice can go silent outside its window; a lane cannot, because the voice still needs a value from
+  it to sound the note. So the fallback has to be defined, and the candidates differ audibly:
+  hold-the-last-value (uniform, no per-lane table, the lane freezes) or fall-back-to-neutral (needs a
+  neutral per lane, and REST's neutral is a choice between always-play and always-rest). **[design]**
+- Neither candidate is what the voice's Absolute does, so the shared name would mean different
+  things at the two levels.
+
+Note for whoever revisits this: **abs2/abs3 are not the same mechanism and are not in V2.** They are
+V1's per-step painted play/mute mask (`V1:362+`), an output layer over the pattern. V2's Absolute is
+an addressing mode. Do not treat one as the other — this document's first draft did, and it was
+wrong.
+
+### The definition of "sync" this rests on
+
+Resync counts re-anchor events, so it depends on what an anchor *is*. That definition changed on
+2026-12-16 (PR #537), and the new one is what makes the count well behaved.
+
+**The anchor is a playhead POSITION, not a step.** The boundary law:
+
+> *Start of R, or end of R−1, is the voice playhead when the global playhead is at the start of its
+> first step — any direction.*
+
+R names a **boundary between two cells**, and every row sits on that same boundary at its parent's
+first step, taking the side it travels toward: forward, pendulum and pingpong enter R, reverse
+enters R−1. The old reading named a **cell** the row is ON ("R is the cell the voice is at when the
+global is at its first step, any direction"), which is a different kind of thing — and it forced
+reverse onto R along with everything else. **[code]**
+
+Two consequences matter here.
+
+**The re-anchor event is now direction-independent.** It is one boundary, approached from whichever
+side the row travels. Under the cell reading, "the row is on R" meant something subtly different per
+direction, so an event defined that way was direction-dependent before it was ever counted.
+
+**Reverse became the natural one.** A reverse lap is now the exact retrograde of the forward lap,
+measured across six window configurations including non-dividing lengths and non-zero O and R, and it
+was in none of them before: **[measured]**
+
+```
+L=8 R=0   forward        0 1 2 3 4 5 6 7
+          reverse, was   0 7 6 5 4 3 2 1     the retrograde ROTATED BY ONE
+          reverse, now   7 6 5 4 3 2 1 0     the retrograde
+```
+
+Under the old reading, flipping a row to reverse did not play back what it had played forward — it
+played that shifted a cell. That is also why `voice 8 / lane 12 / reverse` now reads
+`12 11 10 9 8 7 6 5`, which is what Rodney predicted the boundary reading would give.
+
+**What the count counts: PARENT cycles, not boundary crossings.** This needs saying because the two
+differ for a bouncing row. A pendulum crosses its own anchor boundary **twice** per walk period —
+once each way — so a count of crossings would re-anchor mid-bounce and N=1 would mean something
+different for Pendulum than for Forward. Resync N is N cycles of the level **above**: N global
+phrases for the voice row, N voice cycles for a probability lane. The boundary sets the phase origin
+at each re-anchor; it does not define the tick. **[design]**
+
+---
+
+## 2. THE THREE EXISTING MODES ARE TWO AXES
+
+`CycleMode` is `{ Phrase, Custom, Follow }` (`src/dsp/CycleModeCore.hpp:41-56`). **[code]**
+Measured against the real engine, they decompose:
+
+| mode | voice window | resync |
+|---|---|---|
+| Phrase | the global's, tracked live | 1 |
+| Follow | the global's, tracked live | ∞ |
+| Custom | authored | 1 |
+
+**Phrase and Follow differ only in the re-anchor.** Their lane reads are byte-identical for a whole
+global phrase and diverge at step 32, which is the re-anchor and nothing else. Checked with voice
+R=0 and R=3; identical both times, so R is not a distinguishing axis here either. **[measured]**
+
+```
+lane 7 forward, voice window resolved to 32
+  Phrase :  … 3 4 5 6 7 1 2 3 4 5 6 7 1 2 3 4 | 1 2 3 4 5 6 7 1
+  Follow :  … 3 4 5 6 7 1 2 3 4 5 6 7 1 2 3 4 | 5 6 7 1 2 3 4 5
+```
+
+**Follow is resync ∞, not resync Lv.** Follow and Custom-with-Lv=32 agree for a whole phrase then
+diverge at step 33: Custom re-anchors, Follow carries on. Setting a finite count equal to Lv would
+only postpone the re-anchor. **[measured]**
+
+So Phrase and Follow become one mode plus a resync value. Custom does not fold in with them, because
+it is the *other* axis — the only one that authors its own window instead of tracking the global's.
+
+A trap for anyone measuring this: `phraseWindow_` rewrites the voice window to the transport's length
+in Phrase and Follow, so an authored Lv of 8 silently resolves to 32 and only Custom uses what you
+set. Print the resolved window with `effectiveVoiceLor` before trusting any row. **[measured]**
+
+---
+
+## 3. THE CAP, AND WHAT ROTATION DOES
+
+**A lane longer than its voice window is capped at Lv, and rotation places that window.** Rodney's
+rule, 2026-12-16. The traversal covers `Lv` spots; which spots is the rotation's job, and it slides
+freely and wraps. **[measured]**
+
+```
+voice 8, lane 12, Custom
+  forward  rot 0 : 1 2 3 4 5 6 7 8      rot 4 : 5 6 7 8 9 10 11 12
+           rot 2 : 3 4 5 6 7 8 9 10     rot 8 : 9 10 11 12 1 2 3 4
+```
+
+Most of this already works. The cap is on the traversal (the coordinate is `t mod Lv`) while the
+fold still uses the authored length, and forward does not notice because its fold is the identity.
+
+**ONE MISMATCH, not yet fixed.** `voice 8 / lane 12 / rot 0` must behave as `voice 8 / lane 8` in
+all four directions. It does for forward, pendulum and pingpong; **reverse does not**: **[measured]**
+
+```
+                   voice 8 / lane 8      voice 8 / lane 12 rot 0
+  Reverse          8 7 6 5 4 3 2 1       12 11 10 9 8 7 6 5        MISMATCH
+```
+
+Reverse's fold wraps against 12 rather than 8, so `−1 mod 12` lands on cell 12 instead of cell 8.
+The fix is for the lane's **fold length** to become `min(authoredLen, Lv)`, with rotation still
+mapping into the authored window so it keeps selecting spots. `min(3, 8) = 3` leaves short lanes
+untouched at every direction. **[design]** — small, and the test writes itself from the table above.
+
+A lane at or under Lv is unaffected by the cap: `voice 8 / lane 3` is byte-identical in all four
+directions. **[measured]**
+
+---
+
+## 4. THE DEFAULT: auto
+
+**auto = `ceil(walkPeriod(dir, cappedLen) / Lv)`** — the row takes as many parent cycles as its walk
+needs, then re-anchors. **[design]**
+
+Swept over 256 configurations (Lv ∈ {4,8,12,16} × lane 1-16 × four directions), auto against today's
+always-1: **[measured]**
+
+```
+  identical  172
+  changed     84   ->  40 Pendulum, 44 PingPong, ZERO Forward, ZERO Reverse
+```
+
+Zero monotone configurations change, and it is structural rather than lucky: after the cap a
+monotone lane's period **is** its length (`walkPeriod` returns `L` for Forward and Reverse,
+`SequencerEngine.cpp:702-707`), and the cap holds the length at or under Lv, so `ceil` is always 1
+for them. Pendulum `2(L−1)` and PingPong `2L` are the only periods that can exceed the length, so
+they are the only directions that can need more than one cycle. **[code] + [measured]**
+
+The 84 that move are exactly the bouncing lanes whose walk cannot fit one parent cycle — the ones
+that currently collapse to pure forward and so express no direction at all.
+
+With the cap, **auto never exceeds 2**, because a capped lane's worst period is `2·Lv` (pingpong at
+the cap). So positions above 2 are expressive, not corrective, and 1-8 covers every corrective case
+several times over.
+
+### The seam
+
+Pingpong at the cap is exact: `2L = 2·Lv`, a perfect two-cycle tile. Pendulum at the cap is
+`2(L−1)`, so at Lv=8 it is 14 steps in a 16-step window and the last two replay the start —
+`… 2 1 2 | 1 2 3 …`. **[measured]** That is period arithmetic, not a flaw in resync, and it does not
+go away by choosing a different count. The alternatives are to accept it, to re-anchor at the lane's
+own period instead (which no longer lands on a parent downbeat), or to hold a pendulum's endpoint for
+one step at each turn — which makes it period `2L` and therefore a pingpong under another name.
+
+---
+
+## 5. WHAT STILL HAS TO BE SETTLED
+
+**Which event the count counts.** V2 change #1 (`V2:50`) moves the probability-lane anchor from the
+voice's FIRST STEP to the voice's ROTATION, and says V1 may still say first step. Everything measured
+this session re-anchors on voice **laps**. Those must be the same event, or the knob means something
+different from V2's CYCLE. Settle this before building either.
+
+**The free-run phase origin.** `V2:36-39` still applies unchanged: resync ∞ has no re-anchor event to
+set phase from, so "a free-run row begins at its ROTATION on its first tick, and two with identical
+settings start together" is a requirement, not a consequence.
+
+**The CV mapping.** `V2:44-45` wanted the three-way voice switch to share the four-way direction
+control's voltage-to-state mapping. Nine and ten positions cannot share a four-way mapping — but that
+makes the case for generalising it **once** as an N-way scheme serving direction (4), voice (10) and
+probability (9), rather than the three bespoke schemes V2 was trying to avoid.
+
+**Where Absolute sits in the cycle order.** On a click-through cell, `… 8 → ∞ → Absolute → 1` puts
+one click between "drifting freely" and "full-phrase masked", a much larger jump than `1 → 2`. Past
+∞ is probably right, but decide it rather than letting the enum order decide.
+
+**The default is 1** at both levels, so existing patches stay bit-identical (`V2:46`). Absolute must
+not be the default position. Note that `auto` as the shipped default would change the 84
+configurations in §4 — all of them currently broken — so "default 1" and "default auto" are different
+promises. Pick one deliberately.
+
+**The display.** A row re-anchoring every N parent cycles sweeps across several cycles before
+returning, so the playhead's slot mapping has to follow. That is the same mapping the boundary-law
+change exercised on 2026-12-16, so it is known ground rather than unknown, but it is work beyond the
+read law.
+
+---
+
+## 6. CONTEXT: WHAT IS IN FLIGHT AS OF 2026-12-16
+
+**The boundary law — PR #537, OPEN at the time of writing, not yet merged**
+(`CC_FIX_GLOBAL_BELOW_VOICE_PHASE_DESYNC.md`, the amended primitive;
+`test_reverse_boundary_anchor`): *"Start of R, or end of R−1, is the voice playhead when the global
+playhead is at the start of its first step — any direction."* R names a boundary, not a cell, so
+reverse enters R−1 and a reverse lap is the exact retrograde of the forward lap. All four walk
+policies now carry `anchorBias() = 0`. This is why `voice 8 / lane 12 / reverse` now reads
+`12 11 10 9 8 7 6 5` rather than `1 12 11 10 9 8 7 6`. **[measured]**
+
+**Still open from the audit** (`DIRECTION_COMPOSITION_AUDIT.md`, PR #536, also unmerged), and all
+of it is upstream of anything in this document:
+
+- F1 — Follow mode discards direction at every level; `isIdentityCycle` is called only from
+  `test/test_cycle_mode.cpp`, never from `src/`.
+- F4 — Macro's per-voice lane direction is clobbered to Forward every control block, so no Macro lane
+  can hold a direction without East and the poly expander present.
+
+Building resync on top of F1 and F4 would be building on a floor that is not down yet.
+
+**One stale comment, now fixed on #537:** `SequencerEngine.hpp`'s anchor-bias block still explained
+the old law ("the anchor lands at R in EVERY direction") after the constants changed. Rewritten
+while drafting this document.
+
+---
+
+## APPENDIX — the harness
+
+All measurements ran headless against `SequencerEngine` with `numPolyVoices = 4`, V2 as a
+Macro-delegated follower, lane MELODY, transport stepped with `advancePlayhead(1, nullptr)`, cells
+read through `getStrandIdx(laneTickV_[v][lane], laneLen, 0, rot)`.
+
+Two traps that cost a pass each:
+
+- `numPolyVoices` defaults to **0** and the lane recompute loop is
+  `for (int v = 1; v <= numPolyVoices; ++v)` (`SequencerEngine.cpp:1620`). With the default, every
+  lane reads STATIC and the results are meaningless.
+- `cachedLength` defaults to **32**, and Phrase and Follow rewrite the voice window to it, so an
+  authored Lv is silently replaced. Only Custom uses what you set.
+
+The resync model was applied on top of the real walk functions rather than in the engine: the
+coordinate is `t mod (N · Lv)` folded by `walkFold(dir, coord + 1, min(laneLen, Lv))`. So the walk
+laws in every table are the shipped ones; the re-anchor count is the proposal.
