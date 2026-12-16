@@ -460,7 +460,9 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     // rotation is applied — uniformly, via this ONE helper (CA5-adjacent: the
     // same law lives in several read sites; a single helper keeps them from
     // drifting).
-    static inline int64_t anchorBias(LaneDir d) { return (d == LaneDir::Reverse) ? 1 : 0; }
+    // BOUNDARY LAW 2026-12-16: no bias, any direction. Kept as a named zero so the bridge
+    // tests still have the engine-side expression to hold walkFold against.
+    static inline int64_t anchorBias(LaneDir) { return 0; }
 
     // ── POSITION RESOLVER CONSOLIDATION (POSITION_RESOLVER_CONSOLIDATION.md) ─────
     // The four WALK POLICIES — the SandsModifierPolicy pattern's transfer onto the
@@ -481,7 +483,7 @@ template <class T, size_t Rows, size_t Cols> using Matrix2 = std::array<std::arr
     };
     struct WalkRev {
         static int64_t tick(int64_t t, int len) { return laneTickFor(LaneDir::Reverse, t, len); }
-        static constexpr int64_t anchorBias() { return 1; }               // 7aae5ee9's read anchor
+        static constexpr int64_t anchorBias() { return 0; }               // BOUNDARY LAW 2026-12-16: no bias, any direction
         static constexpr int64_t entryEdge(int len) { return len - 1; }   // the RIGHT slot
     };
     struct WalkPend {

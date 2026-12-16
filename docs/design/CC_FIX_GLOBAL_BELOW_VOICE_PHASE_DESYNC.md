@@ -109,8 +109,23 @@ mode does not clamp the frame/commit/scan to the global window the read already 
 Cycle mode never free-drifts: it aligns and re-aligns the voice to the global range.
 There is **ONE primitive**; the two "clamps" are consequences of it, not separate steps.
 
-**THE PRIMITIVE — the rotation anchor.** The voice lane is at its **rotation step R when
-the global is at its first step**, re-evaluated **live every global phrase** ("rotation
+**THE PRIMITIVE — the rotation anchor.** AMENDED 2026-12-16 (Rodney), from a statement
+about cells to one about playhead positions:
+
+> **Start of R, or end of R−1, is the voice playhead when the global playhead is at the
+> start of its first step — any direction.**
+
+R names a **boundary**, not a cell. At the global's first step every row sits on that same
+boundary and takes the side it is travelling toward: forward, pendulum and pingpong enter
+R; reverse enters R−1. The earlier wording — "the voice lane is at its rotation step R
+when the global is at its first step" — read R as a cell, which forced reverse onto R as
+well and cost the retrograde a step: a reverse lap came out as the forward lap reversed
+AND rotated by one, so flipping a row to reverse did not play back what it played forward.
+`CC_PROMPT_REVERSE_ANCHOR_OFFBYONE.md` bought the old reading with
+`WalkRev::anchorBias() = 1`; the boundary reading needs no bias at all, so all four walk
+policies are now 0. Pinned by `test_reverse_boundary_anchor`.
+
+Re-evaluated **live every global phrase** ("rotation
 does the aligning", `DESIGN_POSITION_UNIFICATION.md:263`). Each nested level anchors to
 its parent's first step the same way — lanes to the voice, the voice to the global. That
 is the whole rule. Build *this*, not a `min()` clamp; the extent and the scan bound below

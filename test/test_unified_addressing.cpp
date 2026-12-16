@@ -1292,19 +1292,20 @@ int main() {
                 bool revOK = true;
                 for (int k = 0; k < dotModular::kMaskRing; ++k) {
                     q.advancePlayhead(+1);
-                    // (CC_PROMPT_REVERSE_ANCHOR_OFFBYONE) the reverse anchors AT R at
-                    // the first step: read = (R − t + 1) mod the ring — was (R − t),
-                    // which sat one cell left of rotation.
+                    // BOUNDARY LAW (Rodney 2026-12-16) supersedes CC_PROMPT_REVERSE_ANCHOR_OFFBYONE:
+                    // R names a BOUNDARY, so reverse enters R-1 and the lap becomes the exact
+                    // retrograde of forward. The off-by-one fix had made it enter AT R, which was
+                    // the retrograde rotated by one step.
                     // (CYCLE-CONSISTENT ABS1) a Reverse voice reads the CYCLE reverse law — enters at R at
                     // global step 1 and counts down inside [O,O+L): cell O + (R − k) mod L — on the
                     // SOUNDING steps; silent steps follow the global step. WAS the full-ring (R − t + 1)
                     // mod 32 walk, then enter-at-R-at-window-start.
                     if (q.outputMaskPasses(M, k))
-                        revOK = revOK && q.voiceReadPosition(M) == 5 + ((((7 - k) % 8) + 8) % 8);
+                        revOK = revOK && q.voiceReadPosition(M) == 5 + ((((7 - 1 - k) % 8) + 8) % 8);
                     else
                         revOK = revOK && q.voiceReadPosition(M) == k;
                 }
-                check(revOK, "STAGE4: abs1 + voice Reverse — the read is the CYCLE reverse read at sounding steps (cell O+(R-k)%L) and follows the global step when silent (direction composes in BOTH base modes)");
+                check(revOK, "STAGE4: abs1 + voice Reverse — the read is the CYCLE reverse read at sounding steps (cell O+(R-1-k)%L, the boundary law) and follows the global step when silent (direction composes in BOTH base modes)");
             }
         }
         // THE OVERLAY COMPOSES: abs1 + a painted pattern = the AND (in-window AND bit).
