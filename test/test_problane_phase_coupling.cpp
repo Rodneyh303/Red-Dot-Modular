@@ -139,11 +139,16 @@ int main() {
                     CHECK(got == want, msg);
                 }
 
-                // THE STRIP-UNCHANGED GUARD: the entry read anchors at O_v+R_v (the
-                // UAS law), and the read never leaves the windowed range.
-                std::snprintf(msg, sizeof msg, "%s R_v=%d: the voice's entry read %d is not O_v+R_v=%d (the UAS anchor — the strip read must be untouched)",
-                              rev ? "REV" : "FWD", RV, rec[0].vr, OV + RV);
-                CHECK(rec[0].vr == OV + RV, msg);
+                // THE STRIP-UNCHANGED GUARD. BOUNDARY LAW (Rodney 2026-12-16): R names a
+                // BOUNDARY, so the entry read is O_v+R_v going forward and O_v+(R_v-1) going
+                // reverse -- the two directions enter opposite sides of the same boundary.
+                // The COUPLING gate above is untouched and still passes: the lane tick keeps
+                // hanging off the anchored frame value, so voice and lane still agree. Only
+                // which cell the reverse entry lands on moved.
+                const int entryWant = OV + (rev ? (((RV - 1) % LV + LV) % LV) : RV);
+                std::snprintf(msg, sizeof msg, "%s R_v=%d: the voice's entry read %d is not the boundary entry %d (forward enters R, reverse enters R-1)",
+                              rev ? "REV" : "FWD", RV, rec[0].vr, entryWant);
+                CHECK(rec[0].vr == entryWant, msg);
                 for (int t = 0; t < STEPS; ++t) {
                     std::snprintf(msg, sizeof msg, "%s R_v=%d step=%d: the voice read %d left the window [%d,%d)",
                                   rev ? "REV" : "FWD", RV, t, rec[t].vr, OV, OV + LV);

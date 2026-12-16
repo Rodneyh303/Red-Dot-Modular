@@ -46,12 +46,15 @@ int main() {
             eng.voiceLorRef(V2S, SequencerEngine::LOR_LEN) = rig.L;
             eng.voiceLorRef(V2S, SequencerEngine::LOR_ROT) = R;
             eng.voiceLorDir_[V2S.v] = SequencerEngine::LaneDir::Reverse;
-            int expect = R;
+            // BOUNDARY LAW (Rodney 2026-12-16): R is a BOUNDARY, so reverse enters R-1, not R.
+            // 7aae5ee9 made reverse start at R to match forward, which cost the retrograde a
+            // step; see test_reverse_boundary_anchor gate 1.
+            int expect = R - 1;
             for (int t = 0; t < rig.G; ++t) {
                 eng.advancePlayhead(1, nullptr);
                 const int pp = eng.pos_.phrasePos();
                 const int want = ((expect % rig.L) + rig.L) % rig.L;
-                std::snprintf(msg, sizeof msg, "G1 (%s, R=%d): phrase step %d frame value %d, want %d (R, R-1, R-2, ... walking backward)", rig.tag, R, pp, (int)(eng.voiceDriver_[V2S.v] - 1), want);
+                std::snprintf(msg, sizeof msg, "G1 (%s, R=%d): phrase step %d frame value %d, want %d (R-1, R-2, R-3, ... the boundary law)", rig.tag, R, pp, (int)(eng.voiceDriver_[V2S.v] - 1), want);
                 CHECK(eng.voiceDriver_[V2S.v] - 1 == want, msg);
                 --expect;
             }
@@ -65,10 +68,12 @@ int main() {
         eng.voiceLorRef(V2S, SequencerEngine::LOR_LEN) = 8;
         eng.voiceLorRef(V2S, SequencerEngine::LOR_ROT) = 0;
         eng.voiceLorDir_[V2S.v] = SequencerEngine::LaneDir::Reverse;
-        static const int want[4] = {0, 7, 6, 5};
+        // BOUNDARY LAW: R=0, G4, L8 now enters at R-1 = 7 and walks down, so the lap is the
+        // exact retrograde of forward's 0,1,2,3 over this window rather than that rotated by one.
+        static const int want[4] = {7, 6, 5, 4};
         for (int t = 0; t < 4; ++t) {
             eng.advancePlayhead(1, nullptr);
-            std::snprintf(msg, sizeof msg, "G1-exact: step %d frame value %d, want %d (R=0,G4,L8 -> 0,7,6,5)", t, (int)(eng.voiceDriver_[V2S.v] - 1), want[t]);
+            std::snprintf(msg, sizeof msg, "G1-exact: step %d frame value %d, want %d (R=0,G4,L8 -> 7,6,5,4)", t, (int)(eng.voiceDriver_[V2S.v] - 1), want[t]);
             CHECK(eng.voiceDriver_[V2S.v] - 1 == want[t], msg);
         }
     }
@@ -90,8 +95,10 @@ int main() {
             eng.advancePlayhead(1, nullptr);
             (pass == 0 ? fwd0 : rev0) = (int)(eng.voiceDriver_[V2S.v] - 1);
         }
-        std::snprintf(msg, sizeof msg, "G2 (R=%d): the abs1 reverse anchors at %d, want %d (the forward's anchor — the correction reached the abs1 read)", R, rev0, fwd0);
-        CHECK(rev0 == fwd0, msg);
+        std::snprintf(msg, sizeof msg, "G2 (R=%d): the abs1 reverse anchors at %d, want %d (one cell BEFORE forward's anchor — the boundary law)", R, rev0, fwd0);
+        // BOUNDARY LAW (Rodney 2026-12-16): forward enters R, reverse enters R-1, so the two
+        // anchors differ by one in this row window (len 4). 7aae5ee9 forced them equal.
+        CHECK(rev0 == ((fwd0 - 1 + 4) % 4), msg);
     }
 
     // ── G3: a probability-LANE reverse read anchors at 0 (its rotation cell) ─
@@ -108,11 +115,11 @@ int main() {
         eng.voiceDirLatch_.seed(V2S.v, dotModular::STRAND_RHYTHM, SequencerEngine::LaneDir::Reverse);
         eng.advancePlayhead(1, nullptr);
         const int s = dotModular::STRAND_RHYTHM;
-        std::snprintf(msg, sizeof msg, "G3: the reverse lane's tick at the parent's entry is %d, want 0 (the reverse walk starts at 0 — the rotation cell follows)", eng.laneTickV_[V2S.v][s]);
-        CHECK(eng.laneTickV_[V2S.v][s] == 0, msg);
+        std::snprintf(msg, sizeof msg, "G3: the reverse lane's tick at the parent's entry is %d, want 7 (L-1 — the walk starts one step before the rotation)", eng.laneTickV_[V2S.v][s]);
+        CHECK(eng.laneTickV_[V2S.v][s] == 7, msg);
         const int cell = eng.getStrandIdx(eng.laneTickV_[V2S.v][s], 8, 0, 2);
-        std::snprintf(msg, sizeof msg, "G3: the reverse lane's CELL is %d, want 2 (its rotation — one cell RIGHT of the old R-1)", cell);
-        CHECK(cell == 2, msg);
+        std::snprintf(msg, sizeof msg, "G3: the reverse lane's CELL is %d, want 1 (one cell LEFT of its rotation 2 — the boundary law)", cell);
+        CHECK(cell == 1, msg);
     }
 
     // ── G4 (regression): Forward, Pendulum, PingPong still anchor at R ──────
@@ -169,8 +176,12 @@ int main() {
     // cell-position assertions still pass.
     {
         const struct { int R; int cells[16]; } fixtures[] = {
-            { 0, {0,7,6,5,4,3,2,1,0,7,6,5,4,3,2,1} },
-            { 3, {3,2,1,0,7,6,5,4,3,2,1,0,7,6,5,4} },
+            // BOUNDARY LAW (Rodney 2026-12-16): each lap shifted one step earlier, so the reverse
+            // lap is now the exact retrograde of forward rather than that rotated by one. The SIGN
+            // row below is UNCHANGED, still all -1 at every step -- that is the invariant the guard
+            // substitution protects, and it holds under any constant bias, zero included.
+            { 0, {7,6,5,4,3,2,1,0,7,6,5,4,3,2,1,0} },
+            { 3, {2,1,0,7,6,5,4,3,2,1,0,7,6,5,4,3} },
         };
         for (const auto& fx : fixtures) {
             SequencerEngine eng; eng.reset();
@@ -182,7 +193,7 @@ int main() {
             eng.voiceLorDir_[V2S.v] = SequencerEngine::LaneDir::Reverse;
             for (int t = 0; t < 16; ++t) {
                 eng.advancePlayhead(1, nullptr);
-                std::snprintf(msg, sizeof msg, "G6 (R=%d): step %d frame value %d, want %d (the cell moved R-1 -> R)", fx.R, t, (int)(eng.voiceDriver_[V2S.v] - 1), fx.cells[t]);
+                std::snprintf(msg, sizeof msg, "G6 (R=%d): step %d frame value %d, want %d (the boundary law: the lap starts at R-1)", fx.R, t, (int)(eng.voiceDriver_[V2S.v] - 1), fx.cells[t]);
                 CHECK(eng.voiceDriver_[V2S.v] - 1 == fx.cells[t], msg);
                 std::snprintf(msg, sizeof msg, "G6 (R=%d): step %d the sign cue is %d, want -1 (IDENTICAL to the pre-fix fixture — the wrap step included; a dropped |dd|>1 guard fails HERE)", fx.R, t, eng.voiceSign_[V2S.v]);
                 CHECK(eng.voiceSign_[V2S.v] == -1, msg);

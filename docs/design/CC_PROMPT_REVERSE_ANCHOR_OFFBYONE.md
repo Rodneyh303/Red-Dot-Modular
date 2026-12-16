@@ -1,5 +1,22 @@
 # CC PROMPT — reverse voice/lane anchors one cell left of rotation (off-by-one)
 
+> **SUPERSEDED 2026-12-16 by the BOUNDARY LAW (Rodney).** This prompt's target behaviour
+> — "Reverse anchors at **R** at global step 1 and walks backward `R, R−1, R−2, …`" — was
+> built as `WalkRev::anchorBias() = 1`, and has been REVERTED. The reason: a reverse lap of
+> `0,7,6,5,4,3,2,1` at L=8 R=0 is not the retrograde of `0,1,2,3,4,5,6,7`; it is that
+> retrograde rotated by one step, so flipping a row to reverse did not play back what it
+> had played forward. R is now read as a BOUNDARY rather than a cell: forward enters R,
+> reverse enters R−1, and all four walk policies carry bias 0. See
+> `CC_FIX_GLOBAL_BELOW_VOICE_PHASE_DESYNC.md` (the amended primitive) and
+> `test_reverse_boundary_anchor`. The analysis below is kept because the ten-site survey,
+> the sign-law argument and the `laneTickFor`-is-untouched rule all still hold — only the
+> direction of the one constant changed.
+>
+> One correction to the regression row below: "the per-step sign cue is identical to
+> pre-fix at EVERY step" cannot hold when the walk's phase moves, because the cue sequence
+> rotates with it. The invariant that does hold, and that the new test asserts, is that a
+> reverse row's sign stays −1 at every step including the wrap.
+
 ## The bug (verified against code)
 In cycle mode the rotation-anchored read is `wnow = (laneTickFor(vd, phrasePos+1, L) + R)
 mod L`. At global step 1 (`phrasePos=0`):
