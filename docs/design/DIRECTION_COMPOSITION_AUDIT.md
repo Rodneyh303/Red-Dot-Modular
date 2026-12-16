@@ -655,28 +655,53 @@ a latch can key off the musical boundary without reference to voltage.
 So mid-phrase reversal stays. It is what distinguishes phase drive from clock drive, the scrub
 machinery to support it is already built and deliberate, and the cost of keeping it is bounded.
 
-### The open proposal (Rodney, 2026-12-17)
+### The latch proposal (Rodney, 2026-12-17) — CORRECTED 2026-12-17
 
-Map 0–10V to all 32 steps, PPQN quantised — the ring is exactly 32 (`kMaxPatternSteps`, and
-`kMaskRing` is that same constant), so this is the ring the engine already uses. The global
-transport's offset and length then bound a sub-range: offset 20% of 32 = step 6.4 = 2V, length 60%
-= 19.2 steps, ending at step 25.6 = 8V. Those bounds are the latch points, in place of the ramp's
-electrical extremes.
+**This is not Absolute mode, and the first draft of this section was wrong to call it that.**
+Rodney: *"Phase suggestion is not quite absolute mode because it is global transport. Merely the
+idea that the global length and offset is used by clock and gate modes and we could link phase to it
+also to solve the latch issue since phase has no other logical entry point other than 0v 10v."*
 
-This is **Absolute addressing with an external voltage as the address source** — V3:42, *"reads the
-full global phrase and the window becomes a mask"*. Two consequences inherited rather than ruled:
-behaviour outside the bounds is masked, as voice Absolute already is; and `phaseStepFor` becomes
-ring-absolute with the window as a bound, retiring the `mod cachedLength` seating, so offG has no
-asymmetry left to be absent from.
+Absolute is a **row-level** addressing mode — a voice reading the full global phrase with its own
+window reduced to a mask. This is a **transport-level** question: where the global phrase boundary
+falls in phase space. Different tier, and conflating them is the same error as the abs2/abs3
+conflation recorded in V3.
 
-Two things it still needs:
+The proposal: 0–10V maps the full 32-step ring (the ring is exactly 32 — `kMaxPatternSteps`, and
+`kMaskRing` is that same constant). The global transport's length and offset then bound a
+sub-range — offset 20% of 32 = step 6.4 = 2V, length 60% = 19.2 steps, ending at step 25.6 = 8V —
+and those bounds give phase a latch edge. Clock and gate already take their entry from the global
+window; phase has no other logical entry point than the ramp's own 0V/10V extremes, which is a
+patching constraint the other drivers do not carry.
 
-- The drift check and the snap must move together. Slice-2B says in as many words that they ask the
-  same rule at the same resolution, and that the last structural disagreement at bar 2+ produced a
-  per-sample re-snap strobe.
-- **Does the latch point travel with rotation, or stay pinned to the offset edge?** V3:47 keeps the
-  rotation cell live under Absolute, so both are available and they are different instruments.
-  Not settled.
+**Most of the link already exists.** `setWindow(length, offset)` (`SequencerEngine.cpp:288`) writes
+`cachedLength`, `cachedOffset`, `startStep`, `endStep` and a `windowMask` in one place, and
+`phaseStepFor` reads `cachedLength` and `startStep` — so phase already derives its musical position
+from the same global length and offset that clock and gate use. `isStepInWindow` already answers
+"is this step inside the transport window". What is missing is only that nothing treats the
+resulting phrase edge as the **latch** point, the way `reverseLatch_` treats the phrase wrap for
+clock and gate.
+
+**A warning from the first draft is withdrawn.** It said `phaseStepFor` uses `cachedLength` and
+`startStep` *"but not `cachedOffset`"*, and called that the item most likely to cost real time.
+Literally true and substantively wrong: `setWindow` sets `startStep = offset` alongside
+`cachedOffset = offset`, so the offset is in the phase path under the other name, and the two cannot
+drift apart through that setter. There is no offG asymmetry to resolve. (The only writer that
+touches one without the others is the patch-load path, which restores `startStep` from JSON and
+leaves the rest to the next `setWindow` — noted, not investigated.)
+
+So the change is narrower than the first draft implied: no new addressing mode, no masking rule to
+inherit, no retirement of `phaseStepFor`'s seating. Give the phase driver a latch at the window edge
+it is already computing.
+
+**Still open:** which edge, and under what direction. `startStep` and `endStep` are both materialised,
+and a reversing transport arrives at the window from the other side — so whether the latch sits at
+one edge, the other, or both depending on travel is not settled by anything above, and it is the
+same question the boundary law answers for the other two tiers.
+
+**Still true from the first draft:** the drift check and the snap must move together. Slice-2B says
+they ask the same rule at the same resolution, and that the last structural disagreement at bar 2+
+produced a per-sample re-snap strobe.
 
 ---
 
