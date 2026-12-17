@@ -94,14 +94,22 @@ This is the one thing the Bitwig user guide does not settle, and it decides the 
 in §6E -- whether `N > L` should fold (the window repeats `N/L` times across the sweep) or park (it
 plays once and the transport holds).
 
-The guide says Step Access wraps only once its full step count has been reached. That admits two
-readings:
+**RESULT (Rodney, 2026-12-17): it CYCLES. It does not hold.**
 
-- it **holds** across the rest of the bar -> park has shipping precedent
-- it **wraps early at Length and repeats** -> the shipping absolute-addressing module chose fold,
-  which is a real argument for making fold the default in §6E
+Step Access keeps the phase cycling over the selected range. At Range 8 / Length 2 on a 1/8-note
+timebase it cycles four times over the two steps in the time the global phase cycles once over
+eight steps. On a 1/16-note timebase it cycles eight times over the same two steps in that span. So
+its period is `Length × timebase`, repeating `Range / Length` times per global cycle.
 
-Watch which one happens and record it here. Either answer is worth more than further analysis.
+Two consequences:
+
+- **Fold wins.** No module examined implements park, so §6E's recommendation (span value, overflow
+  folds, no park subsystem) now has precedent behind it and not only cost reasoning.
+- **Step Access is not the absolute model.** It is "cycle over this sub-range at the transport-locked
+  rate" — which is what Monsoon already does with LOR plus stretch. Range scales its output into the
+  lookup's coordinate space; it does not make the voltage an absolute step address. §6E's prior-art
+  section has been corrected; the earlier "Bitwig ships both" claim came from the documentation's
+  vocabulary rather than from behaviour.
 
 ### Two extras while in there
 

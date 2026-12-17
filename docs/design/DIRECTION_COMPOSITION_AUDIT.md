@@ -751,10 +751,12 @@ because `N < L` cannot overflow. `N > L` folds for free.
    coordinated sites in the part of the engine where Slice-2B records a per-sample re-snap strobe
    from this exact class of mistake.
 
-**What could reopen it.** The Step Access experiment in `DRIVING_PHASE_FROM_BITWIG.md`. If that
-module holds outside its Length window rather than wrapping early and repeating, then a shipping
-absolute-addressing module chose park, and that is worth weighing before closing the door. If it
-repeats, fold is confirmed by precedent as well as by cost.
+**The experiment that could have reopened it came back against it.** Rodney ran Step Access in
+Bitwig on 2026-12-17: it **cycles over the selected range and does not hold**. At Range 8 / Length 2
+on a 1/8 timebase it wraps four times while the global phase cycles once over eight steps; on a
+1/16 timebase, eight times. Its cycle period is `Length × timebase`, so it repeats `Range / Length`
+times per global cycle. Fold is now confirmed by precedent as well as by cost, and **no shipping
+module we have examined implements park at all**.
 
 The analysis below is kept as written, including the park material, because the reasoning for
 rejecting it is only legible beside what it was rejecting.
@@ -810,31 +812,29 @@ divides the device phase into equally spaced steps. **Sourcing caveat:** the equ
 is from that explainer, not the official guide, which does not spell out how Steps divides phase.
 Treat the direction as well-evidenced and the precise rule as secondary-sourced.
 
-**Bitwig, the absolute end — Step Access, in the Phase category.** A transport-relative phase
-generator for reaching particular step ranges. Its Range parameter is set to match the length of the
-data being accessed; Length sets how many steps are reached; Offset defines the first step accessed.
-Range ≈ our ring, Length ≈ `cachedLength`, Offset ≈ `startStep` — very nearly our vocabulary. Two
-further clauses matter here: it anchors to bar 1, beat 1, and it wraps only once its full step count
-has been reached, returning to the same position when triggered from any given bar or beat.
+**Bitwig's Step Access — CORRECTED 2026-12-17, it is not the absolute model.** The docs describe a
+transport-relative phase generator for reaching particular step ranges, with Range matched to the
+length of the data being accessed, Length setting how many steps are reached and Offset the first
+one. From the documentation alone this reads like absolute addressing with a sub-range, and an
+earlier draft of this section said so. **Measured in Bitwig, it is not.** It cycles over the
+selected range: Range 8 / Length 2 on a 1/8 timebase wraps four times while the global phase cycles
+once over eight steps, and eight times on a 1/16 timebase. Its period is `Length × timebase`.
 
-**What that settles.** Both methods ship, and Bitwig ships both — as two separate modules, chosen by
-patching. Neither is a fringe reading. Our Follow sits at the Data-lookup end; N=32 with park sits at
-the Step Access end. That is an argument for offering both rather than picking one, and it is also
-why the existing workflow in `DRIVING_PHASE_FROM_BITWIG.md`, which drives Monsoon from a
-transport-locked Phasor at a ratio, must keep working whatever we add.
+So Step Access is "cycle over this sub-range of the data at the transport-locked rate" — which is
+the model Monsoon already implements with LOR plus stretch. Range exists to scale its output phase
+into the lookup's coordinate space, not to make the voltage an absolute step address. The only real
+difference is that Step Access derives its own period from the transport, where Monsoon takes
+whatever ramp you feed it.
 
-**Step Access also confirms the anchor argument independently.** It takes its origin from the
-transport (bar 1, beat 1), not from the ramp's own geometry — the same conclusion §6D reaches from
-"phase has no other logical entry point than 0V/10V", arrived at by a different team for the same
-reason.
+**What that settles, corrected.** Nothing we have examined ships the absolute model. ZZC Phaseque is
+stretch with a ratio; both Bitwig paths — the Data lookups and Step Access — cycle. The earlier
+claim in this section that "Bitwig ships both" was wrong, drawn from the documentation's vocabulary
+rather than from behaviour.
 
-**One thing that is NOT precedented: the park rule.** Bitwig solves the out-of-range problem at the
-*generator* — Step Access simply emits phase covering only the selected range, so nothing downstream
-ever receives an out-of-range address. Our proposal solves it at the *receiver*: the transport is
-handed a full-ring address and refuses to follow it outside the window. Same musical outcome,
-different architecture, and the difference is why the three-site park subsystem above has no
-counterpart to copy. Worth knowing before treating Step Access as a template — it is a precedent for
-the addressing model, not for how we would implement it.
+**The anchor argument survives, narrowed.** Step Access still takes its origin from the transport
+(bar 1, beat 1) rather than from a ramp's geometry, which is the point §6D reaches from "phase has
+no other logical entry point than 0V/10V". That holds whether it cycles or parks — it is about where
+the cycle is anchored, not about what happens past its end.
 
 ### The sub-phase tier IS affected — correction
 
