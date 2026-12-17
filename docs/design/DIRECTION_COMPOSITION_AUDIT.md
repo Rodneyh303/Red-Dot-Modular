@@ -791,6 +791,136 @@ span constant alone changes; what the drift check does when the transport is par
 window (§6D — it will otherwise re-snap every pulse); and whether `phase.phaseInMax`, which already
 scales the unpatched PHASE knob sweep, interacts with either mode.
 
+### THE OVERFLOW RULE IS A SECOND AXIS, NOT PART OF THE SPAN
+
+Worked out 2026-12-17. With span N and transport length L:
+
+| | behaviour | sweeps per pattern |
+|---|---|---|
+| **N < L** | the pattern needs several sweeps to complete | `L / N` |
+| **N = L** | one sweep, one pass — today's Follow | 1 |
+| **N > L** | the sweep addresses more steps than the window holds | see below |
+
+`N < L` is exactly ZZC Phaseque's RESO, which is `L / N` — the number of phase cycles to play a
+pattern start to end. Length 8 at N=4 takes two sweeps; length 32 at N=8 takes four.
+
+**`N > L` has two valid readings and the earlier sections silently assumed one of them.**
+
+- **Fold** — `absStep mod L`, which is what `phaseStepFor` does today. The window repeats `N / L`
+  times inside one sweep. Length 8 at N=32 plays the eight steps four times across the ramp.
+- **Park** — the absolute reading. The window plays once and the transport holds outside it.
+  Length 8 at N=32 plays the eight steps in the first quarter of the ramp and freezes for the rest.
+
+Same N, same L, two different instruments: a bar-locked ostinato against a burst-and-hold. So the
+control is **a span N plus an overflow rule**, not one axis. That also tidies the earlier framing —
+Follow is a *binding* on N under which overflow can never arise, and "absolute" is N=32 *plus*
+park. Those were never a single stretch-to-absolute scale.
+
+### IF IT BECOMES A CONTROL
+
+**Stretch cannot be expressed as a number.** It is a binding — N tracks `cachedLength`, a variable.
+A fixed value stops tracking the moment the window length changes. So the control needs a **Follow**
+position alongside the discrete values, the same shape as V3's resync control (a tracking position
+plus a count). "Absolute" then demotes from a mode to the value 32, which is only absolute because
+it equals the ring: N=16 against a 16-step window is bit-identical to Follow.
+
+**Values must be integers.** `PPB = (long)PULSES_PER_STEP * plen`, so a fractional N stops the step
+grid landing on pulse boundaries. 1–32 is the natural range. Above 32 is mechanically available —
+`patternLength` is never actually clamped, only documented as `1..kPatternLengthCap` — so N=64
+works but contradicts a stated invariant. A short discrete list beats a free 1–32: a 33-position
+control is unusable and most values are musically dead.
+
+**Three possible surfaces.** A context-menu flag on the existing phase origin (cheapest, hidden
+state). A separate `modeSelect` value (panel-visible, but `modeSelect == 2` is tested at eight sites
+in `Monsoon.cpp` plus the `modeSelect != 1` tests, each needing an audit for whether it means
+"phase" or "stretch phase" — and the history runs against it, since A/C, B/D and E/F were
+deliberately collapsed into three origins). Or a span value, which makes the two modes two values
+of one number and attaches the overflow rule to a condition (`N > L`) rather than a mode test.
+
+### MODULATION CADENCE — N MUST LATCH
+
+Not a preference; a hard constraint. `JUMP_PULSES = PULSES_PER_STEP`, and more than one step of
+motion in a single sample is classified as a jump and routed to the replay path. Changing N changes
+PPB, and `pulsePos = llround(prevContPhase * PPB)`, so position moves by `prevContPhase · ΔPPB`
+instantly. N from 16 to 32 mid-sweep at phase 0.5 is 48 pulses — **eight steps in one sample**, over
+the threshold, so the replay machinery fires and plays eight steps that never happened. Worst case,
+1 → 32 late in a sweep, it is thirty-one.
+
+So N latches at the phrase wrap, the site where `reverseLatch_` already commits — one commit site,
+nothing landing mid-phrase, the same cadence as direction. Two riders: commit at the **old** N's
+boundary and let the new N govern the next span (the boundary itself moves, so this is the same
+shape as the reverse latch committing at the wrap computed under current state); and `rF` must
+rescale in that same commit, or the two tiers disagree for a sample.
+
+First slice should not be CV-modulatable at all — a stored value, latch proven, CV at phrase cadence
+afterwards if it earns it. Per-step or sample-rate modulation of N should be ruled out permanently:
+it is a structural parameter like pattern length, not a performance control.
+
+### THE PARK RULE IS THREE SITES, NOT ONE
+
+Surfaced by working N=32 against length 8. **The pulse stream does not stop during a park.** Phase
+keeps moving, so `prevContPhase` advances, `pulsePos` advances and `stepEdge` fires — twenty-four
+times across the dead zone in that example. Only the transport is refusing to follow. So "transport
+should not move" cannot just freeze the position; it must also gate the step-edge dispatch, or the
+parked step re-executes on every one of those edges.
+
+Three sites, all keyed off the same `isStepInWindow` test, all landing together:
+
+1. the position update — frozen outside the window;
+2. the drift check — out-of-window must stop counting as a disagreement, or it re-snaps the
+   transport outside its own window every pulse (§6D, and the strobe Slice-2B records);
+3. the step-edge dispatch — gated, or the parked step retriggers.
+
+**And the window can wrap.** `endStep = (offset + length - 1) & (kMaskRing - 1)`, so offset 20
+length 20 gives steps 20–31 then 0–7. The `windowMask` handles that correctly, but the dead zone is
+then in the **middle** of the ramp with the active regions at both ends — not the contiguous active
+band the 2V–8V example suggests.
+
+**Worked example, projected from the rule (not measured — the mode does not exist).** N=32 puts a
+step at 10/32 = 0.3125V. Length 8, offset 0:
+
+```
+  0V   → 2.5V   steps 1–8      transport plays
+  2.5V → 10V    steps 9–32     transport parked on step 8
+  wrap → 0V     step 1         re-enters, plays 1–8 again
+```
+
+A quarter of the sweep plays, three quarters holds. Against Follow the same eight steps spread over
+the whole ramp — so N=32 turns them into a burst at four times the speed followed by a hold. Offset
+places that burst rather than changing it: offset 16 gives steps 17–24 at 5V–7.5V, so the burst
+lands in the third quarter. Re-entry is a jump to the entry edge, not a resume — **and that jump is
+the latch moment**, the transport-derived entry point §6D wants, which exists only because the
+transport refused to follow the phase while it was outside.
+
+### PPQN_48 UNDER THIS IDEA — A PRECONDITION, NOT A CONFLICT
+
+Asked 2026-12-17 whether `CC_PROMPT_PPQN_48` still makes sense. It does, and more strongly than
+"compatible".
+
+Its decision 1 is that a step is 6 pulses, fixed, with the musical division derived from PPQN, and
+its core change splits step-indexed computations (`PULSES_PER_STEP`) from musical-duration ones
+(`PULSES_PER_SIXTEENTH`). A span counted in steps is step-indexed, so `PPB = 6N` is correct **by**
+that rule.
+
+It is a precondition because of what the old formula did. Span-in-steps used to work out to
+`(ppqn/24) × plen`, so PPQN silently changed how many steps a sweep covers — the exact quantity N
+is meant to own. Without the split, N and PPQN would both scale steps-per-sweep.
+
+It is also what makes Rodney's original model PPQN-stable: *"phase range 192 on 24ppqn"* is
+6 × 32 = 192 at **any** PPQN now. Under the old formula 32 steps at 48 PPQN would have been 384
+pulses, and 192 held only at 24.
+
+What PPQN still does in phase mode is narrower than it looks. It **drops out of step positioning
+entirely** — `PPB = 6N` and `absStep = pulsePos / 6`, so the 6 cancels and the transport sits at
+`contPhase · N` with no PPQN term. It does not affect where the playhead is or how fast it moves;
+the ramp and N settle that between them. It sets the musical value a step represents (a 16th at 24,
+a 32nd at 48 — the prompt's own title) and it scales `rF` so the sub-phase region keeps its musical
+width against whatever span N defines. Both are correct uses under the split.
+
+**What needs updating is the binding, not the decision.** The comment calls the span "the ACTIVE
+pattern length in STEPS" and `Monsoon.cpp:1059` makes that true by assignment. That identity is
+precisely what N breaks; the 6-pulse decision underneath is untouched.
+
 ### Sub-phase design authority (for reference)
 
 - `PHASE_TIER_SYSTEM_IDEA.md` — IDEA 2, the decided model
