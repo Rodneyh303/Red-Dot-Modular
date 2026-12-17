@@ -259,8 +259,11 @@ probability (9), rather than the three bespoke schemes V2 was trying to avoid.
 one click between "drifting freely" and "full-phrase masked", a much larger jump than `1 → 2`. Past
 ∞ is probably right, but decide it rather than letting the enum order decide.
 
-**The default is 1** at both levels, so existing patches stay bit-identical (`V2:46`). Absolute must
-not be the default position. Note that `auto` as the shipped default would change the 84
+**The default is 1** at both levels (`V2:46`). V2 justified that by saved patches staying
+bit-identical; that reason does not count here (CLAUDE.md: no backward compatibility for saved
+patches, and never shape a design around one), so the default needs an argument on merit — 1 is
+"re-anchor every parent cycle", the behaviour the three existing modes all describe, which is a
+case, but make it rather than inherit it. Absolute must not be the default position. Note that `auto` as the shipped default would change the 84
 configurations in §4 — all of them currently broken — so "default 1" and "default auto" are different
 promises. Pick one deliberately.
 
