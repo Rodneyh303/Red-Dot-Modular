@@ -53,6 +53,71 @@ inherent to any wrapped phase and is imperceptible in musical use. If unambiguou
 full-range backward scrub is ever needed, the unbounded non-wrapping phase mode
 sketched in PHASE_ENGINE_AUDIT.md (prevContPhase already tracked) is the fix.
 
+## Prototyping the span-mode decision in Bitwig (2026-12-17)
+
+`DIRECTION_COMPOSITION_AUDIT.md` §6E has an open question: what 0-10V should mean. Today one full
+sweep spans the active global length (stretch); the alternative is that it addresses the full
+32-step ring with length/offset bounding a sub-range (absolute). Most of that choice can be felt in
+Bitwig before any engine change, because both halves already exist as Grid modules.
+
+### The span value N is Ø Scaler
+
+Ø Scaler speeds up or slows down an incoming phase signal, which is the span value by another name.
+Phasor locked to one bar -> **Ø Scaler** -> Monsoon PHASE, with Monsoon's window set to 32:
+
+- Scaler 1x  -> one sweep per bar, the whole 32-step pattern (N = 32)
+- Scaler 2x  -> the pattern plays twice per bar (the `N < L` side, ZZC's RESO 2)
+- Scaler 0.5x -> two bars to get through it once
+
+That walks the whole N axis by ear with a knob, with no code change.
+
+### Absolute addressing is Step Access
+
+Set Monsoon's window to the full 32 so its own mapping is 1:1 with the ring, then drive PHASE from
+**Step Access** with Range 32, Length 8, Offset 0. Step Access addresses only eight of the
+thirty-two, so Monsoon plays steps 1-8 and nothing else -- the absolute model, emulated entirely on
+the Bitwig side. Offset 16 should move the same eight steps to the third quarter of the bar.
+
+### The A/B
+
+Same Monsoon patch, two sources:
+
+- **Phasor straight in**, Monsoon window 8  -> today's stretch: eight steps filling the bar
+- **Step Access** (Range 32, Length 8), Monsoon window 32 -> the proposal: an eight-step burst,
+  positioned by Offset
+
+Same notes, different instrument. That is the decision, audible.
+
+### THE EXPERIMENT THAT MATTERS: what Step Access does outside its Length window
+
+This is the one thing the Bitwig user guide does not settle, and it decides the **overflow rule**
+in §6E -- whether `N > L` should fold (the window repeats `N/L` times across the sweep) or park (it
+plays once and the transport holds).
+
+The guide says Step Access wraps only once its full step count has been reached. That admits two
+readings:
+
+- it **holds** across the rest of the bar -> park has shipping precedent
+- it **wraps early at Length and repeats** -> the shipping absolute-addressing module chose fold,
+  which is a real argument for making fold the default in §6E
+
+Watch which one happens and record it here. Either answer is worth more than further analysis.
+
+### Two extras while in there
+
+- **Ø Reverse** before the output tests the direction composition ruled in §6B. With Monsoon's own
+  voice and lane directions set various ways, the sign product should hold.
+- **Ø Bend** or **Ø Pinch** warping the phase is the variable-speed scrub case -- where the
+  PPQN-resolution direction detection (§6C, `SequencerEngine.cpp:1755-1762`) would show its
+  one-snap staleness if it is ever going to.
+
+### Caveat
+
+Step Access and Ø Scaler emulate the ADDRESSING, not the engine behaviour. Bitwig solves
+out-of-range at the generator (it emits only the selected range); the §6E proposal solves it at the
+receiver (the transport refuses to follow). The sound should match; the internals would not, and
+the three-site park subsystem in §6E has no Bitwig counterpart to copy.
+
 ## Why it took a param migration to get here
 
 configParam auto-exports every param to the host, and there's no host-hide flag in
