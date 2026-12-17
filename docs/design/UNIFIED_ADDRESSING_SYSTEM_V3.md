@@ -241,10 +241,79 @@ one step at each turn — which makes it period `2L` and therefore a pingpong un
 
 ## 5. WHAT STILL HAS TO BE SETTLED
 
-**Which event the count counts.** V2 change #1 (`V2:50`) moves the probability-lane anchor from the
-voice's FIRST STEP to the voice's ROTATION, and says V1 may still say first step. Everything measured
-this session re-anchors on voice **laps**. Those must be the same event, or the knob means something
-different from V2's CYCLE. Settle this before building either.
+**Which event the count counts — RULED 2026-12-17.**
+
+> At every tier, the child's playhead is at the start of its ROTATION step (the end of the step
+> before) when the parent's playhead is at the parent's RANGE edge — with direction deciding which
+> side of each boundary is read.
+
+Rodney's words: *"prob lane playhead is at the start of its rotation step (end of step before) when
+voice lane playhead is at its edge… voice lane playhead is at start of its rotation step (end of
+step before) when transport is at its edge"*, and for the probability lane, *"I prefer range edge.
+same alignment as 1 level up."*
+
+**Why the child's rotation and not its edge.** At each level the alternative leaves the child's
+rotation with nothing to do. Aligning the voice's *edge* to the transport's edge makes voice
+rotation vestigial; aligning the lane's *range edge* to the voice's sync point makes lane rotation
+vestigial. Rotation only means anything if it is the thing being aligned — *"lane edge, rotation has
+no role. rotation, rotation can be range edge or elsewhere."*
+
+**Why the parent's range edge and not its rotation edge.** Consistency with the tier above. The
+transport has no rotation, so at level 1 the reference is unambiguously its range edge. Level 2 uses
+the same reference, now on a parent that does have a rotation.
+
+**Consequence: rotation composes down the tiers.** The voice's rotation moves the lane's anchor.
+That is the additive analogue of §6B's multiplicative direction composition — each tier's knob is
+relative to its parent and reaches through. Length and offset stay per-tier; rotation and direction
+compose.
+
+### What the engine does today, measured against that rule (2026-12-17)
+
+Voice window 8, lane rotation 0, Custom at both tiers. **Two independent gaps**, not one:
+
+**Gap 1 — the anchor moment.** The engine anchors the lane at the voice's LAP edge (t=1, invariant),
+not at the voice's RANGE edge (where the voice reads cell 1, which moves with voice rotation). It
+shows whenever voice rotation is non-zero:
+
+```
+  lane 3, voice Fwd, voiceRot 3   voice:  4 5 6 7 8 1 2 3
+                                  ENGINE: 1 2 3 1 2 3 1 2
+                                  RULED:  2 3 1 2 3 1 2 3
+  lane 4, voice Rev, voiceRot 3   ENGINE: 4 3 2 1 4 3 2 1
+                                  RULED:  3 2 1 4 3 2 1 4
+```
+
+**Gap 2 — the child's entry side under reverse.** Independent of gap 1. The boundary law is applied
+at the voice tier (#537) but not at the lane tier, so a reversed lane does not enter at its `R-1`
+unless the lane length divides the voice window:
+
+```
+  lane 3, voice Rev, voiceRot 0   ENGINE: 2 1 3 2 1 3 2 1
+                                  RULED:  3 2 1 3 2 1 3 2
+  lane 5, voice Rev, voiceRot 0   ENGINE: 3 2 1 5 4 3 2 1
+                                  RULED:  5 4 3 2 1 5 4 3
+  lane 4, voice Rev, voiceRot 0   ENGINE and RULED agree — 4 divides 8
+```
+
+The two are separable: `lane 4 / Rev / rot 3` shows gap 1 with gap 2 absent; `lane 3 / Rev / rot 0`
+shows gap 2 with gap 1 absent.
+
+**Beware the coincidental agreements.** Several configurations match by accident, because the shift
+between the lap edge and the range edge happens to be a multiple of the lane length —
+`lane 5 / Fwd / voiceRot 3` agrees for exactly that reason (shift 5, length 5). A test battery built
+only from agreeing cases would pin nothing. **Every measurement taken before 2026-12-17 used voice
+rotation 0**, which is why neither gap has surfaced until now.
+
+### Historical note — why this was not simply inherited
+
+The probability/voice sync point, and the LOR modulation cadence with it, were moved from EDGE to
+ROTATION alignment to work around an off-by-one observed in voice reverse. Rodney, 2026-12-17:
+*"now by redefining alignment from step to playhead we fix the voice/lane off by 1 misalignment a
+better way - it would work equally with edge or rotation alignment. so the reason we switched from
+edge to rotation alignment… is now disproven."* The boundary law (#537) removed that off-by-one at
+its source — voice Reverse with a forward lane now reads `8 7 6 5 4 3 2 1` at both tiers, dead in
+step. So the choice was re-made on merit rather than inherited, the same way `V2:46`'s
+saved-patch justification was struck.
 
 **The free-run phase origin.** `V2:36-39` still applies unchanged: resync ∞ has no re-anchor event to
 set phase from, so "a free-run row begins at its ROTATION on its first tick, and two with identical
