@@ -716,8 +716,12 @@ through this link before. My simple mental model was always 0 to 10v is 32 steps
 build the park subsystem.**
 
 What changes: one binding at `Monsoon.cpp:1059`, where `phase.patternLength = engine.cachedLength`
-becomes a settable span with Follow as its default. Existing patches are bit-identical. What it
-buys is the one thing genuinely unavailable today — `N < L`, where a pattern takes `L / N` sweeps to
+becomes a settable span with Follow as its default. **Follow is the default on merit, not for
+continuity** — one sweep meaning one pass through the pattern is the conventional reading of a
+phase input (ZZC Phaseque, and Bitwig's data lookups), and it is what someone patching a phasor
+into a sequencer expects. Saved patches are not a consideration and must not become one
+(CLAUDE.md: no backward compatibility for saved patches, and never shape a design around one).
+What it buys is the one thing genuinely unavailable today — `N < L`, where a pattern takes `L / N` sweeps to
 complete, which is ZZC's RESO and has no current equivalent. It needs no overflow rule at all,
 because `N < L` cannot overflow. `N > L` folds for free.
 
@@ -857,8 +861,9 @@ independent here.)
 
 ### Proposed next step
 
-A context menu option on Monsoon selecting the span mode, defaulting to today's stretch so nothing
-in flight changes. Still to decide before it can be built: whether `phaseStepFor` branches or the
+A context menu option on Monsoon selecting the span mode, defaulting to Follow because that is the
+conventional phase semantic — not because it preserves anything in flight. Still to decide before
+it can be built: whether `phaseStepFor` branches or the
 span constant alone changes; what the drift check does when the transport is parked outside the
 window (§6D — it will otherwise re-snap every pulse); and whether `phase.phaseInMax`, which already
 scales the unpatched PHASE knob sweep, interacts with either mode.
