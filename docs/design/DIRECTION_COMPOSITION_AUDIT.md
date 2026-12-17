@@ -705,6 +705,101 @@ produced a per-sample re-snap strobe.
 
 ---
 
+## 6E. OPEN — WHAT 0–10V MEANS: SPAN MODE (stretch vs absolute)
+
+Discovered 2026-12-17 while working the latch question. Rodney: *"We never really thoroughly went
+through this link before. My simple mental model was always 0 to 10v is 32 steps."*
+
+### What it does today, and that it was never decided
+
+`PhaseEngine.hpp:230`: `const long PPB = (long)PULSES_PER_STEP * plen;` — pulses per full span
+(phase 0→1) — with `Monsoon.cpp:1059` feeding `phase.patternLength = engine.cachedLength`.
+`phaseStepFor` then seats the result at `startStep`.
+
+So **one full 0–10V sweep spans exactly the active global length, and 0V is the window's first
+step**. Phase voltage means a *fraction of the phrase*: 2V is 20% through the pattern whatever its
+length. Out-of-range is unreachable — the ramp IS the window.
+
+This was never ruled. The span was `plen`-based from the start; the PPQN_48 change converted the
+units from sixteenths to steps and was explicitly bit-identical at 24. It is inherited, not chosen.
+`DRIVING_PHASE_FROM_BITWIG.md` documents the user-facing consequence — one knob sweep advances one
+bar — and the recipe there drives it from a transport-locked Bitwig **Phasor** at a ratio, which is
+the stretch model end to end.
+
+### The alternative
+
+0–10V addresses the full 32-step ring (`kMaxPatternSteps`, and `kMaskRing` is that same constant);
+global length and offset bound a sub-range of it. Step duration becomes fixed relative to the sweep,
+and a window shorter than the ring leaves part of the sweep outside it — which is where
+*"transport should not move"* (§6D) applies and only there.
+
+**Rodney's offset case isolates the second axis.** Global length 32, offset 16: each step is
+10/32 = 0.3125V, so the window starts at 5V exactly. At length 32 the window wraps the whole ring,
+so nothing is out of range — the offset alone relocates the boundary, from 0V to 5V.
+
+**This is why the span mode and the latch are the same question.** Under stretch the phrase boundary
+is *always* at 0V, by construction, whatever the offset — which is exactly the "phase has no logical
+entry point other than 0V/10V" problem §6D is trying to solve. Under the absolute map the boundary
+lands where the transport puts it. The mode is what gives the latch a transport-derived home.
+
+### Prior art — both models ship
+
+- **ZZC Phaseque** (the precedent already studied for direction sensing) is stretch. Its Phase Clock
+  mode takes 0–10V and *"only one phase period is scaled over the all pattern"*, with a per-pattern
+  RESO setting how many phase cycles play it start to end — stretch with a ratio, not an absolute
+  address.
+- **Bitwig's Step Access**, in the Phase category, is the absolute model with our vocabulary: the
+  Range parameter matches the length of the data being accessed, Length sets how many steps are
+  reached, Offset the first one. Range ≈ our ring, Length ≈ `cachedLength`, Offset ≈ `startStep`.
+  It anchors to bar 1 beat 1 — the transport, not the signal's geometry, which is the same
+  conclusion §6D reaches for the same reason.
+- Bitwig's Data lookup modules (Steps, Gates, Pitches) are read by incoming phase; the user guide
+  does not state how they divide it, so that one is **unverified**, not evidence either way.
+
+So stretch is the commoner convention and absolute is a real, shipping alternative. Both are valid,
+which argues for a mode rather than a replacement — the existing Bitwig workflow in
+`DRIVING_PHASE_FROM_BITWIG.md` depends on stretch and must keep working.
+
+### The sub-phase tier IS affected — correction
+
+A first pass claimed the sub-phase tier has no window of its own, so the choice could not apply to
+it. Rodney: *"Since subphase relates to global transport it must be affected too."* Correct, and the
+reason is in the model comment at `PhaseEngine.hpp:368`:
+
+```
+rF = regionSixteenths / patternLength      (the region as a span fraction)
+```
+
+The sub-phase's region is expressed as a **fraction of the transport span**, and `rF` is computed
+from `PPB` at `:422`. Redefine the span and `rF` changes with it: at a 16-step pattern a bar-region
+is the whole span today (`rF = 1`); against a 32-step ring it would be half (`rF = 0.5`). The
+sub-phase does not need a window of its own to be affected — its coordinate is derived from the
+transport's.
+
+So this is **one mode, necessarily**, not a per-input switch. Not a design preference: the two tiers
+share the span that the mode redefines.
+
+(Had the tiers been independent, per-input would have been the consistent answer, since they already
+compose by product — `dirT · dirS` — rather than by enforcement, matching §6B. They are not
+independent here.)
+
+### Proposed next step
+
+A context menu option on Monsoon selecting the span mode, defaulting to today's stretch so nothing
+in flight changes. Still to decide before it can be built: whether `phaseStepFor` branches or the
+span constant alone changes; what the drift check does when the transport is parked outside the
+window (§6D — it will otherwise re-snap every pulse); and whether `phase.phaseInMax`, which already
+scales the unpatched PHASE knob sweep, interacts with either mode.
+
+### Sub-phase design authority (for reference)
+
+- `PHASE_TIER_SYSTEM_IDEA.md` — IDEA 2, the decided model
+- `CC_PROMPT_PHASE_TIER.md` — Stage 2, the build spec
+- `PHASE_TIER_PLAN.md` — the implementation map
+- `PHASE_POSITION_SPAN_SPEC.md`, `PHASE_DISTRIBUTION_SPEC.md` — span and distribution
+
+---
+
 ## 7. SUGGESTED ORDER
 
 Each with a reproduce-first test, failing before and passing after, per CLAUDE.md.
