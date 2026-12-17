@@ -330,6 +330,24 @@ the record of what the change was and why the per-voice tap forced publish-both-
   When a mechanism is replaced, delete the old store in the same change — a plausible-looking array that
   nothing reads is the raw material for the next lying abstraction.
 
+- A SELF-CONSISTENT FRAME PRODUCES NO MISMATCH, SO MEASUREMENT CANNOT FIND IT (2026-12-17 — Rodney
+  found the step-vs-playhead distinction; CC did not, across a whole day of measuring the right
+  code). The UAS anchor had been reworked three times — edge, then entry-extreme, then rotation —
+  and every fix was correct by its own lights. The tests passed, the code and the comments agreed
+  with each other, and every expectation CC generated came out of the SAME framing the code used,
+  so no number anywhere was wrong. The error was in what the words claimed: "the playhead is at the
+  end of step 8 and playing step 1" cannot be true of a row travelling backward, because at that
+  boundary going backward you have just left step 1 and are entering step 8. Rodney found it by
+  stating the claim physically and noticing it was nonsense. Two rules follow.
+  - REPEATED REWORK IN ONE PLACE IS DATA ABOUT THE FRAMING, not just project history. Three correct
+    fixes to one anchor with the confusion still returning means the words are wrong, not the
+    numbers. Read a file header's history of superseded laws as a symptom, not as background.
+  - PROBES THAT REPORT CELLS CANNOT SEE BOUNDARIES. Every probe printed "which cell is read at step
+    t", which makes "on cell R" and "at the boundary of R" indistinguishable. They only diverge
+    under reverse or at non-zero rotation — and essentially every measurement in this repo before
+    2026-12-17 used rotation 0 and forward, which is exactly where the distinction hides. Report
+    playhead position and boundary crossings, and test the asymmetric cases first.
+
 ## NEXT MAIN FOCUS — THE FOLD MODEL: SANDS FIRST, THEN STRAITS (revised 2026-12-02 evening)
 
 > **START HERE, 2026-12-05: `docs/design/CC_PROMPT_SANDS_ONE_COORDINATE_SOURCE.md`.**
