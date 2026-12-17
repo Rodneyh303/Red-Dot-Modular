@@ -705,10 +705,55 @@ produced a per-sample re-snap strobe.
 
 ---
 
-## 6E. OPEN — WHAT 0–10V MEANS: SPAN MODE (stretch vs absolute)
+## 6E. SPAN MODE — WHAT 0–10V MEANS (recommended: span value, no park)
 
 Discovered 2026-12-17 while working the latch question. Rodney: *"We never really thoroughly went
 through this link before. My simple mental model was always 0 to 10v is 32 steps."*
+
+### RECOMMENDATION (2026-12-17) — keep the span value, drop park, let overflow fold
+
+**Make N settable, default Follow, and let `N > L` fold as `phaseStepFor` already does. Do not
+build the park subsystem.**
+
+What changes: one binding at `Monsoon.cpp:1059`, where `phase.patternLength = engine.cachedLength`
+becomes a settable span with Follow as its default. Existing patches are bit-identical. What it
+buys is the one thing genuinely unavailable today — `N < L`, where a pattern takes `L / N` sweeps to
+complete, which is ZZC's RESO and has no current equivalent. It needs no overflow rule at all,
+because `N < L` cannot overflow. `N > L` folds for free.
+
+**Why not park.** Three reasons, the first Rodney's and the strongest.
+
+1. **It has no counterpart in the other two drivers.** Rodney: *"Neither clock mode nor gate mode is
+   intended to dwell outside the transport range with transport not moving."* In clock and gate the
+   window is a **fold bound** on a transport that always advances on an edge; nothing anywhere
+   treats it as a region the transport can sit outside of, frozen. Park would invent a state unique
+   to phase — and invent it in exactly the dimension this whole arc has been trying to unify. The
+   boundary law, the latch and the direction product were all about making the three drivers agree.
+   Park deliberately disagrees.
+
+2. **Its main justification dissolved.** §6D argued phase has no transport-derived entry point, only
+   the ramp's 0V/10V, and park's re-entry edge was going to supply one. But under stretch
+   `PPB = 6 × cachedLength` and `phaseStepFor` seats at `startStep`, so contPhase 0 maps to the
+   **first step of the window**. 0V is not an arbitrary electrical point that happens to be
+   available — it already *is* the phrase boundary, by construction. The latch has had somewhere
+   transport-meaningful to live all along. (That argument was mine, and several sections were built
+   on top of it before I noticed.)
+
+3. **Everything else it offers is generator-side, and cheaper there.** Fixed step duration
+   regardless of pattern length is Ø Scaler. Offset relocating the boundary in voltage is a phase
+   shift on the ramp. The burst-and-hold shape is Step Access against a 32-step window — patchable
+   today, no code. Bitwig solves out-of-range at the generator precisely because the generator knows
+   what it is emitting, while a receiver has to infer and refuse. Against that, park costs three
+   coordinated sites in the part of the engine where Slice-2B records a per-sample re-snap strobe
+   from this exact class of mistake.
+
+**What could reopen it.** The Step Access experiment in `DRIVING_PHASE_FROM_BITWIG.md`. If that
+module holds outside its Length window rather than wrapping early and repeating, then a shipping
+absolute-addressing module chose park, and that is worth weighing before closing the door. If it
+repeats, fold is confirmed by precedent as well as by cost.
+
+The analysis below is kept as written, including the park material, because the reasoning for
+rejecting it is only legible beside what it was rejecting.
 
 ### What it does today, and that it was never decided
 
