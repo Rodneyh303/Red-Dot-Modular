@@ -742,23 +742,50 @@ is *always* at 0V, by construction, whatever the offset — which is exactly the
 entry point other than 0V/10V" problem §6D is trying to solve. Under the absolute map the boundary
 lands where the transport puts it. The mode is what gives the latch a transport-derived home.
 
-### Prior art — both models ship
+### PRIOR ART — BOTH METHODS SHIP, AND ONE HOST SHIPS BOTH
 
-- **ZZC Phaseque** (the precedent already studied for direction sensing) is stretch. Its Phase Clock
-  mode takes 0–10V and *"only one phase period is scaled over the all pattern"*, with a per-pattern
-  RESO setting how many phase cycles play it start to end — stretch with a ratio, not an absolute
-  address.
-- **Bitwig's Step Access**, in the Phase category, is the absolute model with our vocabulary: the
-  Range parameter matches the length of the data being accessed, Length sets how many steps are
-  reached, Offset the first one. Range ≈ our ring, Length ≈ `cachedLength`, Offset ≈ `startStep`.
-  It anchors to bar 1 beat 1 — the transport, not the signal's geometry, which is the same
-  conclusion §6D reaches for the same reason.
-- Bitwig's Data lookup modules (Steps, Gates, Pitches) are read by incoming phase; the user guide
-  does not state how they divide it, so that one is **unverified**, not evidence either way.
+Checked against primary sources 2026-12-17 so the choice stays grounded rather than invented.
 
-So stretch is the commoner convention and absolute is a real, shipping alternative. Both are valid,
-which argues for a mode rather than a replacement — the existing Bitwig workflow in
-`DRIVING_PHASE_FROM_BITWIG.md` depends on stretch and must keep working.
+**ZZC Phaseque — stretch, with a ratio.** The precedent already studied for direction sensing. Its
+Phase Clock mode takes 0–10V, and the docs say one phase period is *"scaled over the all pattern"* —
+so the voltage places the playhead directly as a fraction of the pattern. Each of its 32 patterns
+carries a RESO setting controlling how many phase cycles are needed to play it start to end, which
+is `L / N` in our terms. So Phaseque spans the whole range `N ≤ L` and never offers an absolute step
+address.
+
+**Bitwig, the stretch end — Data lookup modules.** The Grid's Data category (Steps, Gates, Pitches,
+Triggers) is described as lookup modules read by incoming phase, and phase itself is defined as a
+unipolar signal from 0 to just below 1 for driving data lookup, with out-of-range input *wrapped*
+into it rather than refused. A third-party Bitwig explainer states plainly that such a module
+divides the device phase into equally spaced steps. **Sourcing caveat:** the equal-division wording
+is from that explainer, not the official guide, which does not spell out how Steps divides phase.
+Treat the direction as well-evidenced and the precise rule as secondary-sourced.
+
+**Bitwig, the absolute end — Step Access, in the Phase category.** A transport-relative phase
+generator for reaching particular step ranges. Its Range parameter is set to match the length of the
+data being accessed; Length sets how many steps are reached; Offset defines the first step accessed.
+Range ≈ our ring, Length ≈ `cachedLength`, Offset ≈ `startStep` — very nearly our vocabulary. Two
+further clauses matter here: it anchors to bar 1, beat 1, and it wraps only once its full step count
+has been reached, returning to the same position when triggered from any given bar or beat.
+
+**What that settles.** Both methods ship, and Bitwig ships both — as two separate modules, chosen by
+patching. Neither is a fringe reading. Our Follow sits at the Data-lookup end; N=32 with park sits at
+the Step Access end. That is an argument for offering both rather than picking one, and it is also
+why the existing workflow in `DRIVING_PHASE_FROM_BITWIG.md`, which drives Monsoon from a
+transport-locked Phasor at a ratio, must keep working whatever we add.
+
+**Step Access also confirms the anchor argument independently.** It takes its origin from the
+transport (bar 1, beat 1), not from the ramp's own geometry — the same conclusion §6D reaches from
+"phase has no other logical entry point than 0V/10V", arrived at by a different team for the same
+reason.
+
+**One thing that is NOT precedented: the park rule.** Bitwig solves the out-of-range problem at the
+*generator* — Step Access simply emits phase covering only the selected range, so nothing downstream
+ever receives an out-of-range address. Our proposal solves it at the *receiver*: the transport is
+handed a full-ring address and refuses to follow it outside the window. Same musical outcome,
+different architecture, and the difference is why the three-site park subsystem above has no
+counterpart to copy. Worth knowing before treating Step Access as a template — it is a precedent for
+the addressing model, not for how we would implement it.
 
 ### The sub-phase tier IS affected — correction
 
