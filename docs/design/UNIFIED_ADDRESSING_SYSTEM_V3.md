@@ -366,6 +366,13 @@ Rodney's words: *"mod point should be rotation point for both voice and probabil
 probability lane mods sync but possibly at a different time than lane mod moment"*, and *"we could
 still make the modulation interval depend on the count knob and sync the mod to the rotation."*
 
+**THERE ARE SEVEN PROBABILITY LANES, NOT FOUR** — Rodney, 2026-12-18: *"melody octave qmix
+variation legato rest and accent. The magnificent 7."* `dotModular::NUM_STRANDS == POLY_LANES == 7`
+(`LaneMapping.hpp:68`), the roster being `STRAND_MELODY`, `STRAND_OCTAVE`, `STRAND_QMIX`,
+`STRAND_VARIATION`, `STRAND_LEGATO`, `STRAND_RHYTHM` and `STRAND_ACCENT`. **Rest is spelled
+`STRAND_RHYTHM` in the enum** — the editor's `REST` maps to it by static_assert
+(`SandsVisualEditorV4.hpp:80`), which is the one name that does not read across. **[code]**
+
 The cadence has two separable parts, which is what makes it work in Follow:
 
 - **PHASE** — where in the lap the commit lands: the row's rotation point.
@@ -373,7 +380,7 @@ The cadence has two separable parts, which is what makes it work in Follow:
 
 **Why the row's rotation and not the row's own range edge.** Every lane under one voice re-anchors at
 the same instant, because they share the voice's range edge and each is at its rotation step there.
-So committing at rotation fires all four strands together, while committing at each lane's own range
+So committing at rotation fires all seven strands together, while committing at each lane's own range
 edge staggers them — `lane 3 rot 1` and `lane 5 rot 0` reach their own cell 1 at different ticks.
 Rodney chose the synchronised commit. It also preserves the intent behind the 2026-11-29c ruling
 (*"better than inexplicable mid-run modulation event time"*), whose stated reason was that the
@@ -390,7 +397,7 @@ is the re-anchor, and the knob already moves the re-anchor.
 
 **Per-lane N is a feature, and it settles the control's SCOPE.** Different N per lane makes the
 strands commit on different multiples, so the synchronised commit degrades to every
-`lcm(N_1..N_4)` laps — the staggering rejected above, arriving by another route, but chosen
+`lcm(N_1..N_7)` laps — the staggering rejected above, arriving by another route, but chosen
 deliberately. Rodney, 2026-12-18: *"That tension is a feature so no worries. Even without pendulum or
 pinpong, having different mod rates is another path to polyrhythms."*
 
