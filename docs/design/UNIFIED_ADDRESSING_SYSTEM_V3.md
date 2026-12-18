@@ -228,6 +228,27 @@ With the cap, **auto never exceeds 2**, because a capped lane's worst period is 
 the cap). So positions above 2 are expressive, not corrective, and 1-8 covers every corrective case
 several times over.
 
+### The same collapse one tier up — the VOICE lane (measured 2026-12-18)
+
+Rodney, 2026-12-18: *"So far I never saw ping pong or pendulum working for voice lane."* Measured on
+the #540/#541 engine, voice window authored to 8, Custom at both tiers where applicable:
+
+```
+  Phrase  Fwd   1 2 3 4 5 6 7 8 9 10 ...     Rev   32 31 30 29 ...
+  Phrase  Pend  1 2 3 4 5 6 7 8 9 10 ...   <- pure forward
+  Phrase  PiPo  1 2 3 4 5 6 7 8 9 10 ...   <- pure forward
+  Custom  Pend  1 2 3 4 5 6 7 8 7 6 5 4 3 2 1 2   <- correct
+  Custom  PiPo  1 2 3 4 5 6 7 8 8 7 6 5 4 3 2 1   <- correct
+  Follow  Rev / Pend / PiPo   all read 1 2 3 4 5 6 7 8 9 10 ...   <- direction discarded
+```
+
+**Two independent causes, not one.** In Phrase, `phraseWindow_` rewrites the voice window to the
+transport's 32, and a bounce over 32 has period 62 or 64, so it cannot complete inside one phrase and
+reads as pure forward — the lane-tier argument above, one tier up, and the case `auto = ceil(62/32) =
+2` exists for. In Follow, direction is discarded outright: that is **F1**, a separate bug, upstream of
+V3. Custom is the only mode where a voice bounce is audible today, which is why it has not been seen:
+it requires authoring a window.
+
 ### The seam
 
 Pingpong at the cap is exact: `2L = 2·Lv`, a perfect two-cycle tile. Pendulum at the cap is
@@ -241,7 +262,9 @@ one step at each turn — which makes it period `2L` and therefore a pingpong un
 
 ## 5. WHAT STILL HAS TO BE SETTLED
 
-**Which event the count counts — RULED 2026-12-17.**
+**THE UAS ANCHOR LAW — RULED 2026-12-17.** The question that forced this to a decision was
+which event the lap count counts, but the law rests on the two reasons below, not on the counting.
+Rodney confirmed the count itself on 2026-12-18: *"I agree lap counts should be lane edge."*
 
 > At every tier, the child's playhead is at the start of its ROTATION step (the end of the step
 > before) when the parent's playhead is at the parent's RANGE edge — with direction deciding which
@@ -298,6 +321,24 @@ unless the lane length divides the voice window:
 The two are separable: `lane 4 / Rev / rot 3` shows gap 1 with gap 2 absent; `lane 3 / Rev / rot 0`
 shows gap 2 with gap 1 absent.
 
+**Which boundary SIDE that is, in playhead terms.** Rodney asked (2026-12-18) whether a reversed
+lane sits at the right or the left edge of its rotation step. Neither, strictly: it is one instant with
+two names. With lane rotation 0 the rotation cell is 1; forward the lap is `1 2 3` and the playhead is at
+the LEFT edge of cell 1, reverse the lap is `3 2 1` and the playhead is at the RIGHT edge of cell 3. Cell 3
+and cell 1 are adjacent across the wrap, so the playhead has not moved — only the cell read first changes,
+which is `Reverse enters R-1`. **[measured 2026-12-18 on the landed #540 engine]**, voice window 8,
+lane 3 with its own knob Forward:
+
+```
+  voice FWD rot 0: voice 1 2 3 4 5 6 7 8 | lane 1 2 3 1 2 3 1 2
+  voice REV rot 0: voice 8 7 6 5 4 3 2 1 | lane 3 2 1 3 2 1 3 2
+  voice FWD rot 3: voice 4 5 6 7 8 1 2 3 | lane 1 2 3 1 2 1 2 3
+  voice REV rot 3: voice 3 2 1 8 7 6 5 4 | lane 1 3 2 3 2 1 3 2
+```
+
+The lane descends under a reversed voice even though its own knob reads Forward — that is §6B direction
+multiplication, the lane's knob being relative to its parent.
+
 **Beware the coincidental agreements.** Several configurations match by accident, because the shift
 between the lap edge and the range edge happens to be a multiple of the lane length —
 `lane 5 / Fwd / voiceRot 3` agrees for exactly that reason (shift 5, length 5). A test battery built
@@ -314,6 +355,81 @@ edge to rotation alignment… is now disproven."* The boundary law (#537) remove
 its source — voice Reverse with a forward lane now reads `8 7 6 5 4 3 2 1` at both tiers, dead in
 step. So the choice was re-made on merit rather than inherited, the same way `V2:46`'s
 saved-patch justification was struck.
+
+### THE LOR MODULATION CADENCE — RULED 2026-12-18
+
+> The modulation commits at the row's own ROTATION POINT, at every tier — the voice lane's mods at
+> the voice's rotation point, the probability lanes' mods at theirs. The resync multiple sets the
+> RATE: a row with resync N commits every N laps, not every lap.
+
+Rodney's words: *"mod point should be rotation point for both voice and probability lanes. All
+probability lane mods sync but possibly at a different time than lane mod moment"*, and *"we could
+still make the modulation interval depend on the count knob and sync the mod to the rotation."*
+
+The cadence has two separable parts, which is what makes it work in Follow:
+
+- **PHASE** — where in the lap the commit lands: the row's rotation point.
+- **RATE** — how often it lands: every N laps, from the resync control.
+
+**Why the row's rotation and not the row's own range edge.** Every lane under one voice re-anchors at
+the same instant, because they share the voice's range edge and each is at its rotation step there.
+So committing at rotation fires all four strands together, while committing at each lane's own range
+edge staggers them — `lane 3 rot 1` and `lane 5 rot 0` reach their own cell 1 at different ticks.
+Rodney chose the synchronised commit. It also preserves the intent behind the 2026-11-29c ruling
+(*"better than inexplicable mid-run modulation event time"*), whose stated reason was that the
+windows change exactly when the lanes restart their laps. Under the pre-#540 anchor that moment was
+the voice's rotation cell; under the anchor law it is the voice's range edge. **The intent survives
+the frame change; the landmark does not.** This is the third choice in this area whose justification
+moved when the frame moved, after the edge-to-rotation sync switch and the step-vs-playhead reading.
+
+**Why the rate follows the resync multiple.** A row with resync N restarts every N laps, so "every
+lap" stops meaning "restart". Sharper: N >= 2 exists so a figure longer than one lap can complete —
+a pendulum over 32 needs 62 steps. A length or rotation mod committing at lap 1 of 2 truncates the
+figure the control was added to permit. The knob needs no companion parameter for this: the cadence
+is the re-anchor, and the knob already moves the re-anchor.
+
+**Per-lane N is a feature, and it settles the control's SCOPE.** Different N per lane makes the
+strands commit on different multiples, so the synchronised commit degrades to every
+`lcm(N_1..N_4)` laps — the staggering rejected above, arriving by another route, but chosen
+deliberately. Rodney, 2026-12-18: *"That tension is a feature so no worries. Even without pendulum or
+pinpong, having different mod rates is another path to polyrhythms."*
+
+**Follow.** A Follow voice's L/O/R are inert (`SequencerEngine.hpp:1329` — the row is a
+pass-through), so the voice tier has no rotation point of its own and its commit rides the global
+phrase entry, which is what `voiceFrameEdgeLive_`'s identity branch already does
+(`pos_.phrasePos() == 0`). The LANE tier is not degenerate the same way: `effectiveLaneLor`
+(`:1779`) has no cycle-mode branch at all — no `phraseWindow_`, no identity check — so a lane's
+length and rotation stay live in every mode, Phrase's `laneFrameSlide` on the offset being the only
+mode-dependent term. **[measured 2026-12-18]** A lane under a Follow voice therefore has its own lap
+and its own rotation point, and both phase and rate apply with no voice re-anchor involved. Rodney,
+2026-12-18: *"In follow mode the probability lanes don't resync to voice. But we could still make the
+modulation interval depend on the count knob and sync the mod to the rotation."* Consequence worth
+feel-testing: that lap free-runs against the transport, so the commit moments drift relative to the
+phrase unless the lane length divides it. In Follow that is the only available behaviour, where in
+Cycle mode a dividing length brings it into alignment.
+
+### What the engine does today, measured against the cadence rule (2026-12-18)
+
+**The voice tier already matches.** `refreshVoiceLorLatches()` (`SequencerEngine.cpp:1098`) gates on
+`pos_.atPhraseEdge()`, and the anchor law makes the voice's rotation point the transport's range
+edge. *Not verified:* that `atPhraseEdge()` is the transport's range edge rather than a neighbouring
+tick. Read it before relying on this line.
+
+**Gap 3 — the lane tier fires at the voice's ROTATION CELL, not its RANGE EDGE.**
+`refreshLaneLatchesForVoice(v, ...)` (`:1183`) is gated by `voiceFrameEdgeLive_(v)`, whose CYCLE
+branch is explicitly the voice's rotation cell — the comment at `:1187` says so outright: *"the
+commit fires at the voice's ROTATION MOMENT — the step at which the voice READS its rotation cell
+(read cell == O + R)."* Under the anchor law the lane's rotation point is the voice's RANGE edge, so
+the commits are displaced by `R_voice`, and are correct only at `R_voice = 0` — the same term and the
+same cause as gap 1.
+
+`test_rotation_commit_gate` pins the pre-ruling landmark deliberately: it sweeps
+`authR : {1, 5, 20}`, so it is not passing by luck, and it needs re-aiming exactly as the three
+suites in #540 did.
+
+**Not yet read:** the second caller of `voiceFrameEdgeLive_` at `:1335`. If that one wants the
+rotation moment for an unrelated reason, the gate has to split into a "lane re-anchor" predicate and
+that use, so this is NOT assumed to be a one-line change to the CYCLE branch.
 
 **The free-run phase origin.** `V2:36-39` still applies unchanged: resync ∞ has no re-anchor event to
 set phase from, so "a free-run row begins at its ROTATION on its first tick, and two with identical
