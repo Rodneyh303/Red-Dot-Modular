@@ -403,10 +403,19 @@ length and rotation stay live in every mode, Phrase's `laneFrameSlide` on the of
 mode-dependent term. **[measured 2026-12-18]** A lane under a Follow voice therefore has its own lap
 and its own rotation point, and both phase and rate apply with no voice re-anchor involved. Rodney,
 2026-12-18: *"In follow mode the probability lanes don't resync to voice. But we could still make the
-modulation interval depend on the count knob and sync the mod to the rotation."* Consequence worth
-feel-testing: that lap free-runs against the transport, so the commit moments drift relative to the
-phrase unless the lane length divides it. In Follow that is the only available behaviour, where in
-Cycle mode a dividing length brings it into alignment.
+modulation interval depend on the count knob and sync the mod to the rotation."* **The mod is the SAME EVENT in both; only the re-seat differs.** Rodney,
+2026-12-18: *"Follow lane is intended to get same mod as cycle lanes just not resync."* The commit is
+defined on the lane's own coordinate either way — its rotation point, every N laps. Cycle mode
+re-seats that coordinate to the voice's range edge; Follow does not, so the lane's rotation point
+stops coinciding with the voice's range edge and the commit moments move relative to the phrase.
+That displacement IS the absence of resync. It is not a second behaviour to evaluate, and it does not
+change the cadence rule — which is why the rule needs no Follow clause at all.
+
+**There is no per-lane cycle mode in the engine today.** `voiceCycleModeEffective_`
+(`SequencerEngine.hpp:1310`) is per-voice, and `effectiveLaneLor` has no mode branch, so "a Follow
+lane" currently means a lane under a Follow voice; the lane inherits the row's mode. V3's
+one-control-per-level gives the lane tier its own mode and resync value, at which point a Follow lane
+under a Cycle voice becomes expressible and the paragraph above is what it must do. **[code]**
 
 ### What the engine does today, measured against the cadence rule (2026-12-18)
 
