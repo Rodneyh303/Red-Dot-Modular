@@ -598,16 +598,20 @@ int main() {
         // O=5 R=7 (window 5..12): at global 1 the voice reads WINDOW-STEP 7 = phrase
         // 12, wrapping within 5..12 — reads 12,5,6,...,11,12,5,... Lane A = the mono
         // REST lane: L=4 O=1 R=3. Lane B = the mono MELODY lane: L=6 O=3 R=6. The
-        // lanes hit THEIR rotations exactly when the VOICE is on ITS ROTATION CELL
-        // (O + R mod L = 5 + 7 = read 12), which under the rotation law is where the
-        // lane frame is anchored — not at the window start (read 5), which was the
-        // retired entry-extreme law.
+        // lanes hit THEIR rotations exactly when the VOICE is at its RANGE EDGE — the
+        // window START, read O = 5 — which is where the lane frame is anchored under
+        // THE UAS ANCHOR RULING (Rodney, 2026-12-17). The rotation anchor this replaced
+        // put the hit on the voice's ROTATION CELL (O + R mod L = read 12) instead.
         static const int kVoiceReads[16] = {12,5,6,7,8,9,10,11,12,5,6,7,8,9,10,11};
-        // (ROTATION LAW 2026-11-30) both lane columns shifted when the lane frame moved
-        // from the entry-extreme anchor to the rotation anchor, wrapMod(wnow - R_v, L_v).
-        // The VOICE column is untouched - rotation still decides what the voice reads.
-        static const int kLaneA[16]      = {3,4,1,2,3,4,1,2,3,4,1,2,3,4,1,2};
-        static const int kLaneB[16]      = {6,7,8,3,4,5,6,7,6,7,8,3,4,5,6,7};
+        // (RE-PINNED 2026-12-17) both lane columns shifted again when the lane frame
+        // moved from the rotation anchor (wrapMod(wnow - R_v, L_v)) to wnow itself, which
+        // is 0 at the voice's RANGE edge. The VOICE column is untouched — rotation still
+        // decides what the voice reads, and that was never in question. These are not
+        // drifted goldens: the law they pin was replaced, and the replacement is checked
+        // below by property rather than by table.
+        //   WAS: A {3,4,1,2,…}  B {6,7,8,3,4,5,6,7,…}
+        static const int kLaneA[16]      = {2,3,4,1,2,3,4,1,2,3,4,1,2,3,4,1};
+        static const int kLaneB[16]      = {7,6,7,8,3,4,5,6,7,6,7,8,3,4,5,6};
         SequencerEngine eng; eng.reset();
         const auto M = dotModular::VoiceResolver::mono();
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;   // the Macro row: all voices follow
@@ -633,23 +637,26 @@ int main() {
         check(voiceOK, "STAGE2: the worked table — the voice reads exactly the doc's column");
         check(laneAOK, "STAGE2: the worked table — lane A (win 1..4, R=3) matches every row");
         check(laneBOK, "STAGE2: the worked table — lane B (win 3..8, R=6) matches every row");
-        // THE ANCHOR LAW (rotation form, 2026-11-30): the lanes read their R when the
-        // VOICE is on ITS ROTATION CELL — wherever in the phrase that falls. Change the
-        // voice R to 6 and the rotation cell moves with it (5 + 6 = 11), and the lanes'
-        // rotations move WITH it. That propagation is the point of the gate; only the
-        // landmark changed, from the window start to the rotation cell.
+        // THE ANCHOR LAW (THE UAS ANCHOR RULING, 2026-12-17): the lanes read their R when
+        // the VOICE is at its RANGE EDGE — the window START, read O — wherever in the
+        // phrase that falls. The landmark does not move with R; WHEN the voice reaches it
+        // does, so the voice's rotation still propagates to the lanes, in time rather than
+        // in cell. Change R to 6 and the lanes' rotation-hits move with it.
+        //   WAS, under the rotation anchor: the landmark was the voice's rotation cell
+        //   (O + R mod L), and the lanes sat on their R there instead.
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = 6;
-        const int vRotCell = 5 + (6 % 8);   // O + (R mod L) = 11
-        bool anchorOK = true; int atVoiceRot = 0;
+        const int vRangeEdge = 5;   // O — the window's first cell, the voice's range edge
+        bool anchorOK = true; int atRangeEdge = 0;
         for (int k = 0; k < 16; ++k) {
             eng.advancePlayhead(+1);
-            if (eng.voiceReadPosition(M) == vRotCell) {   // the voice on its rotation cell
-                ++atVoiceRot;
+            if (eng.voiceReadPosition(M) == vRangeEdge) {   // the voice at its range edge
+                ++atRangeEdge;
                 anchorOK = anchorOK && eng.getRhythmStep() == 3 && eng.getMelodyStep() == 6;
             }
         }
-        check(anchorOK && atVoiceRot == 2,
-              "STAGE2: lanes read their R exactly when the voice is on its rotation cell (voice R propagates)");
+        check(anchorOK && atRangeEdge == 2,
+              "STAGE2: lanes read their R exactly when the voice is at its RANGE EDGE (voice R "
+              "propagates — it moves WHEN the edge is reached)");
     }
     {
         // DIRECTION — the sign product falls out of the chain (voice dir is RELATIVE to
@@ -1569,18 +1576,19 @@ int main() {
               "CCFIX ROTATION: R clamps to 0..L-1 (authored 15/20 at L=8 land on 7) and reads as window position 7 at global 1");
     }
     {
-        // LANE ANCHOR (rotation form, 2026-11-30): a lane with R=k reads k when the VOICE
-        // is on ITS ROTATION CELL. The row L=8 O=5 R=2 under the mapped 16@5 global puts
-        // that cell at O + (R mod L) = 7, and the lane reads its R=3 there (global 1 and
-        // 9). The retired entry-extreme law looked for the window START instead (read 5,
-        // global 7 and 15), where the lane reads 1 — so the window start is the landmark
-        // that tells the two laws apart here, and the gate pins the edge reconstruction
-        // NOT hitting. The two landmarks coincide only at R_v = 0, which is why a suite
-        // run at R == 0 could not discriminate at all.
+        // LANE ANCHOR (THE UAS ANCHOR RULING, Rodney 2026-12-17 — RE-PINNED, the
+        // assertions below are INVERTED from what they were): a lane with R=k reads k
+        // when the VOICE is at its RANGE EDGE — the window START. The row L=8 O=5 R=2
+        // under the mapped 16@5 global puts that at read O = 5, and the lane reads its
+        // R=3 there. The rotation anchor this replaced looked at the voice's ROTATION
+        // CELL instead, O + (R mod L) = 7.
         //
-        // This rig's voice happens to be ON its rotation cell at global step 1 (read
-        // 7 = O + R), so "not at global step 1" — what this gate pinned under the edge
-        // law — is no longer a statement about anchoring in this rig at all.
+        // THE DISCRIMINATING LANDMARK IS UNCHANGED, ONLY WHICH SIDE PASSES. This gate
+        // exists because the two landmarks coincide at R_v = 0 and nowhere else — as the
+        // previous version of this comment already said, "a suite run at R == 0 could not
+        // discriminate at all". That turned out to be the whole story of how the rotation
+        // anchor survived: essentially every measurement taken against this engine used
+        // R = 0. Keep this gate at R != 0 whatever law it pins.
         SequencerEngine eng; eng.reset();
         eng.updateWindow(16.f, 0.f, false, 5.f, false, false);
         eng.macroVoiceLorRef(SequencerEngine::LOR_LEN) = 8;
@@ -1590,23 +1598,23 @@ int main() {
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_OFF) = 1;
         eng.lorRef(dotModular::STRAND_RHYTHM, SequencerEngine::LOR_ROT) = 2;   // anchor-form (3-1) mod 4
         bool anchorOK = true; int atRotCell = 0, atWindowStart = 0;
-        const int vRotCell    = 5 + (2 % 8);   // O + (R mod L) = 7, the rotation law's cell
-        const int vWindowStart = 5;            // O, where the retired entry-extreme law looked
+        const int vRotCell    = 5 + (2 % 8);   // O + (R mod L) = 7, the retired rotation cell
+        const int vWindowStart = 5;            // O, the voice's RANGE EDGE — the ruling's landmark
         for (int k = 0; k < 16; ++k) {
             eng.advancePlayhead(+1);
             const int rp = eng.voiceReadPosition(dotModular::VoiceResolver::mono());
-            if (rp == vRotCell) {   // the voice on its rotation cell (read = O + R, no offG)
-                ++atRotCell;
+            if (rp == vWindowStart) {   // the voice at its range edge
+                ++atWindowStart;
                 anchorOK = anchorOK && eng.getRhythmStep() == 3;   // the lane's R
             }
-            if (rp == vWindowStart) {   // the edge reconstruction must NOT hit here
-                ++atWindowStart;
+            if (rp == vRotCell) {   // the rotation-anchor reconstruction must NOT hit here
+                ++atRotCell;
                 anchorOK = anchorOK && eng.getRhythmStep() != 3;
             }
         }
         check(anchorOK && atRotCell == 2 && atWindowStart == 2,
-              "CCFIX LANE ANCHOR: the lane reads its R when the voice is on its rotation cell "
-              "(read 7), not at the window start (read 5) the retired edge law used");
+              "CCFIX LANE ANCHOR: the lane reads its R when the voice is at its RANGE EDGE "
+              "(read 5), not at the rotation cell (read 7) the retired rotation anchor used");
     }
     {
         // PAINTED vs ROTATION, gate 1 (the sweep): the painted figure does NOT move as

@@ -1461,8 +1461,9 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
     // PASS on the pre-refactor branch); this is the mandated hygiene so the
     // loop can never diverge from the one addressing convention.
     int frameStep[kVoiceSlots] = {};   // the frame's NORMALIZED musical step (the lane-sign shift)
-    LaneDir frameDir[kVoiceSlots];     // (GAP 2) the driver row's direction, for the lane's entry side
-    for (int i = 0; i < kVoiceSlots; ++i) frameDir[i] = LaneDir::Forward;
+    LaneDir frameDir[kVoiceSlots];     // (GAP 2) the driver row's direction — goes in the lane's COORDINATE
+    int     frameLen[kVoiceSlots];     // (GAP 2) the driver row's window length, to count steps since its anchor
+    for (int i = 0; i < kVoiceSlots; ++i) { frameDir[i] = LaneDir::Forward; frameLen[i] = 1; }
     int frameT0[kVoiceSlots]   = {};   // the frame's t0 representative for the lane derives
     for (int vn = dotModular::VoiceResolver::kMonoVoice; vn <= dotModular::VoiceResolver::kLastVoice; ++vn) {
         const int v = dotModular::VoiceResolver::voiceSlot(vn);   // the storage slot (V1→0 … V16→15)
@@ -1572,7 +1573,8 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         if (dstep > 0)      voiceSign_[v] = +1;
         else if (dstep < 0) voiceSign_[v] = -1;
         frameStep[v] = (int)dstep;
-        frameDir[v]  = vd;   // (GAP 2) the parent's travel, composed with the lane's own below
+        frameDir[v]  = vd;   // (GAP 2) the parent's travel — see laneCoord below
+        frameLen[v]  = L;
         // (CC_PROMPT_REVERSE_PROBLANE_ROTATION_EDGE, UPDATE 2) THE PHASE-COUPLING
         // ANCHOR: the mapped row's lanes hang off the ENTRY-ANCHORED frame value —
         // wnow minus the direction-entry edge (walkEdge: 0 forward / L-1 reverse) —
@@ -1625,6 +1627,34 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // together all 36 configurations match the ruling.
         frameT0[v]   = (int)(abs1Read ? wnow : wrapMod(wnow - walkEdge(vd, L), L));
     }
+    // (GAP 2 — THE UAS ANCHOR RULING, Rodney 2026-12-17) THE LANE'S COORDINATE.
+    //
+    // A lane under a REVERSED driver was walking FORWARD over a coordinate that counted
+    // DOWN — and frameT0 is a position wrapped into [0, L), so it ran 0, L-1, L-2, … and
+    // jumped by L one step after the anchor. A lane whose length divides L steps over the
+    // jump onto the same cell and nothing shows; at 3 or 5 under an 8 it lands wrong either
+    // side of it, every lap. That was gap 2, and it is not an entry offset: it is the
+    // coordinate, so no shift at the tick could fix it (two were tried and measured).
+    //
+    // The composition belongs in different places. The PARENT's direction goes in the
+    // COORDINATE — negate it and the lane's own walk runs backward through the lap,
+    // monotonically, with the only jump at the lap boundary where the re-anchor belongs
+    // (the 3 3 2 truncation, which is the ruling). The LANE's own knob stays in `d`.
+    // Together they give the multiplicative rule of §6B for free: parent Rev x lane Rev is
+    // net forward because the two negations cancel, with nothing testing for it.
+    //
+    // The -(k+1) rather than -k is the boundary law: a row travelling backward enters the
+    // FAR side of its rotation boundary. A Reverse-KNOB lane already gets that from
+    // walkFold (walkFold(Rev,1,len) == -1 == R-1); this gives it to a lane reversed by its
+    // PARENT, which is the half #537 never reached. Checked over all four monotone
+    // combinations and over Pendulum and PingPong, which are evaluated at the negated
+    // coordinate rather than special-cased.
+    auto laneCoord = [&](int v, int64_t t0) -> int64_t {
+        if (voiceLorIdentity(v) || frameDir[v] != LaneDir::Reverse) return t0;   // pass-through, or forward driver
+        const int Lp = frameLen[v] > 0 ? frameLen[v] : 1;
+        const int64_t k = wrapMod(-t0, Lp);     // steps since the driver's range-edge anchor
+        return -(k + 1);
+    };
     // ── the lane walks (the positions every reader consumes + the UI sign cues) ──
     // (GAP 2 — THE UAS ANCHOR RULING, Rodney 2026-12-17) netRev is the lane's NET travel:
     // its own knob composed with its driver row's, the multiplicative rule ruled in
@@ -1634,14 +1664,13 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
     // (shift 0), which is why gap 1 and gap 2 are separable and were measured separately.
     // Without this the lane sat on its R at the voice's LEFT extreme in BOTH directions,
     // which test_problane_phase_coupling's header calls "the bug" for the reverse half.
-    auto laneRecomp = [&](LaneDir d, int len, int64_t t0rep, int motionNorm, bool netRev, int& tickOut, int& signOut) {
+    auto laneRecomp = [&](LaneDir d, int len, int64_t t0rep, int motionNorm, int& tickOut, int& signOut) {
         const int P = walkPeriod(d, len);
         // The position: the walk formula AT the driver's t0 representative, wrapped by
         // the lane's OWN length (the old recomp's local wrap; pendulum/pingpong are
         // already in [0, L−1]).
         const int64_t cur = walkFold(d, t0rep + 1, len);
         tickOut = (int)(((cur % len) + len) % len);
-        if (netRev) tickOut = (tickOut + len - 1) % len;   // (GAP 2) enter R-1, not R
         // The sign: the walk value one NORMALIZED musical step back (the raw formula
         // values — the difference is congruence-shift-invariant, so this is the old
         // f(tN) − f(tP) exactly). delta 0 = the endpoint repeat: keep the previous sign.
@@ -1664,16 +1693,12 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         const LaneSeed mono = laneSeed(LaneWin::Mono, l, 0, passG, wG, offG, lenG, frameT0, macroFrameT0);
         int lm, lom, rm; LaneDir dm;
         effectiveMonoLaneLor(l, lm, lom, rm, dm);
-        laneRecomp(dm, mono.len, mono.t0, frameStep[0],
-                   (frameDir[0] == LaneDir::Reverse) != (dm == LaneDir::Reverse),
-                   laneTick_[l], laneSign_[l]);
+        laneRecomp(dm, mono.len, laneCoord(0, mono.t0), frameStep[0], laneTick_[l], laneSign_[l]);
         for (int v = 1; v <= numPolyVoices; ++v) {
             const LaneSeed vs = laneSeed(LaneWin::Poly, l, v, passG, wG, offG, lenG, frameT0, macroFrameT0);
             int lv, lov, rv; LaneDir dv;
             effectiveLaneLor(VoiceResolver::slot(v + 1), strandLaneId(l), lv, lov, rv, dv);
-            laneRecomp(dv, vs.len, vs.t0, frameStep[v],
-                       (frameDir[v] == LaneDir::Reverse) != (dv == LaneDir::Reverse),
-                       laneTickV_[v][l], laneSignV_[v][l]);
+            laneRecomp(dv, vs.len, laneCoord(v, vs.t0), frameStep[v], laneTickV_[v][l], laneSignV_[v][l]);
         }
     }
     // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the Macro lanes' derive loop is GONE with
