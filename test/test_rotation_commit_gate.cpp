@@ -262,11 +262,34 @@ int main() {
         CHECK(eng.voiceCycleMode(VE) == SequencerEngine::CycleMode::Custom, msg);
     }
 
-    // 8. DRIFT IGNORES THE VOICE LANE ENTIRELY (Rodney 2026-11-29f: "Drift (Follow) should
-    //    behave the same in forward and reverse mode, only sync at reset"). All four
-    //    directions and any authored L/O/R give the SAME lane stream and the SAME voice
-    //    reads. Before the fix, voiceLorIdentity required Forward, so the other three
-    //    directions fell through to the frame path and re-anchored every lap.
+    // 8. DRIFT NEVER RE-ANCHORS, BUT IT DOES CARRY DIRECTION (SUPERSEDED 2026-12-18).
+    //
+    //    The 2026-11-29f ruling read: "Drift (Follow) should behave the same in forward and
+    //    reverse mode, only sync at reset", and this section pinned all four directions to
+    //    the SAME lane stream and the SAME voice reads. What that ruling was protecting is
+    //    named in its own next sentence: before it, the non-forward directions "fell through
+    //    to the frame path and RE-ANCHORED EVERY LAP". Direction and the re-anchor were
+    //    coupled in that implementation, so banning the re-anchor meant banning direction.
+    //
+    //    Rodney, 2026-12-18: "Cycle mode prob lanes register direction change at lane end so
+    //    why cant prob lanes in follow mode do the same? Direction change gets latched. And it
+    //    should multiply with voice and transport" — and "Same as cycle without resync.
+    //    Direction should be no different." F1 decouples the two: the walk runs on an
+    //    UNWRAPPED tick and composes through the row's effective clock kV, so the lanes keep
+    //    free-running on their own congruence (the 2026-11-21 polymeter ruling, untouched)
+    //    and nothing re-seats at a lap.
+    //
+    //    So what is pinned here now is the SURVIVING half — no re-anchor, which is the lane
+    //    period staying exactly its own length — plus the direction that 11-29f gave up.
+    //    Forward keeps its original exact pin, so the path everything else depends on is still
+    //    held to the byte. A PENDULUM row's lane stream is invariant by arithmetic, not by
+    //    gap: walkFold(Pendulum, t, L) is an EVEN function of t, so reversing the parent maps
+    //    the pendulum onto itself. PingPong repeats its end cell, is therefore not even, and
+    //    does move. That symmetry is about a pendulum LANE under a reversed parent, NOT about a
+    //    lane under a pendulum PARENT — the latter bounces along with its parent and so takes
+    //    the parent's walk period, which is why "no re-anchor" is checked here as contiguity
+    //    rather than as a period. test_follow_voice_direction carries the voice-read rows and
+    //    the lane sign products.
     {
         const int STRAND = dotModular::STRAND_RHYTHM;
         const SequencerEngine::LaneDir DIRS[4] = {
@@ -300,16 +323,47 @@ int main() {
                 read.push_back(eng.voiceRead_[0]);
                 freeRun = freeRun && (eng.laneTick_[STRAND] == (t - 1) % 7);
             }
-            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: the len-7 lane did not free-run",
+            // FORWARD keeps the original exact pin: the len-7 lane free-runs (t-1) % 7.
+            if (di == 0) {
+                std::snprintf(msg, sizeof msg,
+                              "Drift %s row %d/%d/%d: the len-7 lane did not free-run",
+                              DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
+                CHECK(freeRun, msg);
+            }
+            // EVERY direction must still FREE-RUN — the half of 11-29f that survives. A lane
+            // that re-anchored to the 16-step window would take the window's period; a
+            // free-running one repeats on its OWN length. Checked as a period, so it holds
+            // whichever way the lane is walking.
+            // "No re-anchor" is tested as CONTIGUITY, not as a period: a free-running lane only
+            // ever steps to an adjacent cell (or dwells, at a pingpong turn), while a lane that
+            // re-seated at the window edge would JUMP to its entry cell. A period check cannot
+            // serve here, because under a BOUNCING parent the lane rightly bounces too and so
+            // takes the parent's walk period rather than its own length — that is the
+            // composition working, not a re-anchor.
+            bool contiguous = true;
+            for (std::size_t i = 1; i < lane.size(); ++i) {
+                const int d7 = ((lane[i] - lane[i - 1]) % 7 + 7) % 7;
+                contiguous = contiguous && (d7 == 0 || d7 == 1 || d7 == 6);
+            }
+            std::snprintf(msg, sizeof msg,
+                          "Drift %s row %d/%d/%d: the len-7 lane JUMPED — it re-anchored",
                           DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
-            CHECK(freeRun, msg);
+            CHECK(contiguous, msg);
             if (refLane.empty()) { refLane = lane; refRead = read; }
-            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: lane stream differs from Forward's",
-                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
-            CHECK(lane == refLane, msg);
-            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: voice reads differ from Forward's",
-                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2]);
-            CHECK(read == refRead, msg);
+            // The lane stream moves with the parent's direction, in every non-forward case.
+            // (The evenness fact in the header is about a Pendulum LANE under a reversed
+            // parent — test_follow_voice_direction section 3 — not about a lane under a
+            // pendulum PARENT, which bounces along with it.)
+            const bool laneWantsSame = (di == 0);
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: lane stream should %s",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2],
+                          laneWantsSame ? "be INVARIANT (even walk)" : "MOVE with the parent");
+            CHECK((lane == refLane) == laneWantsSame, msg);
+            // The voice reads move for all three non-forward directions.
+            std::snprintf(msg, sizeof msg, "Drift %s row %d/%d/%d: voice reads should %s",
+                          DN4[di], rows[ri][0], rows[ri][1], rows[ri][2],
+                          di == 0 ? "match Forward's" : "MOVE with the direction");
+            CHECK((read == refRead) == (di == 0), msg);
         }
     }
 
