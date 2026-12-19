@@ -1430,7 +1430,11 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // [0, L) by definition. Caught by test_macro_lane_seed gate 5b, which reads the
         // derived display view; the holder path maintains its phase incrementally and
         // hid it.
-        const int64_t macroLaneAnchor = abs1Read ? wnow : wrapMod(wnow - rho, L);
+        // (THE UAS ANCHOR RULING, Rodney 2026-12-17) the Macro twin of the per-voice anchor
+        // below: the child's rotation aligns to the PARENT'S RANGE EDGE, and wnow is 0 there.
+        // Both sites must carry the same law or the Macro strip drifts from the per-voice
+        // lanes -- the twin drift this file has been bitten by before.
+        const int64_t macroLaneAnchor = (int64_t)wnow;
         macroFrameT0    = macroLaneAnchor;   // every Macro lane's mapped seed (the laneSeed twin)
         macroFrameT0_   = macroLaneAnchor;   // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the display view's authority (macroLaneDisplay re-derives off this)
         macroFrameRead_ = frameReadCell(wnow, O, kMaskRing);   // ONE law: the frame value folded into the window (no offG — see frameReadCell)
@@ -1457,6 +1461,9 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
     // PASS on the pre-refactor branch); this is the mandated hygiene so the
     // loop can never diverge from the one addressing convention.
     int frameStep[kVoiceSlots] = {};   // the frame's NORMALIZED musical step (the lane-sign shift)
+    LaneDir frameDir[kVoiceSlots];     // (GAP 2) the driver row's direction — goes in the lane's COORDINATE
+    int     frameLen[kVoiceSlots];     // (GAP 2) the driver row's window length, to count steps since its anchor
+    for (int i = 0; i < kVoiceSlots; ++i) { frameDir[i] = LaneDir::Forward; frameLen[i] = 1; }
     int frameT0[kVoiceSlots]   = {};   // the frame's t0 representative for the lane derives
     for (int vn = dotModular::VoiceResolver::kMonoVoice; vn <= dotModular::VoiceResolver::kLastVoice; ++vn) {
         const int v = dotModular::VoiceResolver::voiceSlot(vn);   // the storage slot (V1→0 … V16→15)
@@ -1566,6 +1573,8 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         if (dstep > 0)      voiceSign_[v] = +1;
         else if (dstep < 0) voiceSign_[v] = -1;
         frameStep[v] = (int)dstep;
+        frameDir[v]  = vd;   // (GAP 2) the parent's travel — see laneCoord below
+        frameLen[v]  = L;
         // (CC_PROMPT_REVERSE_PROBLANE_ROTATION_EDGE, UPDATE 2) THE PHASE-COUPLING
         // ANCHOR: the mapped row's lanes hang off the ENTRY-ANCHORED frame value —
         // wnow minus the direction-entry edge (walkEdge: 0 forward / L-1 reverse) —
@@ -1582,11 +1591,79 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // feel-test). frameT0 feeds ONLY the lane seeds (laneSeed's mapped arm):
         // the strip read (voiceRead_), the sign cues, the commit edge and
         // voiceFrameEdgeLive_ all read wnow/pos_, untouched.
-        // (ROTATION-ALIGNMENT EXPERIMENT) the voice-frame twin of the macro anchor above:
-        // the lanes hang off the voice's ROTATION cell, not its direction-dependent entry edge.
-        frameT0[v]   = (int)(abs1Read ? wnow : wrapMod(wnow - rho, L));   // pure rotation law, wrapped into [0, L) (see the macro anchor note)
+        // (THE UAS ANCHOR RULING, Rodney 2026-12-17 — test_lane_anchor_range_edge)
+        //   "prob lane playhead is at the start of its rotation step (end of step before)
+        //    when voice lane playhead is at its edge ... voice lane playhead is at start of
+        //    its rotation step when transport is at its edge"
+        // The child's rotation aligns to the PARENT'S RANGE EDGE, with direction deciding
+        // which side of the boundary is read. wnow is the voice's READ position (the walk
+        // plus rho), so it is 0 exactly at the voice's range edge — hanging the lanes off
+        // wnow IS that rule, and it is the whole of this change.
+        //
+        // GAP 2 IS NOT FIXED HERE. A reversed lane should enter the far side of its OWN
+        // rotation boundary (its R-1, in its own length) - #537's boundary law carried down
+        // to this tier. That is a term at the LANE tier, not this one: subtracting the
+        // voice's entry edge in the VOICE's length was tried here and moved all 18 reverse
+        // cases without landing any of them on the ruling. Forward is unaffected either way
+        // (walkEdge is 0 forward), which is why this change is forward-only in effect.
+        //
+        // THIS REPLACES the rotation-alignment experiment, `wnow - rho`. That subtracted the
+        // rotation back out, which anchored the lanes to the voice's LAP edge instead — so
+        // the lane read identically at every voice rotation, and the voice's rotation did
+        // not reach the lanes at all. It was adopted to work around an off-by-one seen in
+        // voice reverse; #537 removed that off-by-one at its source (a reversed voice is now
+        // the exact retrograde), so the reason for it no longer holds. Rodney, 2026-12-17:
+        // "the reason we switched from edge to rotation alignment ... is now disproven."
+        //
+        // Consequence, intended: rotation COMPOSES down the tiers — the voice's rotation
+        // moves the lane's anchor — the additive analogue of the multiplicative direction
+        // composition ruled in DIRECTION_COMPOSITION_AUDIT.md §6B. Length and offset stay
+        // per-tier. ABS1 keeps the raw frame value: its geometry is the full phrase.
+        // Both entry terms are needed and they live at different tiers. walkEdge is the
+        // VOICE's: under reverse the voice crosses its range-edge boundary into cell L, so
+        // wnow is L-1 there, not 0 — subtracting it puts the anchor on the boundary in both
+        // directions. The LANE's own entry (its R-1 in its own length) is the netRev shift
+        // in laneRecomp below. Measured 2026-12-17: either term alone leaves reverse wrong;
+        // together all 36 configurations match the ruling.
+        frameT0[v]   = (int)(abs1Read ? wnow : wrapMod(wnow - walkEdge(vd, L), L));
     }
+    // (GAP 2 — THE UAS ANCHOR RULING, Rodney 2026-12-17) THE LANE'S COORDINATE.
+    //
+    // A lane under a REVERSED driver was walking FORWARD over a coordinate that counted
+    // DOWN — and frameT0 is a position wrapped into [0, L), so it ran 0, L-1, L-2, … and
+    // jumped by L one step after the anchor. A lane whose length divides L steps over the
+    // jump onto the same cell and nothing shows; at 3 or 5 under an 8 it lands wrong either
+    // side of it, every lap. That was gap 2, and it is not an entry offset: it is the
+    // coordinate, so no shift at the tick could fix it (two were tried and measured).
+    //
+    // The composition belongs in different places. The PARENT's direction goes in the
+    // COORDINATE — negate it and the lane's own walk runs backward through the lap,
+    // monotonically, with the only jump at the lap boundary where the re-anchor belongs
+    // (the 3 3 2 truncation, which is the ruling). The LANE's own knob stays in `d`.
+    // Together they give the multiplicative rule of §6B for free: parent Rev x lane Rev is
+    // net forward because the two negations cancel, with nothing testing for it.
+    //
+    // The -(k+1) rather than -k is the boundary law: a row travelling backward enters the
+    // FAR side of its rotation boundary. A Reverse-KNOB lane already gets that from
+    // walkFold (walkFold(Rev,1,len) == -1 == R-1); this gives it to a lane reversed by its
+    // PARENT, which is the half #537 never reached. Checked over all four monotone
+    // combinations and over Pendulum and PingPong, which are evaluated at the negated
+    // coordinate rather than special-cased.
+    auto laneCoord = [&](int v, int64_t t0) -> int64_t {
+        if (voiceLorIdentity(v) || frameDir[v] != LaneDir::Reverse) return t0;   // pass-through, or forward driver
+        const int Lp = frameLen[v] > 0 ? frameLen[v] : 1;
+        const int64_t k = wrapMod(-t0, Lp);     // steps since the driver's range-edge anchor
+        return -(k + 1);
+    };
     // ── the lane walks (the positions every reader consumes + the UI sign cues) ──
+    // (GAP 2 — THE UAS ANCHOR RULING, Rodney 2026-12-17) netRev is the lane's NET travel:
+    // its own knob composed with its driver row's, the multiplicative rule ruled in
+    // DIRECTION_COMPOSITION_AUDIT.md §6B. The boundary law (#537) says a row travelling
+    // backward enters the FAR side of its rotation boundary — its R-1, in its OWN length —
+    // so a net-reverse lane's whole walk shifts one cell back. Forward is untouched
+    // (shift 0), which is why gap 1 and gap 2 are separable and were measured separately.
+    // Without this the lane sat on its R at the voice's LEFT extreme in BOTH directions,
+    // which test_problane_phase_coupling's header calls "the bug" for the reverse half.
     auto laneRecomp = [&](LaneDir d, int len, int64_t t0rep, int motionNorm, int& tickOut, int& signOut) {
         const int P = walkPeriod(d, len);
         // The position: the walk formula AT the driver's t0 representative, wrapped by
@@ -1616,12 +1693,12 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         const LaneSeed mono = laneSeed(LaneWin::Mono, l, 0, passG, wG, offG, lenG, frameT0, macroFrameT0);
         int lm, lom, rm; LaneDir dm;
         effectiveMonoLaneLor(l, lm, lom, rm, dm);
-        laneRecomp(dm, mono.len, mono.t0, frameStep[0], laneTick_[l], laneSign_[l]);
+        laneRecomp(dm, mono.len, laneCoord(0, mono.t0), frameStep[0], laneTick_[l], laneSign_[l]);
         for (int v = 1; v <= numPolyVoices; ++v) {
             const LaneSeed vs = laneSeed(LaneWin::Poly, l, v, passG, wG, offG, lenG, frameT0, macroFrameT0);
             int lv, lov, rv; LaneDir dv;
             effectiveLaneLor(VoiceResolver::slot(v + 1), strandLaneId(l), lv, lov, rv, dv);
-            laneRecomp(dv, vs.len, vs.t0, frameStep[v], laneTickV_[v][l], laneSignV_[v][l]);
+            laneRecomp(dv, vs.len, laneCoord(v, vs.t0), frameStep[v], laneTickV_[v][l], laneSignV_[v][l]);
         }
     }
     // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the Macro lanes' derive loop is GONE with
