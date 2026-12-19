@@ -182,50 +182,80 @@ int main() {
             (void)holds;
         }
 
-        // ── T11b. PINGPONG: THE READ DWELLS BUT THE SIGN DOES NOT HOLD — OPEN ──────
-        //    Found by writing T11, 2026-12-19. walkFold(PingPong, t, L) genuinely REPEATS its
-        //    end cell, so the read dwells for one tick at each turn. The reported sign does not:
+        // ── T11b. THE DOUBLE-TAP LAW (Rodney 2026-12-19) ──────────────────────────
+        //    "Ping pong double tap basically means one tap in first direction and another in
+        //    next direction should just be seen as fwd then rev or rev then fwd. If fwd and rev
+        //    are ok so must ping pong."
         //
-        //        if (gd > 0)      voiceSign_[v] = +1;
-        //        else if (gd < 0) voiceSign_[v] = -1;
-        //                      // <- no else, so gd == 0 LEAVES THE PREVIOUS VALUE STANDING
+        //    Verified arithmetically before implementing: with netSteps RESET at each turn and
+        //    each run read with its OWN entry edge (0 forward, L-1 reverse), the net-steps law
+        //    reproduces the pingpong read exactly, all 18 ticks of an L=8 row. So pingpong is
+        //    forward-then-reverse with a reset at the turn, which is also 11-29f's "only sync at
+        //    reset" with the turn BEING the reset.
         //
-        //    Measured, transport 8, a Follow PingPong row:
+        //    What that fixes: the double tap's second cell is the FIRST STEP of the new run, so
+        //    the cue must carry the NEW run's direction. It used to carry the stale value from
+        //    the tick before, because the sign assignment has no else and a hold kept its old
+        //    value. Measured before the fix, transport 8, a Follow PingPong row:
         //        read : 1 2 3 4 5 6 7 8 8 7 6 5 4 3 2 1 1 2
-        //        sign : 0 1 1 1 1 1 1 1 1 -1 -1 -1 -1 -1 -1 -1 -1 1
-        //    At the turn the read repeats 8 while the sign still says +1 — the stale value from
-        //    the tick before. Accumulating that sign as netSteps therefore drifts by one step at
-        //    every turn, which is why PingPong fails the read law above.
+        //        sign : 0 1 1 1 1 1 1 1 1 -1 -1 -1 -1 -1 -1 -1 -1 1   <- +1 on the second 8
+        //    and after:
+        //        sign : 1 1 1 1 1 1 1 1 -1 -1 -1 -1 -1 -1 -1 -1 1 1   <- -1, the new run
         //
-        //    THIS IS NOT SIMPLY A MISSING else. voiceSign_ serves two purposes: a DISPLAY CUE,
-        //    where keeping the last direction through a hold is defensible, and the STEP
-        //    ACCUMULATOR the netSteps law needs, where a hold must read 0. The two want opposite
-        //    things from one variable, and the omission predates F1 — F1 only made gd == 0
-        //    reachable for a voice row, since before it no voice row ever actually dwelt.
-        //    Rodney's call: blank the cue on a hold, or split the cue from the accumulator.
-        //    Current behaviour is pinned so neither gets changed by accident.
+        //    PINNED AS A CONSISTENCY LAW between two independent outputs, which holds for all
+        //    four directions without restating any one policy's walk:
+        //        a tick that MOVES  -> the cue equals the direction it moved
+        //        a tick that HOLDS  -> the cue equals the direction of the NEXT move
         {
-            auto S = VoiceResolver::slot(2);
-            eng.reset(); eng.numPolyVoices = 4;
-            eng.updateWindow((float)LF, 0.f, false, 0.f, 0.f, false);
-            eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
-            for (int vv = 0; vv < 16; ++vv)
-                eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
-            eng.macroVoiceLorDir_ = SequencerEngine::LaneDir::PingPong;
-            int dwells = 0, dwellsWithZeroSign = 0, prev = -1;
-            for (int t = 0; t < 40; ++t) {
-                eng.advancePlayhead(1, nullptr);
-                const int rd = eng.voiceReadPosition(S);
-                if (t > 0 && rd == prev) { ++dwells; if (eng.voiceReadSign(S) == 0) ++dwellsWithZeroSign; }
-                prev = rd;
+            const SequencerEngine::LaneDir D4[4] = {
+                SequencerEngine::LaneDir::Forward,  SequencerEngine::LaneDir::Reverse,
+                SequencerEngine::LaneDir::Pendulum, SequencerEngine::LaneDir::PingPong };
+            const char* N4[4] = { "Forward", "Reverse", "Pendulum", "PingPong" };
+            for (int di = 0; di < 4; ++di) {
+                auto S = VoiceResolver::slot(2);
+                eng.reset(); eng.numPolyVoices = 4;
+                eng.updateWindow((float)LF, 0.f, false, 0.f, 0.f, false);
+                eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+                for (int vv = 0; vv < 16; ++vv)
+                    eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
+                eng.macroVoiceLorDir_ = D4[di];
+                int rd[48], sg[48];
+                for (int t = 0; t < 48; ++t) {
+                    eng.advancePlayhead(1, nullptr);
+                    rd[t] = eng.voiceReadPosition(S);
+                    sg[t] = eng.voiceReadSign(S);
+                }
+                auto stepSign = [&](int a, int b) {           // wrap-aware position delta
+                    const int d = b - a;
+                    if (d == 0) return 0;
+                    if (d == 1 || d == -(LF - 1)) return +1;
+                    if (d == -1 || d == LF - 1)   return -1;
+                    return 99;                                 // a jump: not a single step
+                };
+                int bad = 0, holdsSeen = 0;
+                for (int t = 1; t < 47; ++t) {
+                    const int moved = stepSign(rd[t - 1], rd[t]);
+                    if (moved == 99) { ++bad; continue; }
+                    if (moved != 0) { if (sg[t] != moved) ++bad; }
+                    else {
+                        ++holdsSeen;
+                        const int next = stepSign(rd[t], rd[t + 1]);   // the new run's direction
+                        if (next != 99 && sg[t] != next) ++bad;
+                    }
+                }
+                std::snprintf(m, sizeof m,
+                    "T11b Follow %s: cue disagrees with the read at %d of 46 ticks (expect 0)",
+                    N4[di], bad);
+                CHECK(bad == 0, m);
+                if (D4[di] == SequencerEngine::LaneDir::PingPong) {
+                    // without a dwell the hold arm above is never exercised, so the law would
+                    // pass vacuously and the double-tap ruling would go untested
+                    std::snprintf(m, sizeof m,
+                        "T11b PingPong: no DWELL in 46 ticks, so the double-tap arm never ran (%d)",
+                        holdsSeen);
+                    CHECK(holdsSeen > 0, m);
+                }
             }
-            std::snprintf(m, sizeof m,
-                "T11b PingPong: the read should DWELL at each turn (%d dwells in 40, expect > 0)", dwells);
-            CHECK(dwells > 0, m);
-            std::snprintf(m, sizeof m,
-                "T11b PingPong: the sign is STICKY through the dwell — pinned as found, see the note "
-                "(%d of %d dwells reported 0; expect 0 until Rodney rules)", dwellsWithZeroSign, dwells);
-            CHECK(dwellsWithZeroSign == 0, m);
         }
     }
 

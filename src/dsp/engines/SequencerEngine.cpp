@@ -1517,6 +1517,7 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
             int Lf_, Of_, Rf_; LaneDir followDir;
             effectiveVoiceLor(v, Lf_, Of_, Rf_, followDir);
             const bool    followWalks = (followDir != LaneDir::Forward);
+            int           cueSign     = 0;   // set only at a bounce turn; see below
             const int64_t tAbsV       = transportTick_ + advanceOffset_[v];
             const int64_t wIdxV       = followWalks
                                       ? wrapMod(walkFold(followDir, tAbsV, lenG), lenG) : 0;
@@ -1548,8 +1549,25 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
                 // PingPong genuinely REPEATS its end cell, so dw == 0 at a turn is real and the
                 // lanes dwell with the parent for that tick — the one judgement call here.
                 gd = (dw > 1 || dw < -1) ? (dw > 0 ? -1 : +1) : dw;
+                if (gd == 0) {
+                    // (Rodney 2026-12-19) PINGPONG'S DOUBLE TAP: "one tap in first direction and
+                    // another in next direction ... should just be seen as fwd then rev or rev
+                    // then fwd. If fwd and rev are ok so must ping pong." The walk repeats its end
+                    // cell, so the POSITION delta is 0 — but the second tap is the FIRST STEP of
+                    // the new run, so the cue takes the new run's sign rather than the stale one
+                    // left standing from the tick before (the sign assignment below has no else,
+                    // so a hold used to keep its old value). VERIFIED: with netSteps reset at each
+                    // turn and each run read with its own entry edge (0 forward, L-1 reverse), the
+                    // net-steps law reproduces the pingpong read exactly — see
+                    // test_netsteps_model T11.
+                    const int64_t wNextV = wrapMod(walkFold(followDir, tAbsV + motionV, lenG), lenG);
+                    const int64_t dn     = wNextV - wIdxV;
+                    const int64_t dnNorm = (dn > 1 || dn < -1) ? (dn > 0 ? -1 : +1) : dn;
+                    cueSign = (dnNorm > 0) ? +1 : (dnNorm < 0) ? -1 : 0;
+                }
             }
-            if (gd > 0)      voiceSign_[v] = +1;
+            if (cueSign != 0) voiceSign_[v] = cueSign;   // the turn's NEW-run direction
+            else if (gd > 0) voiceSign_[v] = +1;
             else if (gd < 0) voiceSign_[v] = -1;
             frameStep[v] = (int)gd;
             // (F1 NOTE) NOT touched. laneSeed gives an identity row's lanes `phase` — their own
