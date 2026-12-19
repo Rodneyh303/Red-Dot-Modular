@@ -133,53 +133,59 @@ int main() {
         CHECK(bad==0,m);
     }
 
-    // ── T11. THE MODEL EXTENDS TO *FOLLOW* ROWS (F1, Rodney 2026-12-19: "Pin it") ──
-    //    Until F1 a Follow row had no direction, so there was nothing here to model. Now that
-    //    it walks, the same single signed counter should describe its read — with ONE extra
-    //    term, the ENTRY EDGE, because a reversed row enters at O + L - 1 rather than at O:
+    // ── T11. THE RETRACE GUARANTEE ON *FOLLOW* ROWS (F1, Rodney 2026-12-19) ──────
+    //    Until F1 a Follow row had no direction, so there was nothing here to test. Now that it
+    //    walks, it must obey the same rule as every other row — LANE_POSITION_MODEL.md:
     //
-    //        read = O + ((netSteps + entryEdge(d, L) + R + advanceOffset) mod L)
+    //        "position is a pure function of a signed index."
     //
-    //    For a Follow row O and R are inert, so this reduces to netSteps + entryEdge, mod the
-    //    TRANSPORT's window. Two independent engine outputs are cross-checked here: the read
-    //    cache, and the reported SIGN accumulated into netSteps. A row whose read moved while
-    //    its sign did not (or the reverse) fails, which is exactly the parent/child
-    //    disagreement that PINGPONG'S TURN DWELL would cause if the lane stepped at the turn
-    //    while the parent repeated its end cell. The dwell is the model's "0 per hold" case.
+    //    That rule already covers Pendulum and PingPong, which is the point of it. The doc's own
+    //    measured case is a len-4 pendulum:
+    //        closed form  fwd : 0 1 2 3 2 1 0      walker  fwd : 0 1 2 3 2 1 0
+    //        closed form  back: 0 1 2 3 2 1 0      walker  back: 3 0 3 0 3 0   <- garbage
+    //    A walker is an integrator whose update rule is time-asymmetric (the bounce test fires on
+    //    one side), so running it backward runs a DIFFERENT SYSTEM.
     //
-    //    entryEdge is written out BY HAND rather than taken from the engine's own walkEdge, so
-    //    this predicts the read from the law instead of restating the implementation.
+    //    SO THIS IS TESTED AS A RETRACE, NOT AS AN ACCUMULATION. An earlier version of this
+    //    section summed the reported sign into a netSteps counter and needed an entry-edge term
+    //    to fix up the indexing — which is a walker, and it passed for Pendulum only because
+    //    summing +/-1 happens to reproduce a triangle. Driving forward and then back is the
+    //    property the rule actually asserts, and it is what would catch a walker if one were ever
+    //    reintroduced. (CC_PROMPT_CLOCK_GATE_REVERSE.md states the stronger reason it holds at
+    //    all: draw content is a pure function of an ADDRESSABLE counter, so "the route taken to
+    //    get there does not matter" — it survives runs of different lengths, scrubs, and the
+    //    drive-mode handover, where snapTo re-seeds as a position authority.)
     {
         const int LF = 8;
-        const SequencerEngine::LaneDir DIRS4[4] = {
+        const SequencerEngine::LaneDir D4[4] = {
             SequencerEngine::LaneDir::Forward,  SequencerEngine::LaneDir::Reverse,
             SequencerEngine::LaneDir::Pendulum, SequencerEngine::LaneDir::PingPong };
-        const char* DNAMES[4] = { "Forward", "Reverse", "Pendulum", "PingPong" };
-        // PINGPONG IS EXCLUDED FROM THE READ LAW HERE, and section B below says why.
-        for (int di = 0; di < 3; ++di) {
-            // the law's entry term: reverse enters the window's LAST step, the rest its first
-            const int entryEdge = (DIRS4[di] == SequencerEngine::LaneDir::Reverse) ? (LF - 1) : 0;
+        const char* N4[4] = { "Forward", "Reverse", "Pendulum", "PingPong" };
+        for (int di = 0; di < 4; ++di) {
             auto S = VoiceResolver::slot(2);
             eng.reset(); eng.numPolyVoices = 4;
             eng.updateWindow((float)LF, 0.f, false, 0.f, 0.f, false);
             eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
             for (int vv = 0; vv < 16; ++vv)
                 eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
-            eng.macroVoiceLorDir_ = DIRS4[di];
-            int64_t netSteps = 0;
-            int bad = 0, holds = 0;
-            for (int t = 0; t < 40; ++t) {
-                eng.advancePlayhead(1, nullptr);
-                if (t > 0) netSteps += eng.voiceReadSign(S);     // first motion only ENTERS
-                if (t > 0 && eng.voiceReadSign(S) == 0) ++holds;
-                const int want = (int)(((netSteps + entryEdge) % LF + LF) % LF);
-                if (eng.voiceReadPosition(S) != want) ++bad;
-            }
+            eng.macroVoiceLorDir_ = D4[di];
+            // settle the direction latch, then record the outbound reads
+            for (int t = 0; t < LF; ++t) eng.advancePlayhead(+1, nullptr);
+            int out[24];
+            for (int t = 0; t < 24; ++t) { eng.advancePlayhead(+1, nullptr); out[t] = eng.voiceReadPosition(S); }
+            // and walk the same ground backwards
+            int back[24];
+            for (int t = 23; t >= 0; --t) { eng.advancePlayhead(-1, nullptr); back[t] = eng.voiceReadPosition(S); }
+            int moved = 0, bad = 0;
+            for (int t = 1; t < 24; ++t) if (out[t] != out[0]) ++moved;
+            for (int t = 0; t < 23; ++t) if (back[t + 1] != out[t]) ++bad;
+            // "it retraced" is worthless if it never moved
+            std::snprintf(m, sizeof m, "T11 Follow %s: the forward run never moved", N4[di]);
+            CHECK(moved > 0, m);
             std::snprintf(m, sizeof m,
-                "T11 Follow %s: read != O + ((netSteps + entry) mod L) at %d of 40 ticks (expect 0)",
-                DNAMES[di], bad);
+                "T11 Follow %s: reverse did not retrace the forward reads at %d of 23 ticks (expect 0)",
+                N4[di], bad);
             CHECK(bad == 0, m);
-            (void)holds;
         }
 
         // ── T11b. THE DOUBLE-TAP LAW (Rodney 2026-12-19) ──────────────────────────
