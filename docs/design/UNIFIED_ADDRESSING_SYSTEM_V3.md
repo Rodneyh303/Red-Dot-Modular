@@ -39,6 +39,12 @@ coherent to its voice" is still expressible — it is voice ∞ / prob 1.
 
 ### Why Absolute shares the voice control
 
+> **REOPENED 2026-12-22 — the argument below rests on a premise retired on 2026-11-21.** It
+> assumes Absolute reads the full global phrase (model A). It does not; it keeps its own window
+> walk and only gates the output. So it HAS a period, and resync — and mod sync — can apply to
+> it. See "ABSOLUTE IS THE GATE AXIS" below. The conclusion may survive on other grounds; this
+> argument for it does not.
+
 Under Absolute the voice has no cycle of its own: it reads the full global phrase and the window
 becomes a mask (`V2:17`). So there is no voice period for a resync count to apply to, and
 `Absolute + resync 3` is not a meaningful state. A single enumerated control makes it
@@ -446,6 +452,111 @@ suites in #540 did.
 **Not yet read:** the second caller of `voiceFrameEdgeLive_` at `:1335`. If that one wants the
 rotation moment for an unrelated reason, the gate has to split into a "lane re-anchor" predicate and
 that use, so this is NOT assumed to be a one-line change to the CYCLE branch.
+
+### TWO CONTROLS: RESYNC AND MOD SYNC — RULED 2026-12-22
+
+> **Resync laps: 1-8 plus infinity. Mod sync: 1-8.** Independent. "So for example resync each 2
+> laps but mod each 1 or 3 or 4" (Rodney, 2026-12-22).
+
+**This supersedes the rate half of the 2026-12-18 cadence ruling.** That ruling's line — *"The knob
+needs no companion parameter for this: the cadence is the re-anchor, and the knob already moves the
+re-anchor"* — is exactly the companion parameter now being added. **What survives untouched is the
+PHASE half:** the commit still lands at the row's own rotation point. Only the coupling of the rate
+to the re-anchor goes.
+
+**Why two controls are better than one, beyond the extra freedom:** they dissolve the Follow carve-out.
+The 2026-12-18 section had to write Follow up as a special case — phase and rate being separable is
+what let the cadence rule apply there at all. With two controls, resync ∞ with mod 3 is an ordinary
+setting and Follow stops being special.
+
+**No infinity on the mod control.** Considered and rejected, 2026-12-22. The LOR CV holds two values:
+`laneLorCvPendMacro_`, refilled every control block from the input, and `laneLorCvMacro_`, written
+only at the commit gate; `effectiveMacroLaneLor` reads the committed one while the panel preview reads
+the pending one, and *"the gap between them IS the modulation wireframe"*
+(`SequencerEngine.hpp:1222-1224`). **[code]** So mod = ∞ would mean never committing: the wireframe
+would keep moving while the engine kept reading the last committed window. Audibly that is identical to
+not patching the CV at all, so it buys a display state and not a musical one — and it puts a non-rate
+value on the end of a control that otherwise means a rate. Rodney, asking the question that killed it:
+*"What cv if lor cv is frozen?"*
+
+**Resync past 2 is compositional, not corrective.** The window caps at 32 and the longest bounce period
+is `2 * 32 = 64`, so resync 2 is always enough for any figure to COMPLETE. Values 3-8 buy repetition,
+not fitting. Worth saying on the panel label.
+
+### What a mod landing mid-figure does — MEASURED 2026-12-22
+
+Setting mod below resync puts a commit inside an unfinished figure. Rodney, 2026-12-22: *"if mod is 1
+but resynch 2 and we have ping pong the return lap would potentially play over a different range or
+from a different rotation"*, and *"Change of offset would reverse through same length different
+steps."* Both correct, and the three items behave differently. Pingpong, window 8, resync 2, the mod
+landing at the turn (tick 8), shown as absolute ring steps:
+
+```
+  no mod          1 2 3 4 5 6 7 8 | 8 7 6 5 4 3 2 1
+  OFFSET   0->4   1 2 3 4 5 6 7 8 | 12 11 10 9 8 7 6 5
+  ROTATION 0->3   1 2 3 4 5 6 7 8 | 3 2 1 8 7 6 5 4
+  LENGTH   8->6   1 2 3 4 5 6 7 8 | 4 3 2 1 1 2 3 4
+  LENGTH   8->12  1 2 3 4 5 6 7 8 | 9 10 11 12 12 11 10 9
+```
+
+- **OFFSET relocates the figure intact.** Same geometry, same eight-step descent, different absolute
+  steps — the retrograde survives.
+- **ROTATION re-phases it.** Same absolute steps, different entry cell; still a proper retrograde.
+- **LENGTH reshapes it.** The turn point moves. At 8->6 the return starts from 4, bottoms out early and
+  climbs again from tick 12; at 8->12 it does not turn at all but keeps ascending, because tick 8 is
+  still in the outward half of a 12-wide pingpong.
+
+So two of the three are safe mid-figure and one is not. An earlier note in this chat called this
+"clipping the figure" — wrong: the figure completes, the two legs simply stop being each other's
+retrograde. This is the net-steps caveat appearing where it said it would, that purity holds BETWEEN
+position-authority events; a length mod is not a snap, but changing the fold has the same effect on the
+retrace.
+
+**[measured — closed-form arithmetic, NOT a driven engine test.]** No CV mod has been pushed through the
+real commit gate to confirm the engine lands on these cells. Do that before relying on the rows above.
+
+### ABSOLUTE IS THE GATE AXIS — model B ruled 2026-12-22, the rest still open
+
+**Model B is the way, confirmed.** Rodney, 2026-12-22: *"Right so B is definitely the way to go."* The
+two candidate reads were:
+
+- **A, retired:** content pinned to absolute global steps — the voice reads global step g, audible when
+  g is inside [O, O+L).
+- **B, live:** content is the voice's own window walk; only the AUDIBILITY is pinned to global steps.
+
+`outputMaskPasses` gates identically either way — *"All output-only gating against the global step; the
+READ is the base-mode law above (abs1 full phrase, cycle confined)"* (`SequencerEngine.hpp:1135`). So
+the two differ only in what is heard INSIDE the window, and they are identical at rotation 0, Forward,
+in lockstep. They diverge once the voice has a rotation, a direction, a resync, or Follow. **[code +
+measured]** Model B is already what runs: the 2026-11-21 ruling "[RESOLVED] CYCLE-CONSISTENT ABSOLUTE
+MODE" retired the full-phrase read, and `kRangeBaseReadsFullPhrase = false` keeps the dead branch only
+until the Rack feel-test passes.
+
+**Why that settles composition.** Under B, Absolute touches nothing in the read — it is a pure output
+gate — so it composes with Cycle and with Follow. Under A it REPLACES the read and so can compose with
+nothing. Rodney proposed the composition on 2026-12-22 (*"combine absolute voice lane behaviour with
+both the cycle and follow behaviours"*) and the engine already stores it that way: `maskKind_` is a
+separate per-voice array from `voiceCycleMode_`, and the painted overlay *"composes on either base"*.
+**[code]** What is left is a UI change — one exclusive list of base modes becomes a base mode plus a
+gate kind — not engine work.
+
+**TWO CORRECTIONS THIS FORCES IN THIS DOCUMENT.** The section "Why Absolute shares the voice control"
+argues from model A. It cites `V2:17` for *"it reads the full global phrase and the window becomes a
+mask"* and concludes *"there is no voice period for a resync count to apply to, and `Absolute + resync
+3` is not a meaningful state."* Under model B the voice keeps its own window walk, so it HAS a period
+and resync can apply to it — and with the two controls above, so can mod sync. That premise was retired
+on 2026-11-21, five days before the ruling built on it. **The conclusion may still be right for other
+reasons; the argument given for it is not. Treat it as reopened, not as settled.**
+
+**STILL TO CONSIDER PROPERLY — Rodney, 2026-12-22:** *"The one thing i really want to consider properly
+is absolute mode which is really an automatic gate and painted gate."* That reading matches `MaskKind`
+exactly: `MASK_CYCLE` the all-on degenerate gate, `MASK_DYNAMIC` the AUTOMATIC gate derived from the
+row's O/L each evaluation (abs1), `MASK_PAINTED` the PAINTED gate (abs2 static, abs3 rotation-sourced
+from the row's R). **[code]** So "Absolute" names two different gates, and the UI presents them
+alongside position modes as if all were siblings. Nothing is ruled here yet — the open questions are
+what the two gates should be called, whether they are one control or two, how they compose with each
+other as well as with the base mode, and whether `cycle ⊂ abs1 ⊂ abs2 ⊂ abs3` should surface as a
+containment at all or stay an implementation note.
 
 **The free-run phase origin.** `V2:36-39` still applies unchanged: resync ∞ has no re-anchor event to
 set phase from, so "a free-run row begins at its ROTATION on its first tick, and two with identical
