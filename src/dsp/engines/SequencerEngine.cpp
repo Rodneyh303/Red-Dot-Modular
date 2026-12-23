@@ -1158,7 +1158,13 @@ void SequencerEngine::tickHolders(int transportMotion, int signMotion, const int
             int Lk_, Ok_, Rk_; LaneDir fdK;
             effectiveVoiceLor(v, Lk_, Ok_, Rk_, fdK);
             if (fdK != LaneDir::Forward) {
-                const int  lenK = std::max(1, cachedLength);
+                // (2026-12-24) The row's EFFECTIVE length, not cachedLength. Identical today,
+                // because resolveCycle hands a Follow row the transport's L — but Rodney's
+                // intent is that Follow is the VOICE range with no resync ("follow was supposed
+                // to be voice, same as cycle but no resync"), and as-built Follow sits in the
+                // global-range cell instead. Reading the effective length is correct under both
+                // definitions, so correcting Follow's range will not need this touched again.
+                const int  lenK = std::max(1, Lk_);
                 const int64_t tA = transportTick_ + advanceOffset_[v];
                 const int64_t dw = wrapMod(walkFold(fdK, tA, lenK), lenK)
                                  - wrapMod(walkFold(fdK, tA - kV, lenK), lenK);
@@ -1518,9 +1524,15 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
             effectiveVoiceLor(v, Lf_, Of_, Rf_, followDir);
             const bool    followWalks = (followDir != LaneDir::Forward);
             int           cueSign     = 0;   // set only at a bounce turn; see below
+            // (2026-12-24) The ROW'S EFFECTIVE length, not the transport's. Identical today,
+            // since resolveCycle hands a Follow row the transport's L — but Rodney's intent is
+            // that Follow is the VOICE range with no resync ("follow was supposed to be voice,
+            // same as cycle but no resync"), and as-built Follow sits in the global-range cell.
+            // Reading the effective length is right under both definitions.
+            const int     lenF        = Lf_ > 0 ? Lf_ : lenG;
             const int64_t tAbsV       = transportTick_ + advanceOffset_[v];
             const int64_t wIdxV       = followWalks
-                                      ? wrapMod(walkFold(followDir, tAbsV, lenG), lenG) : 0;
+                                      ? wrapMod(walkFold(followDir, tAbsV, lenF), lenF) : 0;
             const int64_t wPlacedV    = wIdxV + (passG ? 0 : (int64_t)offG);
             if (!followWalks) {
                 voiceRead_[v] = (int)(((tNowV - 1) % kMaskRing + kMaskRing) % kMaskRing);
@@ -1543,7 +1555,7 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
                 // positional composition every other tier uses, with no direction-enum algebra
                 // and no re-seat: the lanes keep free-running on their own congruence (the
                 // 2026-11-21 polymeter ruling), they just free-run in the composed direction.
-                const int64_t wPrevV = wrapMod(walkFold(followDir, tAbsV - motionV, lenG), lenG);
+                const int64_t wPrevV = wrapMod(walkFold(followDir, tAbsV - motionV, lenF), lenF);
                 const int64_t dw     = wIdxV - wPrevV;
                 // A lap wrap reads as ±(lenG-1); normalise it to one step the walk's own way.
                 // PingPong genuinely REPEATS its end cell, so dw == 0 at a turn is real and the
@@ -1560,7 +1572,7 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
                     // turn and each run read with its own entry edge (0 forward, L-1 reverse), the
                     // net-steps law reproduces the pingpong read exactly — see
                     // test_netsteps_model T11.
-                    const int64_t wNextV = wrapMod(walkFold(followDir, tAbsV + motionV, lenG), lenG);
+                    const int64_t wNextV = wrapMod(walkFold(followDir, tAbsV + motionV, lenF), lenF);
                     const int64_t dn     = wNextV - wIdxV;
                     const int64_t dnNorm = (dn > 1 || dn < -1) ? (dn > 0 ? -1 : +1) : dn;
                     cueSign = (dnNorm > 0) ? +1 : (dnNorm < 0) ? -1 : 0;
