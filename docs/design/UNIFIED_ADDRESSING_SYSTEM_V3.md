@@ -558,6 +558,67 @@ what the two gates should be called, whether they are one control or two, how th
 other as well as with the base mode, and whether `cycle ⊂ abs1 ⊂ abs2 ⊂ abs3` should surface as a
 containment at all or stay an implementation note.
 
+### THE ENUM GOES, AND FOLLOW IS IN THE WRONG CELL — RULED 2026-12-23/24
+
+> **Drop `{ Phrase, Custom, Follow }`.** Rodney, 2026-12-23: *"If we actually have a phrase follow
+> custom enum it is too confusing and we should move to resync yes or no (finite or infinite) and
+> transport vs voice range."* The two controls replace it:
+>
+> - **RANGE SOURCE** — the transport's range, or the voice's own.
+> - **RESYNC** — finite (1-8) or infinite.
+>
+> plus MOD SYNC (1-8) from the ruling above.
+
+**FOLLOW WAS MEANT TO BE THE VOICE RANGE.** Rodney, 2026-12-24: *"follow was supposed to be voice,
+same as cycle but no resync."* As built it is not. **[measured 2026-12-24]** With the transport at 8
+and a voice authoring L=16, `effectiveVoiceLor` returns L=8 — `resolveCycle`'s Follow branch assigns
+`out.L = clampLen(transportLen)` and discards the authored window entirely. So:
+
+| | resync finite | resync infinite |
+|---|---|---|
+| **transport range** | Phrase | **Follow, as built** |
+| **voice range** | Custom | **Follow, as intended** |
+
+Section 2 of this document describes the as-built Follow accurately and therefore records a mode that
+is not the one it was meant to be. The two-axis move is not tidying — **it is the fix for a mode that
+was built in the wrong cell.**
+
+**One correction explains a chain of findings.** All three of these are consequences of Follow being
+sourced from the transport, and all three dissolve when it is sourced from the voice:
+- a Follow row's L/O/R are inert (`SequencerEngine.hpp:1329`) — because `resolveCycle` overwrote them
+- the AUTOMATIC GATE is a no-op in Follow — the gate's range is the whole phrase, so it never mutes
+- F1 had to walk the transport's window, since that is what the row's effective length was
+
+F1 (#542) no longer hardcodes `cachedLength` for this reason: the four walk sites read the row's
+effective length instead, which is identical today and correct under both definitions.
+
+### THE INTERSECTION RULING — 2026-12-24
+
+> **The voice range is NOT clamped into the transport range.** Rodney, 2026-12-24: *"Intersection"*.
+> The sounding set is the INTERSECTION of the voice range and the transport range, and resync decides
+> how many transport laps the voice range gets to traverse.
+
+This answers the "all modes should react similarly to global transport changes" clause of 2026-12-23
+by giving every cell one rule instead of a per-mode behaviour: a transport change alters which global
+steps exist, and nothing else. Authored values are never destroyed by a transport shrink; the parts of
+a voice range that fall outside simply do not sound.
+
+**[measured 2026-12-24]** The two cases it has to cover, both with the transport at 8:
+
+```
+  voice L=16 O=0  ->  effective L=16, reads  1 2 3 4 5 6 7 8 | 1 2 3 4   (cells 9-16 never sound)
+  voice L= 4 O=6  ->  effective L= 4, reads  7 8 9 10 7 8 9 10          (9 and 10 are ring cells
+                                                                         the global never visits)
+```
+
+- A voice range LONGER than the transport lap has its tail cut by the re-anchor. Resync >= 2 should
+  reach it. *(Predicted from the resync definition, NOT measured — resync does not exist yet.)*
+- A voice range OFFSET past the transport's end reads ring cells that no global step ever reaches, so
+  under the intersection they are silent.
+
+Phrase and Follow avoid both today only because they overwrite L with the transport's — which is the
+mis-cell above, not a property worth keeping.
+
 **The free-run phase origin.** `V2:36-39` still applies unchanged: resync ∞ has no re-anchor event to
 set phase from, so "a free-run row begins at its ROTATION on its first tick, and two with identical
 settings start together" is a requirement, not a consequence.
