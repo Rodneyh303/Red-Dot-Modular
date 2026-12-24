@@ -36,8 +36,13 @@ lid closed, deep underneath. "Music is math" — the math objects ARE the musica
 Read in this order:
 1. docs/design/00_VISION.md, LAUNCH_INTENT_AND_STORY.md, MODULE_NAMING_AND_ROADMAP.md, ROADMAP_SEQUENCING.md
    — vision + module map + sequence.
-2. The CURRENT-FOCUS docs (below) for whatever Rodney is working on now.
-3. Grep/read specific code when a detail matters. plans/Monsoon_plugin_codebase_familiarization.md helps.
+2. **docs/design/PLAYHEAD_REFERENCE.md** — for ANY position, sync or modulation-timing question:
+   the modes as built, when the voice and probability lanes resync, and when each of the three
+   modulation gates lands, all in playhead terms. It also lists where the built behaviour disagrees
+   with a ruling, and which rulings are decided but not implemented. Read it BEFORE reasoning about
+   sync from the engine source, or you will rediscover the step-vs-playhead confusion from scratch.
+3. The CURRENT-FOCUS docs (below) for whatever Rodney is working on now.
+4. Grep/read specific code when a detail matters. plans/Monsoon_plugin_codebase_familiarization.md helps.
 Then just ask Rodney "what are we working on" — he'll point you.
 
 ## CURRENT STATE (updated 2026-12-02 — verify with git log AND git ls-remote)
