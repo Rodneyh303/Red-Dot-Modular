@@ -70,19 +70,30 @@ transport's L and O, so it never mutes. Only an authored window gives it a sub-r
 
 ## 2. WHEN THE VOICE LANE RESYNCS
 
-**In playhead terms, as built:** the voice's playhead returns to the start of its rotation step at the
-instant the transport's playhead reaches **the transport's rotation step**.
+**In playhead terms, as built:** the voice's playhead is at the start of its ROTATION step at the
+instant the transport's playhead reaches **the transport's RANGE EDGE** — its lap boundary.
+
+**The transport has no rotation**, so its range edge is the only landmark it can offer. (An earlier
+draft of this line said "the transport's rotation step". There is no such thing, and Rodney caught it
+on 2026-12-25. The error is worth recording because it is the same tier conflation that cost a week in
+December: the voice's rotation decides which CELL it starts on, never WHEN it starts.)
 
 Phrase and Custom: every transport lap. **Follow: never** — that is the whole of what Follow is.
 
-**[ruled, not built — PR #540]** The UAS anchor law of 2026-12-17 moves that landmark:
+**This tier is already correct on master** and #540 does not change it. It is #537's boundary law,
+merged: *"Start of R, or end of R−1, is the voice playhead when the global playhead is at the start of
+its first step — any direction."*
+
+**[ruled, not built — PR #540]** The UAS anchor law of 2026-12-17 generalises that to every tier, and
+the tier it actually MOVES is the lane's — see §3:
 
 > At every tier, the child's playhead is at the START of its ROTATION step (the end of the step
 > before) when the PARENT's playhead is at the **PARENT'S RANGE EDGE** — with direction deciding which
 > side of each boundary is read.
 
-So master keys the child to the parent's *rotation*; #540 keys it to the parent's *range edge*. The two
-agree only when the parent's rotation is 0. The reasons are Rodney's, 2026-12-18: aligning the child's
+Master already keys the VOICE to the transport's range edge, as above. What is out of step is the LANE:
+master keys it to the voice's *rotation cell*, and #540 keys it to the voice's *range edge*. The two
+agree only when the voice's rotation is 0. Gap 1 in #540 is exactly this — `frameT0`, the lane's seed. The reasons are Rodney's, 2026-12-18: aligning the child's
 *edge* instead would leave the child's rotation knob with nothing to do, and the parent's range edge is
 the only landmark the **transport** can offer, since the transport has no rotation — so a
 rotation-to-rotation law would have no top tier to start from.
@@ -95,8 +106,11 @@ cut off and re-seated. **[measured]**
 ## 3. WHEN THE PROBABILITY LANES RESYNC
 
 The same law, one tier down, with the **voice** as parent: the lane's playhead is at the start of its
-rotation step when the voice's playhead is at the voice's landmark (rotation on master, range edge
-under #540).
+rotation step when the voice's playhead is at the voice's landmark.
+
+**This is the tier that is wrong on master.** The landmark there is the voice's ROTATION CELL; under
+#540 it is the voice's RANGE EDGE, matching the tier above. They differ by the voice's rotation, so
+every probe run at rotation 0 agrees either way — which is why it went unseen.
 
 **Under Follow they do not resync at all.** **[code]** `laneSeed`
 (`SequencerEngine.cpp:1283-1285`) hands an identity row's lanes `phase` — their own free-running
