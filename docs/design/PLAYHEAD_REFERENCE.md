@@ -3,8 +3,9 @@
 Written 2026-12-25 at Rodney's request: *"document now the modes we have, when voice and prob lanes
 resync and when modulation hits. In playhead terms."*
 
-Everything below is **as built on master** unless a line says otherwise. Four PRs are open and three of
-them change what this document describes; §6 lists them. Status markers: **[code]** verified by
+Everything below is **as built on master** unless a line says otherwise. #540, #541, #542 and #543 all
+merged on 2026-12-26 and master is green with them in, so what was "ruled, not built" in the first draft
+of this document is now simply built; §6 lists what remains. Status markers: **[code]** verified by
 reading it, **[measured]** verified by running it, **[ruled, not built]** decided but not implemented.
 
 ---
@@ -37,6 +38,14 @@ Per voice, with Macro delegation (`voiceCycleModeEffective_`). From `resolveCycl
 | **Phrase** | the transport's — L and O overwritten, tracked live | every transport lap | authored, survives (freed 2026-11-29b) |
 | **Custom** | its own authored L and O | every transport lap | authored |
 | **Follow** | the transport's — L and O overwritten, **R forced to 0** | **never** | forced 0, inert |
+
+**A Follow row honours its direction** as of #542 (F1), merged 2026-12-26. Before it, Reverse, Pendulum
+and PingPong on a Follow row were all silently pure forward. The walk runs on an UNWRAPPED tick, so a
+bounce spans the window boundary instead of being truncated at it, and the direction composes into the
+row's lanes through its effective clock `kV` — the lanes keep their own free-running congruence and
+simply free-run the other way. **[measured]** PingPong's turn repeats its end cell, and the direction
+cue flips to the NEW run there rather than holding the stale value (Rodney's double-tap ruling,
+2026-12-19).
 
 Two axes hide in those three rows: **which range** (the transport's, or the voice's own) and **does it
 re-anchor**. Phrase and Custom differ only in the first; Phrase and Follow only in the second. The
@@ -84,16 +93,17 @@ Phrase and Custom: every transport lap. **Follow: never** — that is the whole 
 merged: *"Start of R, or end of R−1, is the voice playhead when the global playhead is at the start of
 its first step — any direction."*
 
-**[ruled, not built — PR #540]** The UAS anchor law of 2026-12-17 generalises that to every tier, and
-the tier it actually MOVES is the lane's — see §3:
+**[built — PR #540, merged 2026-12-26]** The UAS anchor law of 2026-12-17 generalises that to every
+tier, and the tier it actually MOVES is the lane's — see §3:
 
 > At every tier, the child's playhead is at the START of its ROTATION step (the end of the step
 > before) when the PARENT's playhead is at the **PARENT'S RANGE EDGE** — with direction deciding which
 > side of each boundary is read.
 
-Master already keys the VOICE to the transport's range edge, as above. What is out of step is the LANE:
-master keys it to the voice's *rotation cell*, and #540 keys it to the voice's *range edge*. The two
-agree only when the voice's rotation is 0. Gap 1 in #540 is exactly this — `frameT0`, the lane's seed. The reasons are Rodney's, 2026-12-18: aligning the child's
+Master always keyed the VOICE to the transport's range edge, as above. The tier that was out of step
+was the LANE: it keyed to the voice's *rotation cell*, and #540 moved it to the voice's *range edge*.
+The two agree only when the voice's rotation is 0, which is why it went unseen. Gap 1 was exactly this
+— `frameT0`, the lane's seed. The reasons are Rodney's, 2026-12-18: aligning the child's
 *edge* instead would leave the child's rotation knob with nothing to do, and the parent's range edge is
 the only landmark the **transport** can offer, since the transport has no rotation — so a
 rotation-to-rotation law would have no top tier to start from.
@@ -108,9 +118,9 @@ cut off and re-seated. **[measured]**
 The same law, one tier down, with the **voice** as parent: the lane's playhead is at the start of its
 rotation step when the voice's playhead is at the voice's landmark.
 
-**This is the tier that is wrong on master.** The landmark there is the voice's ROTATION CELL; under
-#540 it is the voice's RANGE EDGE, matching the tier above. They differ by the voice's rotation, so
-every probe run at rotation 0 agrees either way — which is why it went unseen.
+**This was the tier that was wrong, and #540 fixed it.** The landmark was the voice's ROTATION CELL;
+it is now the voice's RANGE EDGE, matching the tier above. They differ by the voice's rotation, so
+every probe run at rotation 0 agreed either way — which is why it went unseen.
 
 **Under Follow they do not resync at all.** **[code]** `laneSeed`
 (`SequencerEngine.cpp:1283-1285`) hands an identity row's lanes `phase` — their own free-running
@@ -171,9 +181,11 @@ point is the voice's **range edge**. The two differ by `R_voice`, so the commit 
 so it is not passing by luck and will need re-aiming. The second caller of `voiceFrameEdgeLive_` at
 `:1335` has not been read, so this is not assumed to be a one-line change.
 
-Note the irony: the rotation gate was adopted *because* it coincided with the lane restart. #540 moves
-the restart, so keeping the gate where it is now produces the exact mid-lap commit the 11-29c ruling
-was written to cure. **The intent survives the frame change; the landmark does not.**
+**This is now LIVE on master, not prospective.** The rotation gate was adopted *because* it coincided
+with the lane restart. #540 moved the restart, so the gate as it stands now produces the exact mid-lap
+commit the 11-29c ruling was written to cure — the symptom Rodney described as *"inexplicable mid-run
+modulation event time"* is reachable again at any non-zero voice rotation. **The intent survives the
+frame change; the landmark does not.** This is the first thing to fix post-merge.
 
 ### 5b. FOLLOW IS IN THE WRONG CELL
 
@@ -209,8 +221,11 @@ keeps its own window walk, so it has a period and resync can apply to it.
 Still open, not ruled: what the two gates are called on the panel, and whether base and overlay get one
 control or two.
 
-**Open PRs, all needing a Rack feel-test:** #540 the anchor law, #541 F4 Macro-only poly direction,
-#542 F1 Follow direction, #543 the December docs.
+**Merged 2026-12-26, none yet feel-tested in Rack:** #540 the anchor law, #541 F4 Macro-only poly
+direction, #542 F1 Follow direction, #543 the December docs. The outstanding feel-tests are a
+non-dividing lane (3 or 5 under 8) with the voice at non-zero rotation in both directions; a Macro-only
+patch with poly voices and lanes set to Reverse, Pendulum and PingPong; and a Follow voice in each of
+the four directions with lanes under it, where PingPong's turn dwell is the thing to listen for.
 
 ---
 
