@@ -90,6 +90,8 @@ src/dsp/engines/PatternEngine.hpp:zw
 src/dsp/engines/PatternEngine.hpp:zw
 src/dsp/engines/RhythmDecisionCore.hpp:indeg
 src/dsp/engines/RhythmDecisionCore.hpp:placed
+src/dsp/engines/SequencerEngine.cpp:frameDir
+src/dsp/engines/SequencerEngine.cpp:frameLen
 src/dsp/engines/SequencerEngine.cpp:frameStep
 src/dsp/engines/SequencerEngine.cpp:frameT0
 src/dsp/engines/SequencerEngine.hpp:activeSemiList
