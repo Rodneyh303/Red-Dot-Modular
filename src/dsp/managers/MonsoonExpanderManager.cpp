@@ -917,6 +917,40 @@ void MonsoonExpanderManager::macroPopulationProduce_(SequencerEngine& engine) {
     const int  polyOutCap = polyBaseActive ? 15 : 0;
     const int  effPolyVoices = math::clamp(engine.numPolyVoices, 0, polyOutCap);
     const dotModular::SandsTopology topo = buildTopology_(engine);
+
+    // ── PER-VOICE LANE DIRECTION (F4, DIRECTION_COMPOSITION_AUDIT.md) ────
+    // The twin of the push in sync's East-gated block, which is the ONLY other writer
+    // of voiceDirLatch_. Without it, Macro-only reset every poly lane to Forward at
+    // :139 and never pushed anything back, so NO poly lane could reverse, bounce or
+    // ping-pong with Macro as the sole Sands visual editor — the symptom Rodney
+    // reported 2026-12-16 ("no lane reverses ping pongs or pendulums ... except
+    // variation"). It is the same omission this function was extracted to fix for
+    // polyLen/Off/Rot and spread; direction was simply left out of it.
+    //
+    // The precedence is NOT invented here. test_mono_dir_authority pins it for the
+    // mono tier — Macro present -> Macro's cell on ALL 7 lanes; else East; else
+    // Forward — and resolveDirItem is the same one selection the East branch uses, so
+    // the two tiers answer with one law instead of disagreeing about whose datum this
+    // is. In this path Macro is the sole editor, so topo.owner reports MACRO and the
+    // resolver takes Macro's globalDir; the per-voice arm is still passed for the
+    // reclaim case rather than being short-circuited to a constant.
+    //
+    // Stage ONLY the direction, never the sign: advancePlayhead derives the sign for
+    // Forward/Reverse and OWNS it for Pendulum/PingPong, flipping at the LOR endpoint.
+    // Pushing a sign here would overwrite the bounce flip every pass and the lane would
+    // never turn around (the same note guards the East-branch push).
+    if (owner) {
+        for (int v = 1; v <= effPolyVoices; ++v) {
+            for (int l = 0; l < dotModular::NUM_STRANDS; ++l) {
+                const bool delegated =
+                    (topo.owner(v, l) == dotModular::SandsTopology::Role::MACRO);
+                engine.voiceDirLatch_.stage(v, l, (SequencerEngine::LaneDir)
+                    redDot::resolveDirItem(delegated, owner->getLaneDir(v, l),
+                                                      owner->getGlobalDir(l)));
+            }
+        }
+    }
+
     // ── MACRO-ONLY poly path (no East visual) ────────────────────────────
     // When Macro is the sole Sands visual editor, Macro OWNS every lane, so its
     // GLOBAL per-lane values drive all voices (there are no per-voice East params

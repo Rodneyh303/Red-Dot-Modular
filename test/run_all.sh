@@ -166,6 +166,7 @@ TESTS=(
   "test_monsoon_discovery|"
   "test_module_lookup|"   # CC_PROMPT_MODULE_LOOKUP_AUTHORITY_START: the fourth authority — event-driven adjacency (onExpanderChange → topology epoch → memoized lookups); L5 is the raw-walk grep-gate — FATAL by default since the TAIL migration (template forms included; MODULE_LOOKUP_STRICT=0 = local debug hatch)
   "test_mono_dir_authority|"
+  "test_poly_dir_authority|"   # F4: the POLY twin of mono_dir_authority. Direction is reset-then-pushed; until 2026-12-18 the only push site sat inside sync's East-gated block, so Macro-as-sole-editor reset every poly lane to Forward and never pushed back -- no poly lane could reverse, bounce or ping-pong (Rodney 2026-12-16). macroPopulationProduce_ now carries the twin push. REPLICA test: MonsoonExpanderManager.cpp cannot compile here (Rack GUI headers), so this pins the decision table both tiers must answer, not the wiring. Behaviour needs a Rack feel-test.
   "test_monotone_curve|"   # header-only: the .dmcurve Phase 1 math module (jansson via test/jansson.h shim)
   "test_MpeMath|"
   "test_MpeTransmitter|"   # the generic CV→MPE-out substrate (Layer 1): channel alloc (LRU + steal), MPE config handshake (once + on range change), note lifecycle (bend→noteon→cc74→pressure), dedupe, note-off RELEASE VELOCITY, re-articulation (neutral release, reused vel), allNotesOff
