@@ -467,6 +467,37 @@ and this says nothing about it either way.
 
 ---
 
+**F11 — The rotation indicator is drawn on a CELL where rotation names a BOUNDARY.**
+Rodney, 2026-12-27: *"rotation should be indicated by a bar at step boundary perhaps special at wrap,
+because we want it to represent a playhead position not a whole step."* **TO DO WHEN AT RACK** — the
+geometry change is small, but whether a bar reads as a boundary rather than as a thin step is a
+judgement that needs eyes on the panel, and no test here can make it.
+
+`SandsVisualEditorV4.hpp:1241` draws a chevron at the CENTRE of the rotation cell: **[code]**
+
+```cpp
+  int rotBar = (L.dispOffset + (L.dispRotation % std::max(1, L.dispLength))) % STEP_COUNT;
+  rack::Rect cell = layout.getStepRect(lane, rotBar);
+  float cx = cell.pos.x + cell.size.x * 0.5f;      // <- the cell's centre
+```
+
+**Why this is a correction and not a polish.** A cell-shaped indicator can only be right in one
+direction. The playhead at the rotation boundary reads cell R going forward and cell R-1 going
+backward (the #537 boundary law), so a chevron centred on R points at a cell a reversed lane never
+starts on. A mark at the boundary is correct for both, because the boundary is what rotation names.
+Moving `cx` to the cell's leading edge is most of the change.
+
+**The wrap case is informative rather than special.** `rotBar` is `(offset + rotation) % STEP_COUNT`,
+so at rotation 0 the mark's leading edge IS the range edge. Draw the range edge as a boundary bar too
+and the two coincide at R = 0 and separate as rotation turns — and that separation is R, the quantity
+that displaced the commits in gap 3 and the reason every probe run at rotation 0 agreed with every
+law. The panel would be showing the thing that cost December.
+
+**Check F8 at the same time.** The lane direction cue being inverted on the first step of every cycle
+is plausibly the same class of error — a cue attached to a cell when what it describes happens at a
+boundary. If so, one fix rather than two. *(Not verified: nobody has traced F8's cue to a boundary
+reading; this is a resemblance, not a diagnosis.)*
+
 ## 6. THE RULING THIS NEEDS
 
 F2 and F3 cannot be fixed by making lanes free-run on their own period, because that is a question
