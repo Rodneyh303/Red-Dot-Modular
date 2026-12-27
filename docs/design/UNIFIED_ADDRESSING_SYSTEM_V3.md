@@ -690,6 +690,66 @@ it would land, and coming off infinity jumps there at the next commit.
 The secondary objection (a non-rate value on a rate control) does not discriminate either, since
 resync's infinity does exactly that and was kept. **Both controls are 1-8 plus infinity.**
 
+### RESYNC IS PER TIER, AND ONE CELL IS REDUNDANT — RULED 2026-12-27
+
+> **Each tier's resync counts ITS OWN PARENT's laps.** Rodney, 2026-12-27: *"Voice lane resync #
+> means # transport laps and prob lane resync # means # voice laps."*
+
+**Nothing propagates.** An earlier draft of this section had resync infinity meaning "nothing
+re-anchors here, mine included", because the transport-range + infinity cell looked degenerate
+otherwise. Per-tier resync removes the need: a lane free-runs because the LANE's control says
+infinity, not because its voice's does. Each row answers only for itself.
+
+**The four cells, and the one that does nothing:**
+
+| range source | resync | what it does |
+|---|---|---|
+| transport | finite | locked to the bar |
+| transport | infinity | **nothing — redundant** |
+| voice | finite | polymeter, re-seated every N transport laps (the tresillo) |
+| voice | infinity | free-running polymeter |
+
+**[measured 2026-12-27]** With the row's window equal to the transport's and R = 0, the VOICE reads
+are byte-identical between finite and infinity. The only divergence is one tier down — a len-5 lane
+restarts its lap at tick 16 under finite and carries on counting under infinity — and under the
+per-tier rule that is the LANE's resync talking, not the voice's:
+
+```
+  transport + finite    voice: 1 .. 16 | 1 2 3 4
+                        lane5: 1 2 3 4 5 1 2 3 4 5 1 2 3 4 5 1 | 1 2 3 4   <- restarts
+  transport + infinite  voice: 1 .. 16 | 1 2 3 4
+                        lane5: 1 2 3 4 5 1 2 3 4 5 1 2 3 4 5 1 | 2 3 4 5   <- carries on
+```
+
+**The redundancy survives transport L/O modulation**, which is the case that would break it if
+anything did. **[measured 2026-12-27]** Transport L changed 16 -> 12 mid-lap at tick 6, and
+separately O changed 0 -> 5: both cells stay byte-identical through the change, the mid-lap jump and
+the re-alignment after it.
+
+Why, and this corrects a wrong prediction made in chat before measuring: a child's index is
+anchor-relative (restart-at-anchor, not phase-continuity), so it was reasoned that with no anchor
+nothing would re-seat the row after the window changed shape. That is true of a VOICE-RANGE row,
+which tracks a window separate from its own position. A TRANSPORT-RANGE row does not track the
+transport's window — **it is that window**: same tick, same length, recomputed live. There is no
+separate index to fall out of step, so no anchor is needed to restore anything, modulated or not.
+
+**DOES THE VOICE CONTROL STILL NEED INFINITY? YES.** Rodney asked (2026-12-27) whether the
+redundancy means the voice's lap knob can drop infinity and only the probability lane keeps it. It
+cannot: the redundancy is per COMBINATION, not per tier. Infinity is inert when the voice takes the
+transport's range and fully live when it takes its own — that is the free-running polymeter voice,
+where finite resync cuts the lap off and re-seats it and infinity lets it run. So the voice's
+infinity position is dead in one of its two range settings and meaningful in the other.
+
+**The probability lane cannot hit the redundant cell at all**, because it has NO range-source axis:
+`effectiveLaneLor` has no cycle-mode branch, so a lane always uses its own L/O/R. **[code]** Its
+infinity is therefore always live. *Open, not ruled: whether the lane should GET a range-source axis
+("track the voice's range"), which would reproduce the same redundancy one tier down.*
+
+**`laneSeed`'s identity branch is a special case to RETIRE, not a mechanism to generalise.** Today a
+lane free-runs under a Follow voice because `laneSeed` hands identity rows their own congruence — a
+Follow-shaped branch, not resync semantics. Under the per-tier rule the lane should free-run only
+because its own resync says infinity, so that branch goes when the real control arrives.
+
 **The free-run phase origin.** `V2:36-39` still applies unchanged: resync ∞ has no re-anchor event to
 set phase from, so "a free-run row begins at its ROTATION on its first tick, and two with identical
 settings start together" is a requirement, not a consequence.
