@@ -705,7 +705,7 @@ infinity, not because its voice's does. Each row answers only for itself.
 | range source | resync | what it does |
 |---|---|---|
 | transport | finite | locked to the bar |
-| transport | infinity | **nothing — redundant** |
+| transport | infinity | **nothing — see the LOCK framing below (2026-12-28)** |
 | voice | finite | polymeter, re-seated every N transport laps (the tresillo) |
 | voice | infinity | free-running polymeter |
 
@@ -749,6 +749,64 @@ infinity is therefore always live. *Open, not ruled: whether the lane should GET
 lane free-runs under a Follow voice because `laneSeed` hands identity rows their own congruence — a
 Follow-shaped branch, not resync semantics. Under the per-tier rule the lane should free-run only
 because its own resync says infinity, so that branch goes when the real control arrives.
+
+### THREE MODES AFTER ALL, AND LOCK IS THE NAME — RULED 2026-12-28
+
+> **Three, not four.** Rodney, 2026-12-28: *"I think we still need 3 modes. 'Phrase' or 'lock' mode to
+> lock to 1 level up ... Plus the others."* And: *"Yes I think lock geometry not phase."*
+
+| mode | geometry (L, O) | phase (R) | resync |
+|---|---|---|---|
+| **LOCK** | the parent's | **yours** | inert |
+| own range, finite | yours | yours | every N parent laps |
+| own range, infinity | yours | yours | never |
+
+**LOCK LOCKS THE GEOMETRY, NOT THE PHASE.** "All settings become redundant" would undo the 2026-11-29b
+ruling, which is already stated in `CycleModeCore.hpp`'s Phrase branch: **[code]**
+
+```cpp
+  out.L = clampLen(transportLen);        // follows the transport, live
+  out.O = normOff(transportOff);         // the transport offset SLIDES the window, 1:1
+  out.R = normRot(authored.R, out.L);    // FREED (2026-11-29b, Rodney): R is the USER'S
+                                         // phase/sync control even in Phrase
+```
+
+with the formulation to keep: **the transport owns the geometry, the user owns the phase.** A locked
+row's rotation still decides which cell it starts on.
+
+**WHY THREE AND NOT FOUR — the redundancy explains it rather than being a wart.** Locking the geometry
+removes the thing resync acts on: there is nothing to re-seat when your window already IS the parent's.
+The measurements from 2026-12-27 hold for exactly this case, static and under transport L/O
+modulation. They did NOT hold where the row keeps its own L, which is the own-range row and a
+different cell — a voice of length 5 under a lap of 16 diverges at tick 16 (finite re-seats, cutting
+the fourth lap at its second step; infinity carries on). That case was measured away in the 12-27 probe
+by setting the voice's L equal to the transport's, which is the one configuration where the two cannot
+differ. **Correction recorded rather than quietly fixed:** the redundancy is a property of LOCK, not of
+the transport-range row in general.
+
+**LOCK BELONGS ON THE SYNC KNOB, and the redundancy is why it is safe there.** Rodney, 2026-12-28:
+*"Lock can be a distinct setting on sync knob possibly."* It is LOSSLESS compression — the only thing
+it collapses is the cell that does nothing, since Lock + resync 1 and Lock + resync infinity are the
+same behaviour. That is the opposite of the old `{Phrase, Custom, Follow}` enum, which compressed the
+same two axes into one control and LOST a cell by putting Follow in the wrong one. The knob then reads
+as a single coupling axis: **Lock -> 1 -> 2 ... 8 -> infinity**, most coupled to least.
+
+**THE NET CHANGE FROM WHAT IS BUILT IS ONE THING: Follow moves cell.** It sits in the parent-geometry
+row and the 2026-12-24 ruling puts it in the own-range row. The enum's SHAPE was right; one of its
+three values was in the wrong place, and the axis decomposition is what made that visible. Worth
+stating, because a week of analysis landing back on three modes could read as wasted motion and is not.
+
+**"Lock" is the better name** than "Phrase": it says what it does rather than which thing it follows,
+and it reads correctly at the lane tier too, where the parent is the voice and not the phrase.
+
+**ALTERNATIVE, OPEN — separately lockable L, O, R.** Rodney, 2026-12-28. More expressive, and two
+intermediates are genuinely useful: **Lock O only** (own length, the parent's offset) gives a 5-step
+voice anchored to the bar start without hand-syncing the offset, and **Lock L only** gives the same
+size window over a different region of the ring. The costs are eight geometry combinations times the
+resync values rather than three states, and **lock-R needs defining before it means anything**, since
+rotation already composes additively down the tiers — "lock R" could mean take the parent's R or zero
+your own, and those differ. Not foreclosed by the knob: Lock-on-knob is exactly `Lock L + Lock O` in
+the finer scheme, so the per-parameter locks stay an additive refinement rather than a redesign.
 
 **The free-run phase origin.** `V2:36-39` still applies unchanged: resync ∞ has no re-anchor event to
 set phase from, so "a free-run row begins at its ROTATION on its first tick, and two with identical
