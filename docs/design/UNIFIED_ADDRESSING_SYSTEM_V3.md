@@ -366,7 +366,7 @@ saved-patch justification was struck.
 
 > The modulation commits at the row's own ROTATION POINT, at every tier — the voice lane's mods at
 > the voice's rotation point, the probability lanes' mods at theirs. The resync multiple sets the
-> RATE: a row with resync N commits every N laps, not every lap.
+> RATE: a row with resync N commits every N PARENT laps, not every parent lap.
 
 Rodney's words: *"mod point should be rotation point for both voice and probability lanes. All
 probability lane mods sync but possibly at a different time than lane mod moment"*, and *"we could
@@ -382,7 +382,7 @@ variation legato rest and accent. The magnificent 7."* `dotModular::NUM_STRANDS 
 The cadence has two separable parts, which is what makes it work in Follow:
 
 - **PHASE** — where in the lap the commit lands: the row's rotation point.
-- **RATE** — how often it lands: every N laps, from the resync control.
+- **RATE** — how often it lands: every N PARENT laps, from the resync control.
 
 **Why the row's rotation and not the row's own range edge.** Every lane under one voice re-anchors at
 the same instant, because they share the voice's range edge and each is at its rotation step there.
@@ -395,7 +395,7 @@ the voice's rotation cell; under the anchor law it is the voice's range edge. **
 the frame change; the landmark does not.** This is the third choice in this area whose justification
 moved when the frame moved, after the edge-to-rotation sync switch and the step-vs-playhead reading.
 
-**Why the rate follows the resync multiple.** A row with resync N restarts every N laps, so "every
+**Why the rate follows the resync multiple.** A row with resync N restarts every N PARENT laps, so "every
 lap" stops meaning "restart". Sharper: N >= 2 exists so a figure longer than one lap can complete —
 a pendulum over 32 needs 62 steps. A length or rotation mod committing at lap 1 of 2 truncates the
 figure the control was added to permit. The knob needs no companion parameter for this: the cadence
@@ -594,6 +594,11 @@ effective length instead, which is identical today and correct under both defini
 
 ### THE INTERSECTION RULING — 2026-12-24
 
+> **SUPERSEDED 2026-12-27.** Kept for its measurements, which still stand. "Which cells sound" turned
+> out to belong to the GATE axis (it is the automatic gate), and the position axis keeps only the
+> traversal budget. See "RESYNC IS A TRAVERSAL BUDGET" below.
+
+
 > **The voice range is NOT clamped into the transport range.** Rodney, 2026-12-24: *"Intersection"*.
 > The sounding set is the INTERSECTION of the voice range and the transport range, and resync decides
 > how many transport laps the voice range gets to traverse.
@@ -618,6 +623,72 @@ a voice range that fall outside simply do not sound.
 
 Phrase and Follow avoid both today only because they overwrite L with the transport's — which is the
 mis-cell above, not a property worth keeping.
+
+### RESYNC IS A TRAVERSAL BUDGET — RULED 2026-12-27, and it supersedes INTERSECTION
+
+> **Resync N gives the child N PARENT laps' worth of steps before it re-anchors.** Child length <=
+> N x parent length means the whole child plays. Rodney, 2026-12-27: *"Just let the probability lane
+> steps played be dictated by the resync knob. E.g. fwd mode voice 8 prob 24 resync 3 gives enough
+> for all 24 steps to play."*
+
+**WHOSE LAPS: THE PARENT'S.** Ruled explicitly 2026-12-27 (*"Yes parent laps multiple"*). The earlier
+text said "every N laps" in four places without saying whose, and the two readings differ by a lot:
+voice 8 / lane 24 / resync 3 is 24 steps under the parent reading and 72 under the child's. Fixed in
+place above.
+
+**One rule now covers two cases that were being handled separately.** A lane longer than the parent's
+window and a BOUNCE longer than its own window are the same arithmetic — a pendulum over a 32 window
+needs 62 steps, resync 2 buys 64. It also explains why resync 2 always suffices for any bounce: the
+window caps at 32 and the longest period is 2 x 32 = 64, which is exactly what a budget of 2 buys.
+Everything from 3 to 8 is compositional repetition, as recorded above.
+
+**THE 2026-12-24 INTERSECTION RULING IS SUPERSEDED**, by two things that already exist rather than by
+anything new. Rodney, 2026-12-27: *"Starting to think intersection idea is a bit silly or maybe its
+own mode."* It is its own mode: the range-as-mask IS the automatic gate (base = range, the old abs1),
+which lives on the GATE axis. So "which cells sound" was never a position-law question, and the
+position axis keeps only the traversal budget.
+
+What that removes is the whole "what happens when the voice range extends past the transport" problem.
+It stops needing a ruling. **[measured 2026-12-27]**, ring cap 32:
+
+```
+  transport  8, voice L=4 O= 6  ->  7 8 9 10  repeating          (past the transport's end)
+  transport  8, voice L=4 O=30  ->  31 32 1 2  repeating         (wraps the ring)
+  transport  8, voice L=6 O=28  ->  29 30 31 32 1 2 | 29 30 |    (wraps, then the re-anchor cuts it)
+  transport 16, voice L=24 O= 0  ->  1..12 ...                    (budget: needs resync 2)
+```
+
+The question splits into two independent ones, and both are already answered: **LENGTH** past the
+transport's length is a traversal-budget question, solved by resync; **OFFSET** past the transport's
+end is placement, and the ring is 32 with content in every cell, so it simply works. NOT restricted to
+the transport range: clamping would destroy authored values on a transport shrink, which is what the
+intersection ruling was chosen over on 2026-12-24, and there is no undefined region to protect.
+
+*Unmeasured:* with the AUTOMATIC GATE on, a range placed past the transport's end is partly muted,
+since the gate compares the global step against [O, O+L) and the global step never exceeds the
+transport's length. How much survives depends on how the window wraps on the ring. The positions above
+were measured; the gate's behaviour in that configuration was not.
+
+### THE MOD CONTROL GETS INFINITY AFTER ALL — corrected 2026-12-27
+
+The 2026-12-22 rejection above is **withdrawn, and its central claim was wrong.** It said mod = infinity
+would be *"audibly identical to not patching the CV"*. It is not. The latch gates the CV CONTRIBUTION
+only: `laneLorCvPendMacro_` is refilled every control block from the input, `refreshVoiceLorLatches`
+commits it into `laneLorCvMacro_`, and those refreshes are *"the ONLY writers of the latches"*
+(`SequencerEngine.hpp:1233`). The knob/store value is separate and applies without a gate. **[code]**
+
+So mod = infinity HOLDS the CV contribution at its last committed value while the knob stays live and
+the pending value keeps tracking the input. Unpatching drives the contribution to ZERO; infinity holds
+it at a captured non-zero value. Those are different windows. The gesture is a sample-and-hold on the
+modulation: run an LFO into a lane's length, hear a window worth keeping, freeze it, and carry on
+editing the base by hand.
+
+Rodney's question at the time — *"What cv if lor cv is frozen?"* — has a clean answer that was not
+given: the CV keeps arriving and keeps updating the PENDING value, so the wireframe still shows where
+it would land, and coming off infinity jumps there at the next commit.
+
+The secondary objection (a non-rate value on a rate control) does not discriminate either, since
+resync's infinity does exactly that and was kept. **Both controls are 1-8 plus infinity.**
 
 **The free-run phase origin.** `V2:36-39` still applies unchanged: resync ∞ has no re-anchor event to
 set phase from, so "a free-run row begins at its ROTATION on its first tick, and two with identical
