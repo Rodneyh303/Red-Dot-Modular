@@ -493,10 +493,16 @@ and the two coincide at R = 0 and separate as rotation turns — and that separa
 that displaced the commits in gap 3 and the reason every probe run at rotation 0 agreed with every
 law. The panel would be showing the thing that cost December.
 
-**Check F8 at the same time.** The lane direction cue being inverted on the first step of every cycle
-is plausibly the same class of error — a cue attached to a cell when what it describes happens at a
-boundary. If so, one fix rather than two. *(Not verified: nobody has traced F8's cue to a boundary
-reading; this is a resemblance, not a diagnosis.)*
+**Check F8 at the same time, and what F8 actually is.** Rodney, 2026-12-27: *"Lane direction is
+indicated by the lane playhead SHAPE which is different forward and back. We just need to make sure
+it always shows correct direction which needs rack inspection/audit."* So the cue is not a separate
+indicator to re-site — it is the playhead glyph itself, and the acceptance test is simply that the
+shape matches the lane's actual travel at every step, including the first of each cycle where F8 says
+it currently inverts. That still sits in the same family as F11 (the playhead is AT a boundary, and
+the first step of a cycle is exactly where boundary and cell part company), but the fix is a shape
+lookup reading the right direction, not a geometry move. **Settled by Rack inspection, not by a test
+here** — the engine-side sign is already measured in F8's table above; what is unverified is which
+glyph the panel draws from it.
 
 ## 6. THE RULING THIS NEEDS
 
