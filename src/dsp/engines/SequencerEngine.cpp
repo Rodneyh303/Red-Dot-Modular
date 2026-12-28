@@ -868,9 +868,39 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
         // 32-ring, which read past a short global's phrase).
         return wrapMod(pos_.phaseClock(transportTick_) + advanceOffset_[v],
                        walkPeriod(d, lenG)) == 0;
-    // CYCLE: the commit fires at the voice's ROTATION MOMENT — the step at which the
-    // voice READS its rotation cell (read cell == O + R). THE PHASE FORM: the walk's
-    // own zero, wrapMod(walkFold(...), L) == 0, which is identically wnow == R mod L.
+    // CYCLE: the commit fires when the voice is ON ITS RANGE EDGE.
+    //
+    // ── GAP 3, 2026-12-26: THE LANDMARK MOVED, THE INTENT DID NOT ──────────────────
+    // This gate read the voice's ROTATION CELL until today, and everything below this
+    // block is the record of why — read it, because the reasoning was right for the
+    // anchor of its time and only the anchor changed.
+    //
+    // The 2026-11-29c ruling's own stated reason was that "at rotation the windows
+    // change exactly when the lanes restart their laps". THE LANE RESTART IS THE
+    // INTENT; rotation was how you reached it, because a lane then re-anchored when
+    // the voice read its rotation cell. The UAS anchor law (2026-12-17, #540, merged
+    // 2026-12-26) moved the lane's re-anchor to the voice's RANGE EDGE, so the gate
+    // stayed put while the restart moved out from under it — leaving the commit
+    // R_voice steps from the restart, mid-lap, which is the exact symptom ("inexplicable
+    // mid-run modulation event time") the 11-29c ruling was written to cure.
+    //
+    // Adding rho to the comparison is the whole change. At R == 0 the two landmarks are
+    // the same instant, so that configuration is byte-identical and every suite built on
+    // it is untouched.
+    //
+    // ON THE BOUNCE MEASUREMENT RECORDED BELOW: it found the edge form's commit count
+    // varying with R (Pendulum 9 / 12 / 15 at R = 0 / 2 / 5) where the rotation form's
+    // did not, and read that as the edge form being worse. Under the anchor law it is
+    // the edge form being FAITHFUL: a lane re-anchors at every visit to the voice's
+    // range edge, and a bouncing voice visits its range edge a number of times per
+    // period that depends on R. The commit count tracking R is the gate reporting the
+    // re-anchors that actually happen. The rotation form's R-independence was the
+    // coincidence, not the invariant.
+    //
+    // ── the pre-2026-12-26 reasoning, kept because its measurements still stand ────
+    // (It read: the commit fires at the voice's ROTATION MOMENT — the step at which the
+    // voice READS its rotation cell, read cell == O + R. THE PHASE FORM: the walk's own
+    // zero, wrapMod(walkFold(...), L) == 0, which is identically wnow == R mod L.)
     //
     // (ROTATION-SYNC take 2, 2026-11-29c — Rodney's ruling: "please wire the modulate
     // at rotation ... better than inexplicable mid-run modulation event time".) THIS
@@ -924,7 +954,10 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
     const int64_t sPosV_e = (pos_.direction() > 0) ? (int64_t)pos_.phrasePos() : -(int64_t)pos_.phrasePos();
     const int64_t vCoord = wrapMod(sPosV_e + advanceOffset_[v], lenG);
     const int64_t wPhase = wrapMod(walkFold(d, vCoord + 1, L), L);
-    return wPhase == 0;   // == (wnow == R mod L): the voice ON its rotation cell
+    // + rho (== R on the CYCLE path, :981) turns the walk's own zero into the voice's
+    // READ, so == 0 is the voice on its RANGE EDGE. Without the term it was the voice on
+    // its rotation cell. Identical at R == 0.
+    return wrapMod(wPhase + (int64_t)R, L) == 0;   // the voice ON its RANGE EDGE
 }
 
 // effTick1based may be ANY value congruent to the true 1-based effective clock modulo
@@ -1135,13 +1168,46 @@ void SequencerEngine::tickHolders(int transportMotion, int signMotion, const int
         }
     }
     // ── the voice frames + their lane phases (the RAW effective-clock deltas) ──
+    // (F1) slot 0's composed delta is captured for the MONO lane loop below, whose driver
+    // IS slot 0's row — so a reversed Follow Macro row reaches the mono lanes too, instead
+    // of the poly lanes composing and the mono ones staying forward.
+    int64_t kMono = (int64_t)transportMotion;
     for (int v = 0; v < kVoiceSlots; ++v) {
         // THE EFFECTIVE-CLOCK DELTA: the transport motion + this voice's offset diff.
         // The fold accumulates advanceOffset_ BEFORE the transport call, so the diff
         // here is exactly (d_v − dMain) and k_v = d_v — the voice's OWN decision. A
         // hand-seeded or activation-zeroed offset jumps the diff — the same jump the
         // old f(t + offset) read saw. [0] ≡ 0 ALWAYS: k_0 = the transport motion.
-        const int64_t kV = (int64_t)transportMotion + (advanceOffset_[v] - advOffSeen_[v]);
+        int64_t kV = (int64_t)transportMotion + (advanceOffset_[v] - advOffSeen_[v]);
+        // (F1, Rodney 2026-12-18: "it should multiply with voice and transport") A FOLLOW
+        // row's direction composes into its lanes HERE. The lane phases below advance by kV,
+        // so handing a reversed Follow row a reversed delta makes its lanes free-run the other
+        // way without any re-seat — the lanes keep their own congruence (the 2026-11-21
+        // polymeter ruling) and their own direction is still applied on top through
+        // walkKeyOf, which is what multiplies the tiers: Forward lane under a Reverse parent
+        // descends, Reverse lane under a Reverse parent ascends. Forward parents are
+        // untouched, so every mapped row and every forward Follow row keeps its exact clock.
+        if (voiceLorIdentity(v)) {
+            int Lk_, Ok_, Rk_; LaneDir fdK;
+            effectiveVoiceLor(v, Lk_, Ok_, Rk_, fdK);
+            if (fdK != LaneDir::Forward) {
+                // (2026-12-24) The row's EFFECTIVE length, not cachedLength. Identical today,
+                // because resolveCycle hands a Follow row the transport's L — but Rodney's
+                // intent is that Follow is the VOICE range with no resync ("follow was supposed
+                // to be voice, same as cycle but no resync"), and as-built Follow sits in the
+                // global-range cell instead. Reading the effective length is correct under both
+                // definitions, so correcting Follow's range will not need this touched again.
+                const int  lenK = std::max(1, Lk_);
+                const int64_t tA = transportTick_ + advanceOffset_[v];
+                const int64_t dw = wrapMod(walkFold(fdK, tA, lenK), lenK)
+                                 - wrapMod(walkFold(fdK, tA - kV, lenK), lenK);
+                // A lap wrap reads as ±(lenK-1); normalise to one step the walk's own way.
+                // PingPong repeats its end cell, so dw == 0 at a turn is real and the lanes
+                // dwell with the parent for that tick.
+                kV = (dw > 1 || dw < -1) ? (dw > 0 ? -1 : +1) : dw;
+            }
+        }
+        if (v == 0) kMono = kV;
         advOffSeen_[v] = advanceOffset_[v];
         const int64_t t0EffNow = t0Now + advanceOffset_[v];   // this voice's raw walk coordinate
         // (C1) THE VOICE-FRAME LATCH EDGE for this voice's lane rows — the LANDED
@@ -1211,7 +1277,7 @@ void SequencerEngine::tickHolders(int transportMotion, int signMotion, const int
         effectiveMonoLaneLor(s, lm, lom, rm, dm);
         const int len = std::max(1, lm);
         // (CA5) the ONE phase-holder law — was the mono lane's inline copy.
-        lanePhase_[s] = PositionResolver::PhaseHolder::advance(laneKey_[s], lanePhase_[s], walkKeyOf(dm, len), t0Now, transportMotion, walkPeriod(dm, len));
+        lanePhase_[s] = PositionResolver::PhaseHolder::advance(laneKey_[s], lanePhase_[s], walkKeyOf(dm, len), t0Now, kMono, walkPeriod(dm, len));
     }
     // ── derive every read cache from the (new) holders ──
     deriveHolders(signMotion, voiceMotion);
@@ -1229,6 +1295,7 @@ SequencerEngine::LaneSeed SequencerEngine::laneSeed(LaneWin win, int l, int v, b
     int64_t frameValue;  // the driver ROW's frame value (the mapped arm's seed)
     bool    identity;    // the driver row's identity test (pass-through vs mapped)
     int64_t advOff;      // the driver's advance offset into the global walk
+    LaneDir dir;         // this lane's walk direction — the bounded arm's MODULUS depends on it
     // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the LaneWin::Macro arm is GONE with the
     // holder — the display view (macroLaneDisplay) carries the same law derived.
     if (win == LaneWin::Mono) {
@@ -1236,6 +1303,7 @@ SequencerEngine::LaneSeed SequencerEngine::laneSeed(LaneWin win, int l, int v, b
         int lm, lom, rm; LaneDir dm;
         effectiveMonoLaneLor(l, lm, lom, rm, dm);
         s.len      = std::max(1, lm);   // the mono strand length (the mono tick)
+        dir        = dm;
         phase      = (int64_t)lanePhase_[l];
         frameValue = (int64_t)frameT0[0];
         identity   = voiceLorIdentity(0);
@@ -1246,6 +1314,7 @@ SequencerEngine::LaneSeed SequencerEngine::laneSeed(LaneWin win, int l, int v, b
         int lv, lov, rv; LaneDir dv;
         effectiveLaneLor(VoiceResolver::slot(v + 1), strandLaneId(l), lv, lov, rv, dv);
         s.len      = std::max(1, lv);   // THIS voice's LOR length
+        dir        = dv;
         phase      = (int64_t)lanePhaseV_[v][l];
         frameValue = (int64_t)frameT0[v];
         identity   = voiceLorIdentity(v);
@@ -1263,8 +1332,24 @@ SequencerEngine::LaneSeed SequencerEngine::laneSeed(LaneWin win, int l, int v, b
     // global window — it walks the bounded global walk (so an untouched lane plays exactly the G cells).
     // A lane SHORTER than the global window is a polymeter and FREE-RUNS (t mod L): folding it by the
     // bounded walk restarted it at every global edge. Under passG (16/0, 32/0) both arms coincide.
+    // THE BOUND IS THE WALK'S PERIOD, NOT THE LENGTH (fixed 2026-12-15, Rodney in Rack:
+    // "pendulum/pingpong only work if the probability lane length is less than the voice lane
+    // length"). Bounding the coordinate by lenG is only safe for a walk that is PERIODIC IN ITS
+    // LENGTH, which Forward and Reverse are (walkPeriod == L) and the bouncing directions are
+    // not: Pendulum is 2*(L-1) and PingPong is 2*L. Wrapped into [0, lenG) a bounce can never
+    // traverse its own period, so it degenerated to PURE FORWARD -- the direction setting did
+    // nothing at all on a lane at or past the global length, which is why only short lanes
+    // bounced. walkPeriod(dir, lenG) still walks the GLOBAL window, exactly as the 2026-11-21
+    // ruling above requires; it only gives the bounce room to come back. For Forward and Reverse
+    // the two bounds are congruent and the sequences are bit-identical, which
+    // test_lane_seed_walk_period pins at L = 4, 7, 16 and 32 so this cannot touch them.
+    //
+    // `dir` was being fetched by both arms above and thrown away -- the missing term was always
+    // in scope.
     s.t0 = identity
-        ? ((passG || s.len < lenG) ? phase : (int64_t)(wrapMod((int64_t)wG + advOff, lenG) + offG))
+        ? ((passG || s.len < lenG)
+               ? phase
+               : (int64_t)(wrapMod((int64_t)wG + advOff, boundedWalkModulus(dir, lenG)) + offG))
         : frameValue;
     return s;
 }
@@ -1411,7 +1496,11 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // [0, L) by definition. Caught by test_macro_lane_seed gate 5b, which reads the
         // derived display view; the holder path maintains its phase incrementally and
         // hid it.
-        const int64_t macroLaneAnchor = abs1Read ? wnow : wrapMod(wnow - rho, L);
+        // (THE UAS ANCHOR RULING, Rodney 2026-12-17) the Macro twin of the per-voice anchor
+        // below: the child's rotation aligns to the PARENT'S RANGE EDGE, and wnow is 0 there.
+        // Both sites must carry the same law or the Macro strip drifts from the per-voice
+        // lanes -- the twin drift this file has been bitten by before.
+        const int64_t macroLaneAnchor = (int64_t)wnow;
         macroFrameT0    = macroLaneAnchor;   // every Macro lane's mapped seed (the laneSeed twin)
         macroFrameT0_   = macroLaneAnchor;   // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the display view's authority (macroLaneDisplay re-derives off this)
         macroFrameRead_ = frameReadCell(wnow, O, kMaskRing);   // ONE law: the frame value folded into the window (no offG — see frameReadCell)
@@ -1438,6 +1527,9 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
     // PASS on the pre-refactor branch); this is the mandated hygiene so the
     // loop can never diverge from the one addressing convention.
     int frameStep[kVoiceSlots] = {};   // the frame's NORMALIZED musical step (the lane-sign shift)
+    LaneDir frameDir[kVoiceSlots];     // (GAP 2) the driver row's direction — goes in the lane's COORDINATE
+    int     frameLen[kVoiceSlots];     // (GAP 2) the driver row's window length, to count steps since its anchor
+    for (int i = 0; i < kVoiceSlots; ++i) { frameDir[i] = LaneDir::Forward; frameLen[i] = 1; }
     int frameT0[kVoiceSlots]   = {};   // the frame's t0 representative for the lane derives
     for (int vn = dotModular::VoiceResolver::kMonoVoice; vn <= dotModular::VoiceResolver::kLastVoice; ++vn) {
         const int v = dotModular::VoiceResolver::voiceSlot(vn);   // the storage slot (V1→0 … V16→15)
@@ -1454,7 +1546,39 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
             // global window placed in bar 2 the strip's playhead left the window.
             // The ring fold keeps the read where the walk put it; for every ≤16
             // configuration the value is < 16 either way (bit-identical, goldens).
-            voiceRead_[v]   = (int)(((tNowV - 1) % kMaskRing + kMaskRing) % kMaskRing);
+            // (F1, 2026-12-18) A FOLLOW ROW HONOURS ITS DIRECTION. This line used to be the
+            // whole story and never read the row's LaneDir, so Reverse, Pendulum and PingPong
+            // were all silently pure forward — Rodney: "So far I never saw ping pong or
+            // pendulum working for voice lane." Follow is resync ∞ (UAS V3 §2) and its own
+            // L/O/R are inert, so there is no rotation and no window of its own: the walk runs
+            // over THE TRANSPORT'S window, and because nothing re-anchors a Follow row a
+            // BOUNCE SPANS THE WINDOW BOUNDARY rather than being truncated at it (that
+            // truncation is the separate Phrase defect the resync multiple addresses). The
+            // walk therefore needs an UNWRAPPED tick: wGv is folded to lenG and would reset a
+            // pendulum every window, collapsing it back to forward.
+            //
+            // FORWARD IS UNTOUCHED BY CONSTRUCTION — the original expression is kept verbatim
+            // in its own arm rather than re-derived through walkFold, so no algebraic identity
+            // has to hold for the path every other suite depends on.
+            int Lf_, Of_, Rf_; LaneDir followDir;
+            effectiveVoiceLor(v, Lf_, Of_, Rf_, followDir);
+            const bool    followWalks = (followDir != LaneDir::Forward);
+            int           cueSign     = 0;   // set only at a bounce turn; see below
+            // (2026-12-24) The ROW'S EFFECTIVE length, not the transport's. Identical today,
+            // since resolveCycle hands a Follow row the transport's L — but Rodney's intent is
+            // that Follow is the VOICE range with no resync ("follow was supposed to be voice,
+            // same as cycle but no resync"), and as-built Follow sits in the global-range cell.
+            // Reading the effective length is right under both definitions.
+            const int     lenF        = Lf_ > 0 ? Lf_ : lenG;
+            const int64_t tAbsV       = transportTick_ + advanceOffset_[v];
+            const int64_t wIdxV       = followWalks
+                                      ? wrapMod(walkFold(followDir, tAbsV, lenF), lenF) : 0;
+            const int64_t wPlacedV    = wIdxV + (passG ? 0 : (int64_t)offG);
+            if (!followWalks) {
+                voiceRead_[v] = (int)(((tNowV - 1) % kMaskRing + kMaskRing) % kMaskRing);
+            } else {
+                voiceRead_[v] = (int)wrapMod(wPlacedV, kMaskRing);
+            }
             // The identity frame's sign: the walk's musical step with the wrap folded —
             // the driverTickBefore law on the bounded pair (the raw clock never jumps,
             // so pass-through reduces to motionV; the mapped window's jump normalizes).
@@ -1464,9 +1588,45 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
                 const int64_t dd = tNowV - tRawPrev;
                 gd = (dd > 1 || dd < -1) ? (int64_t)motionV : dd;
             }
-            if (gd > 0)      voiceSign_[v] = +1;
+            if (followWalks) {
+                // (F1, Rodney 2026-12-18: "it should multiply with voice and transport") The
+                // frame's STEP is what laneRecomp advances the lanes by, so putting the WALK's
+                // delta here is how a Follow row's direction composes into its lanes — the same
+                // positional composition every other tier uses, with no direction-enum algebra
+                // and no re-seat: the lanes keep free-running on their own congruence (the
+                // 2026-11-21 polymeter ruling), they just free-run in the composed direction.
+                const int64_t wPrevV = wrapMod(walkFold(followDir, tAbsV - motionV, lenF), lenF);
+                const int64_t dw     = wIdxV - wPrevV;
+                // A lap wrap reads as ±(lenG-1); normalise it to one step the walk's own way.
+                // PingPong genuinely REPEATS its end cell, so dw == 0 at a turn is real and the
+                // lanes dwell with the parent for that tick — the one judgement call here.
+                gd = (dw > 1 || dw < -1) ? (dw > 0 ? -1 : +1) : dw;
+                if (gd == 0) {
+                    // (Rodney 2026-12-19) PINGPONG'S DOUBLE TAP: "one tap in first direction and
+                    // another in next direction ... should just be seen as fwd then rev or rev
+                    // then fwd. If fwd and rev are ok so must ping pong." The walk repeats its end
+                    // cell, so the POSITION delta is 0 — but the second tap is the FIRST STEP of
+                    // the new run, so the cue takes the new run's sign rather than the stale one
+                    // left standing from the tick before (the sign assignment below has no else,
+                    // so a hold used to keep its old value). VERIFIED: with netSteps reset at each
+                    // turn and each run read with its own entry edge (0 forward, L-1 reverse), the
+                    // net-steps law reproduces the pingpong read exactly — see
+                    // test_netsteps_model T11.
+                    const int64_t wNextV = wrapMod(walkFold(followDir, tAbsV + motionV, lenF), lenF);
+                    const int64_t dn     = wNextV - wIdxV;
+                    const int64_t dnNorm = (dn > 1 || dn < -1) ? (dn > 0 ? -1 : +1) : dn;
+                    cueSign = (dnNorm > 0) ? +1 : (dnNorm < 0) ? -1 : 0;
+                }
+            }
+            if (cueSign != 0) voiceSign_[v] = cueSign;   // the turn's NEW-run direction
+            else if (gd > 0) voiceSign_[v] = +1;
             else if (gd < 0) voiceSign_[v] = -1;
             frameStep[v] = (int)gd;
+            // (F1 NOTE) NOT touched. laneSeed gives an identity row's lanes `phase` — their own
+            // free-running congruence (the 2026-11-21 polymeter ruling), so frameT0 is dead for
+            // this arm and writing the walk here would be unverifiable. Whether a reversed Follow
+            // row should reach its lanes at all is the open collision between that ruling and
+            // §6B; see test_follow_voice_direction section 3.
             frameT0[v]   = passG ? lanePhaseV_[v][0] : (wGv + offG);   // per-strand below; this is the default
             continue;
         }
@@ -1547,6 +1707,8 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         if (dstep > 0)      voiceSign_[v] = +1;
         else if (dstep < 0) voiceSign_[v] = -1;
         frameStep[v] = (int)dstep;
+        frameDir[v]  = vd;   // (GAP 2) the parent's travel — see laneCoord below
+        frameLen[v]  = L;
         // (CC_PROMPT_REVERSE_PROBLANE_ROTATION_EDGE, UPDATE 2) THE PHASE-COUPLING
         // ANCHOR: the mapped row's lanes hang off the ENTRY-ANCHORED frame value —
         // wnow minus the direction-entry edge (walkEdge: 0 forward / L-1 reverse) —
@@ -1563,11 +1725,79 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         // feel-test). frameT0 feeds ONLY the lane seeds (laneSeed's mapped arm):
         // the strip read (voiceRead_), the sign cues, the commit edge and
         // voiceFrameEdgeLive_ all read wnow/pos_, untouched.
-        // (ROTATION-ALIGNMENT EXPERIMENT) the voice-frame twin of the macro anchor above:
-        // the lanes hang off the voice's ROTATION cell, not its direction-dependent entry edge.
-        frameT0[v]   = (int)(abs1Read ? wnow : wrapMod(wnow - rho, L));   // pure rotation law, wrapped into [0, L) (see the macro anchor note)
+        // (THE UAS ANCHOR RULING, Rodney 2026-12-17 — test_lane_anchor_range_edge)
+        //   "prob lane playhead is at the start of its rotation step (end of step before)
+        //    when voice lane playhead is at its edge ... voice lane playhead is at start of
+        //    its rotation step when transport is at its edge"
+        // The child's rotation aligns to the PARENT'S RANGE EDGE, with direction deciding
+        // which side of the boundary is read. wnow is the voice's READ position (the walk
+        // plus rho), so it is 0 exactly at the voice's range edge — hanging the lanes off
+        // wnow IS that rule, and it is the whole of this change.
+        //
+        // GAP 2 IS NOT FIXED HERE. A reversed lane should enter the far side of its OWN
+        // rotation boundary (its R-1, in its own length) - #537's boundary law carried down
+        // to this tier. That is a term at the LANE tier, not this one: subtracting the
+        // voice's entry edge in the VOICE's length was tried here and moved all 18 reverse
+        // cases without landing any of them on the ruling. Forward is unaffected either way
+        // (walkEdge is 0 forward), which is why this change is forward-only in effect.
+        //
+        // THIS REPLACES the rotation-alignment experiment, `wnow - rho`. That subtracted the
+        // rotation back out, which anchored the lanes to the voice's LAP edge instead — so
+        // the lane read identically at every voice rotation, and the voice's rotation did
+        // not reach the lanes at all. It was adopted to work around an off-by-one seen in
+        // voice reverse; #537 removed that off-by-one at its source (a reversed voice is now
+        // the exact retrograde), so the reason for it no longer holds. Rodney, 2026-12-17:
+        // "the reason we switched from edge to rotation alignment ... is now disproven."
+        //
+        // Consequence, intended: rotation COMPOSES down the tiers — the voice's rotation
+        // moves the lane's anchor — the additive analogue of the multiplicative direction
+        // composition ruled in DIRECTION_COMPOSITION_AUDIT.md §6B. Length and offset stay
+        // per-tier. ABS1 keeps the raw frame value: its geometry is the full phrase.
+        // Both entry terms are needed and they live at different tiers. walkEdge is the
+        // VOICE's: under reverse the voice crosses its range-edge boundary into cell L, so
+        // wnow is L-1 there, not 0 — subtracting it puts the anchor on the boundary in both
+        // directions. The LANE's own entry (its R-1 in its own length) is the netRev shift
+        // in laneRecomp below. Measured 2026-12-17: either term alone leaves reverse wrong;
+        // together all 36 configurations match the ruling.
+        frameT0[v]   = (int)(abs1Read ? wnow : wrapMod(wnow - walkEdge(vd, L), L));
     }
+    // (GAP 2 — THE UAS ANCHOR RULING, Rodney 2026-12-17) THE LANE'S COORDINATE.
+    //
+    // A lane under a REVERSED driver was walking FORWARD over a coordinate that counted
+    // DOWN — and frameT0 is a position wrapped into [0, L), so it ran 0, L-1, L-2, … and
+    // jumped by L one step after the anchor. A lane whose length divides L steps over the
+    // jump onto the same cell and nothing shows; at 3 or 5 under an 8 it lands wrong either
+    // side of it, every lap. That was gap 2, and it is not an entry offset: it is the
+    // coordinate, so no shift at the tick could fix it (two were tried and measured).
+    //
+    // The composition belongs in different places. The PARENT's direction goes in the
+    // COORDINATE — negate it and the lane's own walk runs backward through the lap,
+    // monotonically, with the only jump at the lap boundary where the re-anchor belongs
+    // (the 3 3 2 truncation, which is the ruling). The LANE's own knob stays in `d`.
+    // Together they give the multiplicative rule of §6B for free: parent Rev x lane Rev is
+    // net forward because the two negations cancel, with nothing testing for it.
+    //
+    // The -(k+1) rather than -k is the boundary law: a row travelling backward enters the
+    // FAR side of its rotation boundary. A Reverse-KNOB lane already gets that from
+    // walkFold (walkFold(Rev,1,len) == -1 == R-1); this gives it to a lane reversed by its
+    // PARENT, which is the half #537 never reached. Checked over all four monotone
+    // combinations and over Pendulum and PingPong, which are evaluated at the negated
+    // coordinate rather than special-cased.
+    auto laneCoord = [&](int v, int64_t t0) -> int64_t {
+        if (voiceLorIdentity(v) || frameDir[v] != LaneDir::Reverse) return t0;   // pass-through, or forward driver
+        const int Lp = frameLen[v] > 0 ? frameLen[v] : 1;
+        const int64_t k = wrapMod(-t0, Lp);     // steps since the driver's range-edge anchor
+        return -(k + 1);
+    };
     // ── the lane walks (the positions every reader consumes + the UI sign cues) ──
+    // (GAP 2 — THE UAS ANCHOR RULING, Rodney 2026-12-17) netRev is the lane's NET travel:
+    // its own knob composed with its driver row's, the multiplicative rule ruled in
+    // DIRECTION_COMPOSITION_AUDIT.md §6B. The boundary law (#537) says a row travelling
+    // backward enters the FAR side of its rotation boundary — its R-1, in its OWN length —
+    // so a net-reverse lane's whole walk shifts one cell back. Forward is untouched
+    // (shift 0), which is why gap 1 and gap 2 are separable and were measured separately.
+    // Without this the lane sat on its R at the voice's LEFT extreme in BOTH directions,
+    // which test_problane_phase_coupling's header calls "the bug" for the reverse half.
     auto laneRecomp = [&](LaneDir d, int len, int64_t t0rep, int motionNorm, int& tickOut, int& signOut) {
         const int P = walkPeriod(d, len);
         // The position: the walk formula AT the driver's t0 representative, wrapped by
@@ -1597,12 +1827,12 @@ void SequencerEngine::deriveHolders(int signMotion, const int8_t* voiceMotion) {
         const LaneSeed mono = laneSeed(LaneWin::Mono, l, 0, passG, wG, offG, lenG, frameT0, macroFrameT0);
         int lm, lom, rm; LaneDir dm;
         effectiveMonoLaneLor(l, lm, lom, rm, dm);
-        laneRecomp(dm, mono.len, mono.t0, frameStep[0], laneTick_[l], laneSign_[l]);
+        laneRecomp(dm, mono.len, laneCoord(0, mono.t0), frameStep[0], laneTick_[l], laneSign_[l]);
         for (int v = 1; v <= numPolyVoices; ++v) {
             const LaneSeed vs = laneSeed(LaneWin::Poly, l, v, passG, wG, offG, lenG, frameT0, macroFrameT0);
             int lv, lov, rv; LaneDir dv;
             effectiveLaneLor(VoiceResolver::slot(v + 1), strandLaneId(l), lv, lov, rv, dv);
-            laneRecomp(dv, vs.len, vs.t0, frameStep[v], laneTickV_[v][l], laneSignV_[v][l]);
+            laneRecomp(dv, vs.len, laneCoord(v, vs.t0), frameStep[v], laneTickV_[v][l], laneSignV_[v][l]);
         }
     }
     // (CC_PROMPT_RETIRE_MACRO_LANE_HOLDER) the Macro lanes' derive loop is GONE with
@@ -1644,7 +1874,11 @@ void SequencerEngine::macroLaneDisplay(int lane, int& tick, int& sign) const {
         ? wrapMod(effTick1based - 1, walkPeriod(dv, len))
         : (int64_t)lanePhaseV_[rep][lane];
     const int64_t t0 = macroRowIdentity()
-        ? ((passG || len < lenG) ? phase : (int64_t)(wrapMod((int64_t)wG, lenG) + offG))   // RULED 2026-11-21: short lane free-runs
+        ? ((passG || len < lenG) ? phase
+                         // Same bound the engine walks (#534 fixed laneSeed and left this
+                         // twin behind, so the engine bounced on a long lane and the drawn
+                         // cell did not). walkPeriod, not lenG: pendulum is 2*(L-1).
+                         : (int64_t)(wrapMod((int64_t)wG, boundedWalkModulus(dv, lenG)) + offG))   // RULED 2026-11-21: short lane free-runs
         : macroFrameT0_;
     // The walk law, inlined (laneRecomp is deriveHolders-local; the same expressions):
     // the position = the walk formula at the driver's t0 representative, wrapped by

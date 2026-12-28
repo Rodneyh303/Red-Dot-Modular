@@ -239,13 +239,19 @@ int main() {
             eng.advancePlayhead(1, nullptr);
             const int T = t + 1;
             int vt, vs; eng.macroLaneDisplay(MEL, vt, vs);
-            // (ROTATION ANCHOR 2026-11-30) the READ still carries R - the row reads
-            // ((T-1+3) mod 8) + 16, unchanged. The LANE no longer does: under the
-            // rotation anchor it hangs off the walk PHASE (wnow - rho, wrapped into
-            // [0, L)), so R shifts what the VOICE reads and not where the lane sits.
-            // Under the retired edge anchor the lane inherited the rotation shift.
+            // (THE UAS ANCHOR RULING, Rodney 2026-12-17 — RE-PINNED) the READ still
+            // carries R: the row reads ((T-1+3) mod 8) + 16, unchanged by any of this.
+            // The LANE now carries it too. It hangs off wnow, the voice's READ position,
+            // which is 0 exactly at the voice's RANGE edge — so the lane's rotation-hit
+            // moves with R instead of sitting at the lap edge for every R.
+            //
+            // WAS, under the rotation anchor retired 2026-12-17: vt == ((T-1) % 8) % 7,
+            // the unshifted walk PHASE (wnow - rho). That subtracted the rotation back
+            // out, which is why R shifted what the voice read and not where the lane sat
+            // — the defect the ruling names. It is not a golden that drifted; the law it
+            // pinned was replaced. See test_lane_anchor_range_edge.
             ok = ok && eng.macroFrameRead() == ((T - 1 + 3) % 8) + 16
-                && vt == ((T - 1) % 8) % 7;
+                && vt == ((T - 1 + 3) % 8) % 7;
         }
         check(ok,
               "5b: R=3 shifts the ROW READ by rho=R (still inside [16,24)); the LANE seeds the "

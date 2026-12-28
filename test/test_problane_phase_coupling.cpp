@@ -1,7 +1,14 @@
-// test_problane_phase_coupling.cpp — UPDATE 3 (2026-11-30, the ROTATION law).
+// test_problane_phase_coupling.cpp — UPDATE 4 (2026-12-17, THE UAS ANCHOR RULING).
 // THE PROPERTY: the transport step at which the prob-lane playhead sits on its
-// rotation cell COINCIDES with the step at which the VOICE sits on ITS OWN
-// rotation cell (O_v + R_v). Direction does not appear in the property at all.
+// rotation ENTRY coincides with the step at which the VOICE is at its RANGE EDGE —
+// and direction decides which SIDE of each boundary is read (forward crosses into
+// range step 1, reverse into range step L). Rodney, 2026-12-17, on the previous
+// version of this property: it pinned "the 'step' sync interpretation instead of the
+// 'playhead position' interpretation which caused so much misunderstanding".
+//
+// UPDATE 3 (2026-11-30) read: the lane's rotation cell coincides with the VOICE's own
+// rotation cell (O_v + R_v), with direction dropping out of the property entirely.
+// That is the step/cell reading. It is superseded.
 //
 // This REPLACED the entry-extreme law the file was written for — the hit sitting
 // on the voice's directional first step, LEFT forward and RIGHT reverse. Rodney
@@ -78,7 +85,7 @@ static std::vector<Rec> march(SequencerEngine::LaneDir vdir, int RV, int RL, int
 }
 
 int main() {
-    std::printf("test_problane_phase_coupling: the lane's rotation-hit coincides with the voice on ITS OWN rotation cell (O_v + R_v), in both directions — the rotation anchor\n");
+    std::printf("test_problane_phase_coupling: the lane's rotation entry coincides with the voice at its RANGE EDGE, direction choosing the side — the UAS anchor ruling\n");
     char msg[256];
 
     // ── 1. THE COINCIDENCE: both directions x R_v {0,2,5} x lane R 0..5, L_l == L_v ──
@@ -93,21 +100,30 @@ int main() {
                 // THE PROPERTY: at EVERY directional-extreme step the lane is on its
                 // rotation cell — and (L_l == L_v: one hit per window) every
                 // on-rotation step sits at the extreme read.
-                // (ROTATION LAW 2026-11-30, confirmed in Rack) the lane's rotation-hit
-                // coincides with the voice on ITS OWN ROTATION cell (O_v + R_v), not with
-                // its directional entry extreme. Direction drops out of the property
-                // entirely, which is the point: the reverse +1 went with the edge term.
-                const int vRotCell = (OV + (RV % LV)) % RING;
+                // (THE UAS ANCHOR RULING, Rodney 2026-12-17 — RE-AIMED) the lane's
+                // rotation-hit coincides with the voice at its RANGE EDGE, and direction
+                // decides which SIDE of that boundary each row reads: forward crosses into
+                // range step 1, reverse into range step L. That is `edge` above, already
+                // in scope — 0 forward, L_v-1 reverse.
+                //
+                // WAS: the voice's own ROTATION cell (O_v + R_v), with direction dropping
+                // out of the property entirely. That was the step/cell reading of the
+                // anchor; the playhead reading replaces it. Rodney, 2026-12-17: the step
+                // interpretation "caused so much misunderstanding", and under the playhead
+                // interpretation voice and lanes align in lock step in reverse.
+                const int vRangeEdge = (OV + edge) % RING;
+                // the lane's own entry side, the same boundary law one tier down
+                const int laneEntry  = (OL + ((((RL - (rev ? 1 : 0)) % LL) + LL) % LL)) % RING;
                 for (int t = 0; t < STEPS; ++t) {
-                    const bool atVRot = (rec[t].vr == vRotCell);
-                    const bool onRot  = rec[t].ph == (OL + RL) % RING;
+                    const bool atVRot = (rec[t].vr == vRangeEdge);
+                    const bool onRot  = rec[t].ph == laneEntry;
                     if (atVRot) {
-                        std::snprintf(msg, sizeof msg, "%s R_v=%d laneR=%d step=%d: the voice is on its rotation cell (read %d) but the lane playhead %d is not on its rotation cell %d",
-                                      rev ? "REV" : "FWD", RV, RL, t, rec[t].vr, rec[t].ph, (OL + RL) % RING);
+                        std::snprintf(msg, sizeof msg, "%s R_v=%d laneR=%d step=%d: the voice is at its RANGE EDGE (read %d) but the lane playhead %d is not on its rotation entry %d",
+                                      rev ? "REV" : "FWD", RV, RL, t, rec[t].vr, rec[t].ph, laneEntry);
                         CHECK(onRot, msg);
                     } else if (onRot) {
-                        std::snprintf(msg, sizeof msg, "%s R_v=%d laneR=%d step=%d: an on-rotation step at read %d — the hit must sit on the voice's rotation cell %d",
-                                      rev ? "REV" : "FWD", RV, RL, t, rec[t].vr, vRotCell);
+                        std::snprintf(msg, sizeof msg, "%s R_v=%d laneR=%d step=%d: an on-rotation step at read %d — the hit must sit at the voice's RANGE EDGE %d",
+                                      rev ? "REV" : "FWD", RV, RL, t, rec[t].vr, vRangeEdge);
                         CHECK(false, msg);
                     }
                 }
@@ -127,47 +143,68 @@ int main() {
                               rev ? "REV" : "FWD", RV, RL, walkOk, checked);
                 CHECK(checked > 0 && walkOk == checked, msg);
 
-                // THE COUPLING LAW (the fix's expression, realized by the engine): the
-                // lane tick hangs off the ENTRY-ANCHORED frame value.
+                // THE COUPLING LAW (THE UAS ANCHOR RULING, 2026-12-17): the lane tick hangs
+                // off the RANGE-EDGE-anchored frame value — wnow minus the voice's entry
+                // edge, which is 0 forward and L_v-1 reverse. The message below says
+                // "wnow - edge" and always did; it was left stale when the law moved to
+                // the rotation anchor in November and is accurate again now.
+                //   WAS: wrapMod(wnow - R_v, L_v), the rotation anchor.
                 for (int t = 0; t < STEPS; ++t) {
-                    // the ROTATION anchor: wrapMod(wnow - R_v, L_v), then the lane's fold
-                    const int anchor = (int)((((int64_t)rec[t].wnow - RV) % LV + LV) % LV);
-                    const int want = ((anchor % LL) + LL) % LL;
+                    const int anchor = (int)((((int64_t)rec[t].wnow - edge) % LV + LV) % LV);
+                    // (GAP 2, 2026-12-17) under a REVERSED driver the lane's coordinate is
+                    // not the wrapped anchor: that counts DOWN and jumps by L_v one step
+                    // after the anchor, which is what put a non-dividing lane on the wrong
+                    // cell either side of the jump. The engine counts steps SINCE the
+                    // anchor and negates, so the coordinate runs monotonically through the
+                    // lap with its only break at the lap boundary — where the re-anchor
+                    // belongs. See laneCoord in SequencerEngine.cpp.
+                    const int k    = ((-anchor) % LV + LV) % LV;      // steps since the anchor
+                    const int coord = rev ? -(k + 1) : anchor;
+                    const int want = ((coord % LL) + LL) % LL;
                     const int got = ((rec[t].tick % LL) + LL) % LL;
                     std::snprintf(msg, sizeof msg, "%s R_v=%d laneR=%d step=%d: the lane tick %d does not hang off the anchored frame (wnow %d - edge %d = %d)",
                                   rev ? "REV" : "FWD", RV, RL, t, got, rec[t].wnow, edge, want);
                     CHECK(got == want, msg);
                 }
 
-                // THE STRIP-UNCHANGED GUARD: the entry read anchors at O_v+R_v (the
-                // UAS law), and the read never leaves the windowed range.
-                std::snprintf(msg, sizeof msg, "%s R_v=%d: the voice's entry read %d is not O_v+R_v=%d (the UAS anchor — the strip read must be untouched)",
-                              rev ? "REV" : "FWD", RV, rec[0].vr, OV + RV);
-                CHECK(rec[0].vr == OV + RV, msg);
+                // THE STRIP-UNCHANGED GUARD. BOUNDARY LAW (Rodney 2026-12-16): R names a
+                // BOUNDARY, so the entry read is O_v+R_v going forward and O_v+(R_v-1) going
+                // reverse -- the two directions enter opposite sides of the same boundary.
+                // The COUPLING gate above is untouched and still passes: the lane tick keeps
+                // hanging off the anchored frame value, so voice and lane still agree. Only
+                // which cell the reverse entry lands on moved.
+                const int entryWant = OV + (rev ? (((RV - 1) % LV + LV) % LV) : RV);
+                std::snprintf(msg, sizeof msg, "%s R_v=%d: the voice's entry read %d is not the boundary entry %d (forward enters R, reverse enters R-1)",
+                              rev ? "REV" : "FWD", RV, rec[0].vr, entryWant);
+                CHECK(rec[0].vr == entryWant, msg);
                 for (int t = 0; t < STEPS; ++t) {
                     std::snprintf(msg, sizeof msg, "%s R_v=%d step=%d: the voice read %d left the window [%d,%d)",
                                   rev ? "REV" : "FWD", RV, t, rec[t].vr, OV, OV + LV);
                     CHECK(rec[t].vr >= OV && rec[t].vr < OV + LV, msg);
                 }
 
-                // THE RETIRED-LAW PIN, re-aimed 2026-11-30. It used to show the pre-UAS
-                // un-anchored tie violating; the law it was guarding (the EDGE anchor) has
-                // itself been retired, so it now guards the one in force: reconstruct the
-                // EDGE-anchored tick and show it does NOT put the rotation-hit on the
-                // voice's rotation cell. Scoped to R_v != edge, because the two anchors
-                // coincide exactly when the rotation IS the entry extreme (R_v=0 forward,
-                // R_v=L_v-1 reverse) - that coincidence is why a suite run at R==0 could
-                // never have caught the difference.
+                // THE RETIRED-LAW PIN, re-aimed 2026-12-17 — INVERTED. It has now guarded
+                // three successive laws in turn, which is itself the finding: the
+                // pre-UAS un-anchored tie, then the EDGE anchor, and now the ROTATION
+                // anchor. Each was correct when pinned and each was replaced. Reconstruct
+                // the ROTATION-anchored tick and show it does NOT land the hit at the
+                // voice's range edge.
+                //
+                // Scoped to R_v != edge, because the two anchors coincide exactly when the
+                // rotation IS the entry extreme (R_v=0 forward, R_v=L_v-1 reverse). That
+                // coincidence is why a suite run at R == 0 could never have caught any of
+                // these differences — and essentially every measurement taken against this
+                // engine before 2026-12-17 used R = 0.
                 if ((RV % LV) != edge) {
-                    int edgeLawHitsAtVRot = 0;
+                    int rotLawHitsAtEdge = 0;
                     for (int t = 0; t < STEPS; ++t) {
-                        const int edgeTick = (((rec[t].tick + RV - edge) % LL) + LL) % LL;
-                        const int edgePh = redDot::SandsRangeGestureCore::lanePlayheadBar(edgeTick, LL, OL, RL, RING);
-                        if (rec[t].vr == vRotCell && edgePh == (OL + RL) % RING) ++edgeLawHitsAtVRot;
+                        const int rotTick = (((rec[t].tick - RV + edge) % LL) + LL) % LL;
+                        const int rotPh = redDot::SandsRangeGestureCore::lanePlayheadBar(rotTick, LL, OL, RL, RING);
+                        if (rec[t].vr == vRangeEdge && rotPh == laneEntry) ++rotLawHitsAtEdge;
                     }
-                    std::snprintf(msg, sizeof msg, "%s R_v=%d laneR=%d: the retired EDGE anchor still lands the rotation-hit on the voice's rotation cell %d times (must be 0 - the two laws must differ here)",
-                                  rev ? "REV" : "FWD", RV, RL, edgeLawHitsAtVRot);
-                    CHECK(edgeLawHitsAtVRot == 0, msg);
+                    std::snprintf(msg, sizeof msg, "%s R_v=%d laneR=%d: the retired ROTATION anchor still lands the rotation-hit at the voice's range edge %d times (must be 0 - the two laws must differ here)",
+                                  rev ? "REV" : "FWD", RV, RL, rotLawHitsAtEdge);
+                    CHECK(rotLawHitsAtEdge == 0, msg);
                 }
             }
         }
@@ -179,14 +216,18 @@ int main() {
     for (int vd = 0; vd < 2; ++vd) {
         const auto vdir = vd ? SequencerEngine::LaneDir::Reverse : SequencerEngine::LaneDir::Forward;
         const bool rev = vd != 0;
+        const int edge4 = (int)SequencerEngine::walkEdge(vdir, LV);   // 0 fwd / L_v-1 rev
         for (int RL = 0; RL < 4; ++RL) {
             const std::vector<Rec> rec = march(vdir, 2, RL, 4);
-            const int vRotCell4 = (OV + (2 % LV)) % RING;   // this section marches at R_v = 2
+            // (RE-AIMED 2026-12-17) the landmark is the voice's RANGE EDGE, with direction
+            // choosing the side — not its rotation cell, which was the step reading.
+            const int vRangeEdge4 = (OV + edge4) % RING;
+            const int laneEntry4  = (OL + ((((RL - (rev ? 1 : 0)) % 4) + 4) % 4)) % RING;
             for (int t = 0; t < STEPS; ++t) {
-                if (rec[t].vr != vRotCell4) continue;
-                std::snprintf(msg, sizeof msg, "%s laneR=%d (L_l=4) step=%d: the voice is on its rotation cell but the shorter lane is not on its rotation cell",
+                if (rec[t].vr != vRangeEdge4) continue;
+                std::snprintf(msg, sizeof msg, "%s laneR=%d (L_l=4) step=%d: the voice is at its RANGE EDGE but the shorter lane is not on its rotation entry",
                               rev ? "REV" : "FWD", RL, t);
-                CHECK(rec[t].ph == (OL + RL) % RING, msg);
+                CHECK(rec[t].ph == laneEntry4, msg);
             }
         }
     }
