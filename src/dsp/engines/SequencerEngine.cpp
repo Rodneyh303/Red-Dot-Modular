@@ -868,9 +868,39 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
         // 32-ring, which read past a short global's phrase).
         return wrapMod(pos_.phaseClock(transportTick_) + advanceOffset_[v],
                        walkPeriod(d, lenG)) == 0;
-    // CYCLE: the commit fires at the voice's ROTATION MOMENT — the step at which the
-    // voice READS its rotation cell (read cell == O + R). THE PHASE FORM: the walk's
-    // own zero, wrapMod(walkFold(...), L) == 0, which is identically wnow == R mod L.
+    // CYCLE: the commit fires when the voice is ON ITS RANGE EDGE.
+    //
+    // ── GAP 3, 2026-12-26: THE LANDMARK MOVED, THE INTENT DID NOT ──────────────────
+    // This gate read the voice's ROTATION CELL until today, and everything below this
+    // block is the record of why — read it, because the reasoning was right for the
+    // anchor of its time and only the anchor changed.
+    //
+    // The 2026-11-29c ruling's own stated reason was that "at rotation the windows
+    // change exactly when the lanes restart their laps". THE LANE RESTART IS THE
+    // INTENT; rotation was how you reached it, because a lane then re-anchored when
+    // the voice read its rotation cell. The UAS anchor law (2026-12-17, #540, merged
+    // 2026-12-26) moved the lane's re-anchor to the voice's RANGE EDGE, so the gate
+    // stayed put while the restart moved out from under it — leaving the commit
+    // R_voice steps from the restart, mid-lap, which is the exact symptom ("inexplicable
+    // mid-run modulation event time") the 11-29c ruling was written to cure.
+    //
+    // Adding rho to the comparison is the whole change. At R == 0 the two landmarks are
+    // the same instant, so that configuration is byte-identical and every suite built on
+    // it is untouched.
+    //
+    // ON THE BOUNCE MEASUREMENT RECORDED BELOW: it found the edge form's commit count
+    // varying with R (Pendulum 9 / 12 / 15 at R = 0 / 2 / 5) where the rotation form's
+    // did not, and read that as the edge form being worse. Under the anchor law it is
+    // the edge form being FAITHFUL: a lane re-anchors at every visit to the voice's
+    // range edge, and a bouncing voice visits its range edge a number of times per
+    // period that depends on R. The commit count tracking R is the gate reporting the
+    // re-anchors that actually happen. The rotation form's R-independence was the
+    // coincidence, not the invariant.
+    //
+    // ── the pre-2026-12-26 reasoning, kept because its measurements still stand ────
+    // (It read: the commit fires at the voice's ROTATION MOMENT — the step at which the
+    // voice READS its rotation cell, read cell == O + R. THE PHASE FORM: the walk's own
+    // zero, wrapMod(walkFold(...), L) == 0, which is identically wnow == R mod L.)
     //
     // (ROTATION-SYNC take 2, 2026-11-29c — Rodney's ruling: "please wire the modulate
     // at rotation ... better than inexplicable mid-run modulation event time".) THIS
@@ -924,7 +954,10 @@ bool SequencerEngine::voiceFrameEdgeLive_(int v) const {
     const int64_t sPosV_e = (pos_.direction() > 0) ? (int64_t)pos_.phrasePos() : -(int64_t)pos_.phrasePos();
     const int64_t vCoord = wrapMod(sPosV_e + advanceOffset_[v], lenG);
     const int64_t wPhase = wrapMod(walkFold(d, vCoord + 1, L), L);
-    return wPhase == 0;   // == (wnow == R mod L): the voice ON its rotation cell
+    // + rho (== R on the CYCLE path, :981) turns the walk's own zero into the voice's
+    // READ, so == 0 is the voice on its RANGE EDGE. Without the term it was the voice on
+    // its rotation cell. Identical at R == 0.
+    return wrapMod(wPhase + (int64_t)R, L) == 0;   // the voice ON its RANGE EDGE
 }
 
 // effTick1based may be ANY value congruent to the true 1-based effective clock modulo

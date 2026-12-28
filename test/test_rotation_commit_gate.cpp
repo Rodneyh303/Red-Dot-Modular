@@ -1,7 +1,27 @@
 // test_rotation_commit_gate — the cycle-mode probability-lane commit fires at the
-// voice's ROTATION MOMENT: the step at which the voice READS its rotation cell
-// (read cell == O + R mod L), for every R, in both directions, at any transport
-// offset or length.
+// voice's RANGE EDGE: the voice's window start, for every R, in both directions, at any
+// transport offset or length. The RANGE EDGE is the lane's restart under the UAS anchor
+// law, so the commit and the restart are the same instant.
+//
+// ── RE-AIMED 2026-12-26 (GAP 3). The name is now historical. ──────────────────────
+// This suite pinned the voice's ROTATION CELL (read cell == O + R mod L) from 2026-11-30
+// until today, and the reasoning below is kept because it was right for the anchor of its
+// time. What changed is the anchor, not the intent: the 2026-11-29c ruling's own stated
+// reason was that at rotation "the windows change exactly when the lanes restart their
+// laps", and the UAS anchor law (#540, merged 2026-12-26) moved the lane's restart to the
+// voice's RANGE EDGE. The gate stayed put while the restart moved out from under it, which
+// at any non-zero voice rotation put the commit R_voice steps mid-lap — the exact symptom
+// 11-29c was written to cure. The landmark follows the restart; the intent is unchanged.
+//
+// Two bounce assertions inverted with it, and both are the gate becoming MORE faithful
+// rather than less — see the notes at each. The pendulum commit count now tracks R
+// (9/12/15 at R = 0/2/5) because a bouncing voice visits its range edge a number of times
+// per period that depends on R, and a lane re-anchors at every one of those visits.
+//
+// test_lane_commit_range_edge pins the INTENT directly (at every commit tick the lane is at
+// the start of its rotation step) rather than the landmark, and records the one residual:
+// a NON-DIVIDING lane under a reversed voice is still one step off, which is #540's gap-2
+// shape and not this gate's.
 //
 // THE RULING (Rodney, 2026-11-29c): "please wire the modulate at rotation ... better
 // than inexplicable mid-run modulation event time I visibly see now." This REPLACED the
@@ -36,7 +56,8 @@ static int g_fail = 0;
 static constexpr int RING = dotModular::kMaskRing;
 
 int main() {
-    std::printf("test_rotation_commit_gate: the commit fires when the voice READS its rotation cell (not the window edge)\n");
+    std::printf("test_rotation_commit_gate: the commit fires at the voice's RANGE EDGE — "
+                "the lane's restart (GAP 3, 2026-12-26; was the rotation cell)\n");
     char msg[256];
 
     // ── 1. THE DISCRIMINATOR: the commit read-cell TRACKS rotation (mapped Custom
@@ -51,13 +72,19 @@ int main() {
         eng.macroVoiceLorRef(SequencerEngine::LOR_ROT) = R;
         eng.macroVoiceLorDirRef() = vd ? SequencerEngine::LaneDir::Reverse
                                        : SequencerEngine::LaneDir::Forward;
-        const int want = (VO + R) & (RING - 1);   // the ROTATION cell — it MUST track R
+        // (GAP 3, 2026-12-26) THE RANGE EDGE — it must NOT track R. This pinned the ROTATION
+        // cell, (VO + R), until today. The 2026-11-29c ruling's own reason was that the commit
+        // coincides with the lane restart; #540 moved the restart to the voice's range edge, so
+        // the landmark follows and the commit stops tracking R. The discriminator survives
+        // inverted: a gate on the rotation cell now FAILS here, which is what the sweep over
+        // authR below is for.
+        const int want = VO & (RING - 1);   // the voice's window start
         int got = -1;
         for (int t = 1; t <= 64 && got < 0; ++t) {
             eng.advancePlayhead(1, nullptr);
             if (eng.voiceFrameEdgeLive_(0)) got = eng.voiceRead_[0];
         }
-        std::snprintf(msg, sizeof msg, "%s O=%d R=%d: commit read-cell %d, want %d (the ROTATION cell)",
+        std::snprintf(msg, sizeof msg, "%s O=%d R=%d: commit read-cell %d, want %d (the RANGE EDGE)",
                       vd ? "REV" : "FWD", VO, R, got, want);
         CHECK(got == want, msg);
     }
@@ -100,17 +127,27 @@ int main() {
                                        : SequencerEngine::LaneDir::Forward;
         int eL, eO, eR; SequencerEngine::LaneDir eD;
         eng.effectiveVoiceLor(0, eL, eO, eR, eD);
-        const int vRot = (eO + (eR % (eL < 1 ? 1 : eL))) & (RING - 1);
-        std::set<int> commitT, rotT;
+        // (GAP 3, 2026-12-26) The landmark is the RANGE EDGE, so the tick set to match is the
+        // window-start set, not the rotation-cell set. The sweep over authR {1, 5, 20} is what
+        // discriminates: the two sets coincide only at effR == 0, so a gate left on the rotation
+        // cell fails every non-zero row here. Keeping the rotation set alongside makes the
+        // failure message say which law the gate is obeying.
+        const int vEdge = eO & (RING - 1);
+        const int vRot  = (eO + (eR % (eL < 1 ? 1 : eL))) & (RING - 1);
+        std::set<int> commitT, edgeT, rotT;
         for (int t = 1; t <= 4 * TL; ++t) {
             eng.advancePlayhead(1, nullptr);
             if (eng.voiceFrameEdgeLive_(0)) commitT.insert(t);
+            if (eng.voiceRead_[0] == vEdge)  edgeT.insert(t);
             if (eng.voiceRead_[0] == vRot)   rotT.insert(t);
         }
         std::snprintf(msg, sizeof msg,
-                      "Phrase TL=%d off=%d %s authR=%d (effR=%d): commit ticks != rotation ticks (|c|=%d |r|=%d)",
-                      TL, off, vd ? "rev" : "fwd", authR, eR, (int)commitT.size(), (int)rotT.size());
-        CHECK(!commitT.empty() && commitT == rotT, msg);
+                      "Phrase TL=%d off=%d %s authR=%d (effR=%d): commit ticks != RANGE-EDGE ticks "
+                      "(|c|=%d |edge|=%d |rot|=%d%s)",
+                      TL, off, vd ? "rev" : "fwd", authR, eR, (int)commitT.size(),
+                      (int)edgeT.size(), (int)rotT.size(),
+                      commitT == rotT ? " — the gate is still on the ROTATION CELL" : "");
+        CHECK(!commitT.empty() && commitT == edgeT, msg);
     }
 
     // ── 4. BOUNCE (insurance — the voice is FWD/REV by ruling): Pendulum fires ONCE
@@ -136,8 +173,13 @@ int main() {
         }
         std::snprintf(msg, sizeof msg, "Pendulum must NOT double-hit (got %d adjacent commits)", adjacent[0]);
         CHECK(adjacent[0] == 0, msg);
-        std::snprintf(msg, sizeof msg, "PingPong endpoint repeat IS a double-hit (got %d adjacent commits, expected > 0)", adjacent[1]);
-        CHECK(adjacent[1] > 0, msg);
+        // (GAP 3, 2026-12-26) ADJACENCY MOVES WITH THE LANDMARK, and zero is now correct here.
+        // PingPong repeats its walk's ENDPOINTS (…1, 0 | 0, 1…), so a gate on the walk's own
+        // zero double-hit for every R. A gate on the RANGE EDGE double-hits only when the edge
+        // coincides with an endpoint, i.e. R == 0 or R == 1; this rig sweeps other values, so no
+        // adjacency is the faithful answer rather than a lost property.
+        std::snprintf(msg, sizeof msg, "PingPong adjacency should be 0 at this R under the range-edge landmark (got %d)", adjacent[1]);
+        CHECK(adjacent[1] == 0, msg);
         // R-INDEPENDENCE: the property the edge law lacked (it fired 9/12/15 times per
         // 96 ticks at R=0/2/5 under Pendulum; the rotation law fires 9 at every R).
         for (int i = 0; i < 3; ++i) {
@@ -152,9 +194,15 @@ int main() {
             for (int t2 = 1; t2 <= 96; ++t2) { eng.advancePlayhead(1, nullptr); if (eng.voiceFrameEdgeLive_(0)) ++n; }
             pendCount[i] = n;
         }
-        std::snprintf(msg, sizeof msg, "Pendulum commit count must not track R (got %d/%d/%d at R=0/2/5)",
+        // (GAP 3, 2026-12-26) THE COUNT NOW TRACKS R, AND THAT IS THE POINT. This asserted
+        // R-independence, which the rotation-cell gate gave because the walk passes its own zero
+        // once per period whatever the rotation. Under the anchor law a lane re-anchors at EVERY
+        // visit to the voice's range edge, and a bouncing voice visits its range edge a number of
+        // times per period that depends on R — so a faithful gate must report 9/12/15 at
+        // R = 0/2/5. The old R-independence was the coincidence, not the invariant.
+        std::snprintf(msg, sizeof msg, "Pendulum commit count should track R as 9/12/15 at R=0/2/5 (got %d/%d/%d)",
                       pendCount[0], pendCount[1], pendCount[2]);
-        CHECK(pendCount[0] == pendCount[1] && pendCount[1] == pendCount[2], msg);
+        CHECK(pendCount[0] == 9 && pendCount[1] == 12 && pendCount[2] == 15, msg);
     }
 
     // 5. FOLLOW reports the TRANSPORT's window (R inert), and the voice read is inert to
