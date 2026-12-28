@@ -366,7 +366,7 @@ saved-patch justification was struck.
 
 > The modulation commits at the row's own ROTATION POINT, at every tier — the voice lane's mods at
 > the voice's rotation point, the probability lanes' mods at theirs. The resync multiple sets the
-> RATE: a row with resync N commits every N laps, not every lap.
+> RATE: a row with resync N commits every N PARENT laps, not every parent lap.
 
 Rodney's words: *"mod point should be rotation point for both voice and probability lanes. All
 probability lane mods sync but possibly at a different time than lane mod moment"*, and *"we could
@@ -382,7 +382,7 @@ variation legato rest and accent. The magnificent 7."* `dotModular::NUM_STRANDS 
 The cadence has two separable parts, which is what makes it work in Follow:
 
 - **PHASE** — where in the lap the commit lands: the row's rotation point.
-- **RATE** — how often it lands: every N laps, from the resync control.
+- **RATE** — how often it lands: every N PARENT laps, from the resync control.
 
 **Why the row's rotation and not the row's own range edge.** Every lane under one voice re-anchors at
 the same instant, because they share the voice's range edge and each is at its rotation step there.
@@ -395,7 +395,7 @@ the voice's rotation cell; under the anchor law it is the voice's range edge. **
 the frame change; the landmark does not.** This is the third choice in this area whose justification
 moved when the frame moved, after the edge-to-rotation sync switch and the step-vs-playhead reading.
 
-**Why the rate follows the resync multiple.** A row with resync N restarts every N laps, so "every
+**Why the rate follows the resync multiple.** A row with resync N restarts every N PARENT laps, so "every
 lap" stops meaning "restart". Sharper: N >= 2 exists so a figure longer than one lap can complete —
 a pendulum over 32 needs 62 steps. A length or rotation mod committing at lap 1 of 2 truncates the
 figure the control was added to permit. The knob needs no companion parameter for this: the cadence
@@ -587,12 +587,19 @@ was built in the wrong cell.**
 sourced from the transport, and all three dissolve when it is sourced from the voice:
 - a Follow row's L/O/R are inert (`SequencerEngine.hpp:1329`) — because `resolveCycle` overwrote them
 - the AUTOMATIC GATE is a no-op in Follow — the gate's range is the whole phrase, so it never mutes
+  (sharpened 2026-12-28: per-parameter, the gate is inert at exactly the FULL-GEOMETRY lock positions,
+  and bites at Lock-L and Lock-O both — see the lock-control section)
 - F1 had to walk the transport's window, since that is what the row's effective length was
 
 F1 (#542) no longer hardcodes `cachedLength` for this reason: the four walk sites read the row's
 effective length instead, which is identical today and correct under both definitions.
 
 ### THE INTERSECTION RULING — 2026-12-24
+
+> **SUPERSEDED 2026-12-27.** Kept for its measurements, which still stand. "Which cells sound" turned
+> out to belong to the GATE axis (it is the automatic gate), and the position axis keeps only the
+> traversal budget. See "RESYNC IS A TRAVERSAL BUDGET" below.
+
 
 > **The voice range is NOT clamped into the transport range.** Rodney, 2026-12-24: *"Intersection"*.
 > The sounding set is the INTERSECTION of the voice range and the transport range, and resync decides
@@ -618,6 +625,252 @@ a voice range that fall outside simply do not sound.
 
 Phrase and Follow avoid both today only because they overwrite L with the transport's — which is the
 mis-cell above, not a property worth keeping.
+
+### RESYNC IS A TRAVERSAL BUDGET — RULED 2026-12-27, and it supersedes INTERSECTION
+
+> **Resync N gives the child N PARENT laps' worth of steps before it re-anchors.** Child length <=
+> N x parent length means the whole child plays. Rodney, 2026-12-27: *"Just let the probability lane
+> steps played be dictated by the resync knob. E.g. fwd mode voice 8 prob 24 resync 3 gives enough
+> for all 24 steps to play."*
+
+**WHOSE LAPS: THE PARENT'S.** Ruled explicitly 2026-12-27 (*"Yes parent laps multiple"*). The earlier
+text said "every N laps" in four places without saying whose, and the two readings differ by a lot:
+voice 8 / lane 24 / resync 3 is 24 steps under the parent reading and 72 under the child's. Fixed in
+place above.
+
+**One rule now covers two cases that were being handled separately.** A lane longer than the parent's
+window and a BOUNCE longer than its own window are the same arithmetic — a pendulum over a 32 window
+needs 62 steps, resync 2 buys 64. It also explains why resync 2 always suffices for any bounce: the
+window caps at 32 and the longest period is 2 x 32 = 64, which is exactly what a budget of 2 buys.
+Everything from 3 to 8 is compositional repetition, as recorded above.
+
+**THE 2026-12-24 INTERSECTION RULING IS SUPERSEDED**, by two things that already exist rather than by
+anything new. Rodney, 2026-12-27: *"Starting to think intersection idea is a bit silly or maybe its
+own mode."* It is its own mode: the range-as-mask IS the automatic gate (base = range, the old abs1),
+which lives on the GATE axis. So "which cells sound" was never a position-law question, and the
+position axis keeps only the traversal budget.
+
+What that removes is the whole "what happens when the voice range extends past the transport" problem.
+It stops needing a ruling. **[measured 2026-12-27]**, ring cap 32:
+
+```
+  transport  8, voice L=4 O= 6  ->  7 8 9 10  repeating          (past the transport's end)
+  transport  8, voice L=4 O=30  ->  31 32 1 2  repeating         (wraps the ring)
+  transport  8, voice L=6 O=28  ->  29 30 31 32 1 2 | 29 30 |    (wraps, then the re-anchor cuts it)
+  transport 16, voice L=24 O= 0  ->  1..12 ...                    (budget: needs resync 2)
+```
+
+The question splits into two independent ones, and both are already answered: **LENGTH** past the
+transport's length is a traversal-budget question, solved by resync; **OFFSET** past the transport's
+end is placement, and the ring is 32 with content in every cell, so it simply works. NOT restricted to
+the transport range: clamping would destroy authored values on a transport shrink, which is what the
+intersection ruling was chosen over on 2026-12-24, and there is no undefined region to protect.
+
+*Unmeasured:* with the AUTOMATIC GATE on, a range placed past the transport's end is partly muted,
+since the gate compares the global step against [O, O+L) and the global step never exceeds the
+transport's length. How much survives depends on how the window wraps on the ring. The positions above
+were measured; the gate's behaviour in that configuration was not.
+
+### THE MOD CONTROL GETS INFINITY AFTER ALL — corrected 2026-12-27
+
+The 2026-12-22 rejection above is **withdrawn, and its central claim was wrong.** It said mod = infinity
+would be *"audibly identical to not patching the CV"*. It is not. The latch gates the CV CONTRIBUTION
+only: `laneLorCvPendMacro_` is refilled every control block from the input, `refreshVoiceLorLatches`
+commits it into `laneLorCvMacro_`, and those refreshes are *"the ONLY writers of the latches"*
+(`SequencerEngine.hpp:1233`). The knob/store value is separate and applies without a gate. **[code]**
+
+So mod = infinity HOLDS the CV contribution at its last committed value while the knob stays live and
+the pending value keeps tracking the input. Unpatching drives the contribution to ZERO; infinity holds
+it at a captured non-zero value. Those are different windows. The gesture is a sample-and-hold on the
+modulation: run an LFO into a lane's length, hear a window worth keeping, freeze it, and carry on
+editing the base by hand.
+
+Rodney's question at the time — *"What cv if lor cv is frozen?"* — has a clean answer that was not
+given: the CV keeps arriving and keeps updating the PENDING value, so the wireframe still shows where
+it would land, and coming off infinity jumps there at the next commit.
+
+The secondary objection (a non-rate value on a rate control) does not discriminate either, since
+resync's infinity does exactly that and was kept. **Both controls are 1-8 plus infinity.**
+
+### RESYNC IS PER TIER, AND ONE CELL IS REDUNDANT — RULED 2026-12-27
+
+> **Each tier's resync counts ITS OWN PARENT's laps.** Rodney, 2026-12-27: *"Voice lane resync #
+> means # transport laps and prob lane resync # means # voice laps."*
+
+**Nothing propagates.** An earlier draft of this section had resync infinity meaning "nothing
+re-anchors here, mine included", because the transport-range + infinity cell looked degenerate
+otherwise. Per-tier resync removes the need: a lane free-runs because the LANE's control says
+infinity, not because its voice's does. Each row answers only for itself.
+
+**The four cells, and the one that does nothing:**
+
+| range source | resync | what it does |
+|---|---|---|
+| transport | finite | locked to the bar |
+| transport | infinity | **WITHDRAWN 2026-12-28 — the "nothing" here was an artifact of two degenerate probes; see below** |
+| voice | finite | polymeter, re-seated every N transport laps (the tresillo) |
+| voice | infinity | free-running polymeter |
+
+**[measured 2026-12-27]** With the row's window equal to the transport's and R = 0, the VOICE reads
+are byte-identical between finite and infinity. The only divergence is one tier down — a len-5 lane
+restarts its lap at tick 16 under finite and carries on counting under infinity — and under the
+per-tier rule that is the LANE's resync talking, not the voice's:
+
+```
+  transport + finite    voice: 1 .. 16 | 1 2 3 4
+                        lane5: 1 2 3 4 5 1 2 3 4 5 1 2 3 4 5 1 | 1 2 3 4   <- restarts
+  transport + infinite  voice: 1 .. 16 | 1 2 3 4
+                        lane5: 1 2 3 4 5 1 2 3 4 5 1 2 3 4 5 1 | 2 3 4 5   <- carries on
+```
+
+**The redundancy survives transport L/O modulation**, which is the case that would break it if
+anything did. **[measured 2026-12-27]** Transport L changed 16 -> 12 mid-lap at tick 6, and
+separately O changed 0 -> 5: both cells stay byte-identical through the change, the mid-lap jump and
+the re-alignment after it.
+
+Why, and this corrects a wrong prediction made in chat before measuring: a child's index is
+anchor-relative (restart-at-anchor, not phase-continuity), so it was reasoned that with no anchor
+nothing would re-seat the row after the window changed shape. That is true of a VOICE-RANGE row,
+which tracks a window separate from its own position. A TRANSPORT-RANGE row does not track the
+transport's window — **it is that window**: same tick, same length, recomputed live. There is no
+separate index to fall out of step, so no anchor is needed to restore anything, modulated or not.
+
+**DOES THE VOICE CONTROL STILL NEED INFINITY? YES.** Rodney asked (2026-12-27) whether the
+redundancy means the voice's lap knob can drop infinity and only the probability lane keeps it. It
+cannot: the redundancy is per COMBINATION, not per tier. Infinity is inert when the voice takes the
+transport's range and fully live when it takes its own — that is the free-running polymeter voice,
+where finite resync cuts the lap off and re-seats it and infinity lets it run. So the voice's
+infinity position is dead in one of its two range settings and meaningful in the other.
+
+**The probability lane cannot hit the redundant cell at all**, because it has NO range-source axis:
+`effectiveLaneLor` has no cycle-mode branch, so a lane always uses its own L/O/R. **[code]** Its
+infinity is therefore always live. *Open, not ruled: whether the lane should GET a range-source axis
+("track the voice's range"), which would reproduce the same redundancy one tier down.*
+
+**`laneSeed`'s identity branch is a special case to RETIRE, not a mechanism to generalise.** Today a
+lane free-runs under a Follow voice because `laneSeed` hands identity rows their own congruence — a
+Follow-shaped branch, not resync semantics. Under the per-tier rule the lane should free-run only
+because its own resync says infinity, so that branch goes when the real control arrives.
+
+### THREE MODES AFTER ALL, AND LOCK IS THE NAME — RULED 2026-12-28
+
+> **Three, not four.** Rodney, 2026-12-28: *"I think we still need 3 modes. 'Phrase' or 'lock' mode to
+> lock to 1 level up ... Plus the others."* And: *"Yes I think lock geometry not phase."*
+
+| mode | geometry (L, O) | phase (R) | resync |
+|---|---|---|---|
+| **LOCK** | the parent's | **yours** | inert |
+| own range, finite | yours | yours | every N parent laps |
+| own range, infinity | yours | yours | never |
+
+**LOCK LOCKS THE GEOMETRY, NOT THE PHASE.** "All settings become redundant" would undo the 2026-11-29b
+ruling, which is already stated in `CycleModeCore.hpp`'s Phrase branch: **[code]**
+
+```cpp
+  out.L = clampLen(transportLen);        // follows the transport, live
+  out.O = normOff(transportOff);         // the transport offset SLIDES the window, 1:1
+  out.R = normRot(authored.R, out.L);    // FREED (2026-11-29b, Rodney): R is the USER'S
+                                         // phase/sync control even in Phrase
+```
+
+with the formulation to keep: **the transport owns the geometry, the user owns the phase.** A locked
+row's rotation still decides which cell it starts on.
+
+**WHY THREE AND NOT FOUR — the redundancy explains it rather than being a wart.** Locking the geometry
+removes the thing resync acts on: there is nothing to re-seat when your window already IS the parent's.
+The measurements from 2026-12-27 hold for exactly this case, static and under transport L/O
+modulation. They did NOT hold where the row keeps its own L, which is the own-range row and a
+different cell — a voice of length 5 under a lap of 16 diverges at tick 16 (finite re-seats, cutting
+the fourth lap at its second step; infinity carries on). That case was measured away in the 12-27 probe
+by setting the voice's L equal to the transport's, which is the one configuration where the two cannot
+differ. **Correction recorded rather than quietly fixed:** the redundancy is a property of LOCK, not of
+the transport-range row in general.
+
+**LOCK DOES NOT BELONG ON THE SYNC KNOB — WITHDRAWN 2026-12-28.** This section argued it did, on the
+grounds that Lock made resync inert so folding them into one control was lossless. **That is false, and
+the bounce case is why.** Rodney, 2026-12-28: *"That wouldn't work. Lock L free O still need sync
+repeats."* It is broader than the case he named — resync stays live at EVERY lock position, full lock
+included. **[measured 2026-12-28]**, row length 8 locked to a parent lap of 8:
+
+```
+  pendulum (period 14 > 8)   resync 1:  1 2 3 4 5 6 7 8  1 2 3 4 5 6 7 8   <- truncated, pure forward
+                             resync 2:  1 2 3 4 5 6 7 8  7 6 5 4 3 2 1 2   <- the bounce completes
+  pingpong (period 16 > 8)   resync 1:  1 2 3 4 5 6 7 8  1 2 3 4 5 6 7 8
+                             resync 2:  1 2 3 4 5 6 7 8  8 7 6 5 4 3 2 1
+```
+
+A row's period equals its length only when it runs forward or reverse. A bounce is `2L` or `2(L-1)`,
+so a locked row still needs the repeats — and **this is the case the knob was introduced for.** "Voice
+pendulum and pingpong never work in Phrase", found 2026-12-18, IS the Lock-with-resync-1 case. Locking
+is where resync matters most, not where it stops mattering.
+
+**HOW BOTH REDUNDANCY CLAIMS WENT WRONG, recorded because the mistake repeated.** Each probe isolated
+the resync axis by pinning another axis to the one value that makes resync invisible. The 2026-12-27
+probe set the voice's L equal to the transport's, which Rodney caught on 12-28 with a length-5 voice
+under a lap of 16. Both probes also left direction at Forward, the value for which period == L, which
+he caught the same morning. A measurement that pins a second axis to its degenerate value cannot tell
+you anything about the first.
+
+**THE NET CHANGE FROM WHAT IS BUILT IS ONE THING: Follow moves cell.** It sits in the parent-geometry
+row and the 2026-12-24 ruling puts it in the own-range row. The enum's SHAPE was right; one of its
+three values was in the wrong place, and the axis decomposition is what made that visible. Worth
+stating, because a week of analysis landing back on three modes could read as wasted motion and is not.
+
+**"Lock" is the better name** than "Phrase": it says what it does rather than which thing it follows,
+and it reads correctly at the lane tier too, where the parent is the voice and not the phrase.
+
+**ALTERNATIVE, OPEN — separately lockable L, O, R.** Rodney, 2026-12-28. More expressive, and two
+intermediates are genuinely useful: **Lock O only** (own length, the parent's offset) gives a 5-step
+voice anchored to the bar start without hand-syncing the offset, and **Lock L only** gives the same
+size window over a different region of the ring. The costs are eight geometry combinations times the
+resync values rather than three states, and **lock-R needs defining before it means anything**, since
+rotation already composes additively down the tiers — "lock R" could mean take the parent's R or zero
+your own, and those differ. Not foreclosed by the knob: Lock-on-knob is exactly `Lock L + Lock O` in
+the finer scheme, so the per-parameter locks stay an additive refinement rather than a redesign.
+
+### THE CONTROL SHAPE — TWO KNOBS PER TIER, RULED 2026-12-28
+
+> **A LOCK knob and a SYNC knob, separate.** Rodney, 2026-12-28: *"lock knob for l o or both (maybe
+> all 3, rotation lockable only makes sense if l and o locked). Sync separate."*
+
+**LOCK — five positions:** none · L · O · L+O · L+O+R.
+
+**Why R-lock requires L+O, and it is not a tidiness rule.** Rotation is modulo L, so inheriting the
+parent's R is only DEFINED when your L matches the parent's. With your own length, the parent's R may
+exceed it and you would be wrapping a value that means nothing in your window. The three excluded
+combinations (R alone, L+R, O+R) are excluded by the arithmetic, not by preference.
+
+**The full-lock position is not the same animal at both tiers.** The transport has no rotation, so at
+the VOICE tier lock-R inherits nothing and resolves to zero — making L+O+R exactly today's Follow
+window resolution (`out.R = 0`), a true pass-through row that contributes nothing. At the LANE tier
+the parent IS a voice and does have an R, so it genuinely inherits one. Rodney, 2026-12-28: the gate
+observations *"relate to voice lane lock control which can dump rotation setting"* — that dumping is
+this, and it happens only at the voice tier.
+
+**SYNC — 1 to 8 plus infinity, and live at EVERY lock position**, full lock included, because a
+bounce's period exceeds its window whatever the geometry is locked to (measured above). There is no
+lock position at which the sync value stops meaning anything, which is the whole argument for keeping
+the two controls apart.
+
+**WHAT THIS BUYS THE AUTOMATIC GATE — two positions the mode view could not see.** The gate masks when
+the global step falls outside the row's own [O, O+L), so it is inert exactly when that range equals the
+parent's, which is the full-geometry positions. At the other three it bites:
+
+| lock | the row's range | gate |
+|---|---|---|
+| none | yours entirely | bites |
+| L | the parent's LENGTH at YOUR offset — same size, shifted, so partial overlap | bites |
+| O | YOUR length at the parent's offset — a shorter window leaves a masked tail | bites |
+| L+O, L+O+R | identical to the parent's | inert |
+
+Lock-L and Lock-O were both called inert while this was being thought of in whole modes. They are not,
+and Lock-O in particular is a useful shape on its own: a short voice anchored to the bar start without
+hand-syncing the offset.
+
+**Per-tier control count, for the panel budget:** lock (5 positions), sync (1-8 + infinity), mod sync
+(1-8 + infinity) — three controls per tier. With the 2026-12-18 ruling that per-lane N is a polyrhythm
+feature, the lane tier multiplies by seven strands. Not an objection, but the thing to size before
+building.
 
 **The free-run phase origin.** `V2:36-39` still applies unchanged: resync ∞ has no re-anchor event to
 set phase from, so "a free-run row begins at its ROTATION on its first tick, and two with identical
