@@ -252,8 +252,16 @@ the #540/#541 engine, voice window authored to 8, Custom at both tiers where app
 transport's 32, and a bounce over 32 has period 62 or 64, so it cannot complete inside one phrase and
 reads as pure forward — the lane-tier argument above, one tier up, and the case `auto = ceil(62/32) =
 2` exists for. In Follow, direction is discarded outright: that is **F1**, a separate bug, upstream of
-V3. Custom is the only mode where a voice bounce is audible today, which is why it has not been seen:
-it requires authoring a window.
+V3.
+
+**CORRECTED 2026-12-28 — the mode is not what decides it.** "Custom is the only mode where a voice
+bounce is audible" was measured with the transport window left at its default, which hits
+`driverTickAt`'s pass-through arm. **[measured 2026-12-28]** The same Custom voice 8 with Pendulum
+turns at transport 16 and 32 (pass-through), is cut exactly AT the turn at transport 8, and turns then
+gets cut at transport 12. So audibility depends on where the cut falls relative to the turn, which is a
+function of the TRANSPORT WINDOW, not of the mode. A row that "reads pure forward" has not had its
+direction discarded — it is truncation where the outward leg happens to equal the window, so the turn
+is never reached. See `CC_PROMPT_RESYNC_MULTIPLE.md` for the full table and the re-anchor site.
 
 ### The seam
 
