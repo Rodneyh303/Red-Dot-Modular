@@ -62,7 +62,10 @@ So four gate configurations, two independent switches, composing with any positi
 The painted overlay is **static** — fixed to global-step positions, independent of R and of voice
 direction. The old `cycle ⊂ abs1 ⊂ abs2 ⊂ abs3` chain is dead: the axes are independent, not nested.
 
-**The automatic gate (base = range) only does anything in Custom.** **[measured 2026-12-22]** In
+**The automatic gate (base = range) only does anything where the row's range differs from its
+parent's.** Stated as "only in Custom" until 2026-12-28, which was the mode view; per-parameter locking
+makes it sharper — the gate is inert at the full-geometry lock positions and bites at Lock-L and
+Lock-O both.** **[measured 2026-12-22]** In
 Phrase and Follow the gate's range is the whole phrase, because `resolveCycle` hands those modes the
 transport's L and O, so it never mutes. Only an authored window gives it a sub-range to bite on.
 
