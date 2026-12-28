@@ -214,11 +214,17 @@ int main() {
                 // the direction's bias lives INSIDE the slot law, which is exactly
                 // what puts the playhead on the LEFT edge forward and the RIGHT
                 // edge reverse.
-                const int64_t entryCell = off + rot;
+                // BOUNDARY LAW (Rodney 2026-12-16) supersedes 7aae5ee9's anchor law above:
+                // R names a BOUNDARY, not a cell, so forward enters R and reverse enters R-1
+                // and the two no longer share an entry cell. The slot law is UNCHANGED and
+                // still recovers the LEFT edge forward and the RIGHT edge reverse -- feeding
+                // reverse the old entry cell is what failed here, not the mapping.
+                const int64_t entryCellFwd = off + rot;
+                const int64_t entryCellRev = off + (((rot - 1) % len + len) % len);
                 const int64_t fwdEdge = off % dotModular::kMaskRing;                        // the LEFT slot's cell
                 const int64_t revEdge = (off + len - 1) % dotModular::kMaskRing;            // the RIGHT slot's cell (ring-wrapped)
-                const int64_t fwdSlot = PositionResolver::WalkResolver<SequencerEngine::WalkFwd>::playheadSlotBar(entryCell, len, off, rot, dotModular::kMaskRing);
-                const int64_t revSlot = PositionResolver::WalkResolver<SequencerEngine::WalkRev>::playheadSlotBar(entryCell, len, off, rot, dotModular::kMaskRing);
+                const int64_t fwdSlot = PositionResolver::WalkResolver<SequencerEngine::WalkFwd>::playheadSlotBar(entryCellFwd, len, off, rot, dotModular::kMaskRing);
+                const int64_t revSlot = PositionResolver::WalkResolver<SequencerEngine::WalkRev>::playheadSlotBar(entryCellRev, len, off, rot, dotModular::kMaskRing);
                 if (fwdSlot != fwdEdge) {
                     std::snprintf(msg, sizeof msg, "ENTRY fwd len=%d rot=%lld off=%lld: slot %lld != LEFT edge %lld",
                                   len, (long long)rot, (long long)off, (long long)fwdSlot, (long long)fwdEdge);

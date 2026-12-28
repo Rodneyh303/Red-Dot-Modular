@@ -77,12 +77,18 @@ int main(){
                     eng.effectiveVoiceLor(V2().v, Lp, Op, Rp, dp);
                     const int readCell = eng.voiceReadPosition(V2());
                     const int content = ((readCell - Op) % RING + RING) % RING;   // the frame value (window-relative content)
-                    if (content != (unsigned)R) continue;                          // not the rotation-read step
+                    // BOUNDARY LAW (Rodney 2026-12-16): the entry step reads content R going forward and
+                    // content R-1 going reverse -- the two directions enter opposite sides of R's boundary.
+                    // The EDGE this gate checks is unchanged (LEFT forward, RIGHT reverse); only which
+                    // content marks the entry step moved, so the selector moves with it. Selecting on R in
+                    // reverse now picks the far END of the lap, which is why this failed.
+                    const int entryContent = rev ? (((R - 1) % L + L) % L) : R;
+                    if (content != (unsigned)entryContent) continue;               // not the entry step
                     ++readRSteps;
                     const int bias = SequencerEngine::anchorBias(dp);
                     // THE LAW (what the strip feeds run): the slot bar at the read-R step.
                     const int slotBar = PositionResolver::playheadSlotBar(readCell, Lp, Op, Rp, bias, RING);
-                    std::snprintf(msg, sizeof msg, "%s O=%d R=%d step=%d: playhead slot bar %d, want the entry edge %d (reads rotation content R at the %s slot)",
+                    std::snprintf(msg, sizeof msg, "%s O=%d R=%d step=%d: playhead slot bar %d, want the entry edge %d (the entry content sits at the %s slot)",
                                   rev ? "REV" : "FWD", O, R, s, slotBar, edgeBar, rev ? "RIGHT" : "LEFT");
                     CHECK(slotBar == edgeBar, msg);
                     // The sweep stays inside the range (the playhead never leaves the window).

@@ -36,8 +36,13 @@ lid closed, deep underneath. "Music is math" — the math objects ARE the musica
 Read in this order:
 1. docs/design/00_VISION.md, LAUNCH_INTENT_AND_STORY.md, MODULE_NAMING_AND_ROADMAP.md, ROADMAP_SEQUENCING.md
    — vision + module map + sequence.
-2. The CURRENT-FOCUS docs (below) for whatever Rodney is working on now.
-3. Grep/read specific code when a detail matters. plans/Monsoon_plugin_codebase_familiarization.md helps.
+2. **docs/design/PLAYHEAD_REFERENCE.md** — for ANY position, sync or modulation-timing question:
+   the modes as built, when the voice and probability lanes resync, and when each of the three
+   modulation gates lands, all in playhead terms. It also lists where the built behaviour disagrees
+   with a ruling, and which rulings are decided but not implemented. Read it BEFORE reasoning about
+   sync from the engine source, or you will rediscover the step-vs-playhead confusion from scratch.
+3. The CURRENT-FOCUS docs (below) for whatever Rodney is working on now.
+4. Grep/read specific code when a detail matters. plans/Monsoon_plugin_codebase_familiarization.md helps.
 Then just ask Rodney "what are we working on" — he'll point you.
 
 ## CURRENT STATE (updated 2026-12-02 — verify with git log AND git ls-remote)
@@ -329,6 +334,24 @@ the record of what the change was and why the per-voice tap forced publish-both-
   written at control rate and read by nothing, each a superseded mechanism nothing was repointed away from.
   When a mechanism is replaced, delete the old store in the same change — a plausible-looking array that
   nothing reads is the raw material for the next lying abstraction.
+
+- A SELF-CONSISTENT FRAME PRODUCES NO MISMATCH, SO MEASUREMENT CANNOT FIND IT (2026-12-17 — Rodney
+  found the step-vs-playhead distinction; CC did not, across a whole day of measuring the right
+  code). The UAS anchor had been reworked three times — edge, then entry-extreme, then rotation —
+  and every fix was correct by its own lights. The tests passed, the code and the comments agreed
+  with each other, and every expectation CC generated came out of the SAME framing the code used,
+  so no number anywhere was wrong. The error was in what the words claimed: "the playhead is at the
+  end of step 8 and playing step 1" cannot be true of a row travelling backward, because at that
+  boundary going backward you have just left step 1 and are entering step 8. Rodney found it by
+  stating the claim physically and noticing it was nonsense. Two rules follow.
+  - REPEATED REWORK IN ONE PLACE IS DATA ABOUT THE FRAMING, not just project history. Three correct
+    fixes to one anchor with the confusion still returning means the words are wrong, not the
+    numbers. Read a file header's history of superseded laws as a symptom, not as background.
+  - PROBES THAT REPORT CELLS CANNOT SEE BOUNDARIES. Every probe printed "which cell is read at step
+    t", which makes "on cell R" and "at the boundary of R" indistinguishable. They only diverge
+    under reverse or at non-zero rotation — and essentially every measurement in this repo before
+    2026-12-17 used rotation 0 and forward, which is exactly where the distinction hides. Report
+    playhead position and boundary crossings, and test the asymmetric cases first.
 
 ## NEXT MAIN FOCUS — THE FOLD MODEL: SANDS FIRST, THEN STRAITS (revised 2026-12-02 evening)
 

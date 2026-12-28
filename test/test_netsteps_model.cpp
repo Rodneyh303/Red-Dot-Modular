@@ -133,6 +133,138 @@ int main() {
         CHECK(bad==0,m);
     }
 
+    // ── T11. THE RETRACE GUARANTEE ON *FOLLOW* ROWS (F1, Rodney 2026-12-19) ──────
+    //    Until F1 a Follow row had no direction, so there was nothing here to test. Now that it
+    //    walks, it must obey the same rule as every other row — LANE_POSITION_MODEL.md:
+    //
+    //        "position is a pure function of a signed index."
+    //
+    //    That rule already covers Pendulum and PingPong, which is the point of it. The doc's own
+    //    measured case is a len-4 pendulum:
+    //        closed form  fwd : 0 1 2 3 2 1 0      walker  fwd : 0 1 2 3 2 1 0
+    //        closed form  back: 0 1 2 3 2 1 0      walker  back: 3 0 3 0 3 0   <- garbage
+    //    A walker is an integrator whose update rule is time-asymmetric (the bounce test fires on
+    //    one side), so running it backward runs a DIFFERENT SYSTEM.
+    //
+    //    SO THIS IS TESTED AS A RETRACE, NOT AS AN ACCUMULATION. An earlier version of this
+    //    section summed the reported sign into a netSteps counter and needed an entry-edge term
+    //    to fix up the indexing — which is a walker, and it passed for Pendulum only because
+    //    summing +/-1 happens to reproduce a triangle. Driving forward and then back is the
+    //    property the rule actually asserts, and it is what would catch a walker if one were ever
+    //    reintroduced. (CC_PROMPT_CLOCK_GATE_REVERSE.md states the stronger reason it holds at
+    //    all: draw content is a pure function of an ADDRESSABLE counter, so "the route taken to
+    //    get there does not matter" — it survives runs of different lengths, scrubs, and the
+    //    drive-mode handover, where snapTo re-seeds as a position authority.)
+    {
+        const int LF = 8;
+        const SequencerEngine::LaneDir D4[4] = {
+            SequencerEngine::LaneDir::Forward,  SequencerEngine::LaneDir::Reverse,
+            SequencerEngine::LaneDir::Pendulum, SequencerEngine::LaneDir::PingPong };
+        const char* N4[4] = { "Forward", "Reverse", "Pendulum", "PingPong" };
+        for (int di = 0; di < 4; ++di) {
+            auto S = VoiceResolver::slot(2);
+            eng.reset(); eng.numPolyVoices = 4;
+            eng.updateWindow((float)LF, 0.f, false, 0.f, 0.f, false);
+            eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+            for (int vv = 0; vv < 16; ++vv)
+                eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
+            eng.macroVoiceLorDir_ = D4[di];
+            // settle the direction latch, then record the outbound reads
+            for (int t = 0; t < LF; ++t) eng.advancePlayhead(+1, nullptr);
+            int out[24];
+            for (int t = 0; t < 24; ++t) { eng.advancePlayhead(+1, nullptr); out[t] = eng.voiceReadPosition(S); }
+            // and walk the same ground backwards
+            int back[24];
+            for (int t = 23; t >= 0; --t) { eng.advancePlayhead(-1, nullptr); back[t] = eng.voiceReadPosition(S); }
+            int moved = 0, bad = 0;
+            for (int t = 1; t < 24; ++t) if (out[t] != out[0]) ++moved;
+            for (int t = 0; t < 23; ++t) if (back[t + 1] != out[t]) ++bad;
+            // "it retraced" is worthless if it never moved
+            std::snprintf(m, sizeof m, "T11 Follow %s: the forward run never moved", N4[di]);
+            CHECK(moved > 0, m);
+            std::snprintf(m, sizeof m,
+                "T11 Follow %s: reverse did not retrace the forward reads at %d of 23 ticks (expect 0)",
+                N4[di], bad);
+            CHECK(bad == 0, m);
+        }
+
+        // ── T11b. THE DOUBLE-TAP LAW (Rodney 2026-12-19) ──────────────────────────
+        //    "Ping pong double tap basically means one tap in first direction and another in
+        //    next direction should just be seen as fwd then rev or rev then fwd. If fwd and rev
+        //    are ok so must ping pong."
+        //
+        //    Verified arithmetically before implementing: with netSteps RESET at each turn and
+        //    each run read with its OWN entry edge (0 forward, L-1 reverse), the net-steps law
+        //    reproduces the pingpong read exactly, all 18 ticks of an L=8 row. So pingpong is
+        //    forward-then-reverse with a reset at the turn, which is also 11-29f's "only sync at
+        //    reset" with the turn BEING the reset.
+        //
+        //    What that fixes: the double tap's second cell is the FIRST STEP of the new run, so
+        //    the cue must carry the NEW run's direction. It used to carry the stale value from
+        //    the tick before, because the sign assignment has no else and a hold kept its old
+        //    value. Measured before the fix, transport 8, a Follow PingPong row:
+        //        read : 1 2 3 4 5 6 7 8 8 7 6 5 4 3 2 1 1 2
+        //        sign : 0 1 1 1 1 1 1 1 1 -1 -1 -1 -1 -1 -1 -1 -1 1   <- +1 on the second 8
+        //    and after:
+        //        sign : 1 1 1 1 1 1 1 1 -1 -1 -1 -1 -1 -1 -1 -1 1 1   <- -1, the new run
+        //
+        //    PINNED AS A CONSISTENCY LAW between two independent outputs, which holds for all
+        //    four directions without restating any one policy's walk:
+        //        a tick that MOVES  -> the cue equals the direction it moved
+        //        a tick that HOLDS  -> the cue equals the direction of the NEXT move
+        {
+            const SequencerEngine::LaneDir D4[4] = {
+                SequencerEngine::LaneDir::Forward,  SequencerEngine::LaneDir::Reverse,
+                SequencerEngine::LaneDir::Pendulum, SequencerEngine::LaneDir::PingPong };
+            const char* N4[4] = { "Forward", "Reverse", "Pendulum", "PingPong" };
+            for (int di = 0; di < 4; ++di) {
+                auto S = VoiceResolver::slot(2);
+                eng.reset(); eng.numPolyVoices = 4;
+                eng.updateWindow((float)LF, 0.f, false, 0.f, 0.f, false);
+                eng.setMacroCycleMode(SequencerEngine::CycleMode::Follow);
+                for (int vv = 0; vv < 16; ++vv)
+                    eng.setVoiceCycleMode(vv, SequencerEngine::CycleMode::Follow);
+                eng.macroVoiceLorDir_ = D4[di];
+                int rd[48], sg[48];
+                for (int t = 0; t < 48; ++t) {
+                    eng.advancePlayhead(1, nullptr);
+                    rd[t] = eng.voiceReadPosition(S);
+                    sg[t] = eng.voiceReadSign(S);
+                }
+                auto stepSign = [&](int a, int b) {           // wrap-aware position delta
+                    const int d = b - a;
+                    if (d == 0) return 0;
+                    if (d == 1 || d == -(LF - 1)) return +1;
+                    if (d == -1 || d == LF - 1)   return -1;
+                    return 99;                                 // a jump: not a single step
+                };
+                int bad = 0, holdsSeen = 0;
+                for (int t = 1; t < 47; ++t) {
+                    const int moved = stepSign(rd[t - 1], rd[t]);
+                    if (moved == 99) { ++bad; continue; }
+                    if (moved != 0) { if (sg[t] != moved) ++bad; }
+                    else {
+                        ++holdsSeen;
+                        const int next = stepSign(rd[t], rd[t + 1]);   // the new run's direction
+                        if (next != 99 && sg[t] != next) ++bad;
+                    }
+                }
+                std::snprintf(m, sizeof m,
+                    "T11b Follow %s: cue disagrees with the read at %d of 46 ticks (expect 0)",
+                    N4[di], bad);
+                CHECK(bad == 0, m);
+                if (D4[di] == SequencerEngine::LaneDir::PingPong) {
+                    // without a dwell the hold arm above is never exercised, so the law would
+                    // pass vacuously and the double-tap ruling would go untested
+                    std::snprintf(m, sizeof m,
+                        "T11b PingPong: no DWELL in 46 ticks, so the double-tap arm never ran (%d)",
+                        holdsSeen);
+                    CHECK(holdsSeen > 0, m);
+                }
+            }
+        }
+    }
+
     std::printf(g_fail ? "\nFAILED (%d)\n" : "\nOK\n", g_fail);
     return g_fail ? 1 : 0;
 }
